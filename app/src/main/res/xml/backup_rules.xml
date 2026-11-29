@@ -2,6 +2,4 @@
 <full-backup-content>
     <include domain="sharedpref" path="." />
     <include domain="database" path="." />
-    <exclude domain="external" path="tmp/" />
-    <exclude domain="external" path="apk/" />
 </full-backup-content>
