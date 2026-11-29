@@ -248,11 +248,13 @@ object UpgradeManager {
             Log.e(TAG, "Failed to refresh cookies on upgrade", e)
         }
 
-        // 7. Trigger yt-dlp update check in background
-        try {
-            UpdateUtil.updateYtDlp()
-        } catch (e: Exception) {
-            Log.w(TAG, "yt-dlp background update on upgrade skipped: ${e.message}")
+        // 7. Trigger yt-dlp update check in background (omitted on Play Store builds)
+        if (!com.junkfood.seal.App.isPlayStoreBuild()) {
+            try {
+                UpdateUtil.updateYtDlp()
+            } catch (e: Exception) {
+                Log.w(TAG, "yt-dlp background update on upgrade skipped: ${e.message}")
+            }
         }
 
         Log.i(TAG, "Upgrade migration complete.")

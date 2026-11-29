@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.junkfood.seal.App
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.common.Route
@@ -58,18 +62,30 @@ import com.junkfood.seal.util.PreferenceUtil.getBoolean
 @Composable
 fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+    val isPlayStoreBuild = remember { App.isPlayStoreBuild() }
     var showBatteryHint by remember {
         mutableStateOf(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            !isPlayStoreBuild &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
                 !pm.isIgnoringBatteryOptimizations(context.packageName)
-            } else {
-                false
-            }
         )
     }
+    DisposableEffect(lifecycleOwner, isPlayStoreBuild) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (!isPlayStoreBuild &&
+                event == Lifecycle.Event.ON_RESUME &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+            ) {
+                showBatteryHint = !pm.isIgnoringBatteryOptimizations(context.packageName)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val intent =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        if (!isPlayStoreBuild && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                 data = Uri.parse("package:${context.packageName}")
             }
@@ -77,7 +93,7 @@ fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
             Intent()
         }
     val isActivityAvailable: Boolean =
-        if (Build.VERSION.SDK_INT < 23) false
+        if (isPlayStoreBuild || Build.VERSION.SDK_INT < 23) false
         else if (Build.VERSION.SDK_INT < 33)
             context.packageManager
                 .queryIntentActivities(intent, PackageManager.MATCH_ALL)
@@ -92,7 +108,7 @@ fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
 
     val launcher =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (!isPlayStoreBuild && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 showBatteryHint = !pm.isIgnoringBatteryOptimizations(context.packageName)
             }
         }
@@ -117,7 +133,7 @@ fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
         },
     ) {
         LazyColumn(modifier = Modifier, contentPadding = it) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (!isPlayStoreBuild && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 item {
                     AnimatedVisibility(
                         visible = showBatteryHint && isActivityAvailable,
@@ -128,7 +144,7 @@ fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
                             icon = Icons.Rounded.EnergySavingsLeaf,
                             description = stringResource(R.string.battery_configuration_desc),
                         ) {
-                            launcher.launch(intent)
+                            runCatching { launcher.launch(intent) }
                             showBatteryHint =
                                 !pm.isIgnoringBatteryOptimizations(context.packageName)
                         }

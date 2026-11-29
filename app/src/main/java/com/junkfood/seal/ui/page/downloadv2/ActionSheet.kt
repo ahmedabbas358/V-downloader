@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.KeyboardDoubleArrowUp
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Subtitles
@@ -49,7 +53,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -69,6 +75,7 @@ import com.junkfood.seal.download.Task.DownloadState.ReadyWithInfo
 import com.junkfood.seal.download.Task.DownloadState.Running
 import com.junkfood.seal.download.Task.RestartableAction
 import com.junkfood.seal.download.Task.ViewState
+import com.junkfood.seal.ui.common.AsyncImageImpl
 import com.junkfood.seal.ui.common.LocalFixedColorRoles
 import com.junkfood.seal.ui.common.formatters.DurationFormatter
 import com.junkfood.seal.ui.common.formatters.FileSizeFormatter
@@ -144,6 +151,18 @@ private fun AdjustSubtitleButton(modifier: Modifier = Modifier, onClick: () -> U
         contentColor = LocalFixedColorRoles.current.onSecondaryFixedVariant,
         imageVector = Icons.Outlined.Subtitles,
         text = stringResource(R.string.adjust_timing),
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun PauseButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    ActionSheetPrimaryButton(
+        modifier = modifier,
+        containerColor = LocalFixedColorRoles.current.secondaryFixed,
+        contentColor = LocalFixedColorRoles.current.onSecondaryFixedVariant,
+        imageVector = Icons.Outlined.Pause,
+        text = stringResource(R.string.pause),
         onClick = onClick,
     )
 }
@@ -291,7 +310,20 @@ fun Title(imageModel: Any?, title: String, author: String, downloadState: Downlo
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.height(IntrinsicSize.Min)) {
+        val modelStr = imageModel?.toString().orEmpty()
+        if (modelStr.isNotBlank()) {
+            AsyncImageImpl(
+                modifier =
+                    Modifier.width(88.dp)
+                        .aspectRatio(16f / 9f)
+                        .clip(MaterialTheme.shapes.small),
+                model = imageModel,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+            )
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(modifier = Modifier.weight(1f).height(IntrinsicSize.Min)) {
             Column {
                 Text(text = title, style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(2.dp))
@@ -439,6 +471,12 @@ fun LazyListScope.ActionButtons(
         ReadyWithInfo,
         Idle,
         is Running -> {
+            item(key = "PauseButton") {
+                PauseButton(modifier = Modifier.animateItem()) {
+                    onActionPost(task, UiAction.Pause)
+                    onDismissRequest()
+                }
+            }
             item(key = "PrioritizeButton") {
                 PrioritizeButton(modifier = Modifier.animateItem()) {
                     onActionPost(task, UiAction.Prioritize)
@@ -453,12 +491,10 @@ fun LazyListScope.ActionButtons(
             }
         }
     }
-    if (downloadState is DownloadState.Restartable || downloadState is Completed) {
-        item(key = "DeleteButton") {
-            DeleteButton(modifier = Modifier.animateItem()) {
-                onActionPost(task, UiAction.Delete)
-                onDismissRequest()
-            }
+    item(key = "DeleteButton") {
+        DeleteButton(modifier = Modifier.animateItem()) {
+            onActionPost(task, UiAction.Delete)
+            onDismissRequest()
         }
     }
     item(key = "CopyURLButton") {

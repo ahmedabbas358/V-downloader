@@ -41,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -129,7 +130,10 @@ fun FormatVideoPreview(
         }
         var expanded by remember { mutableStateOf(false) }
         Box(modifier = Modifier.align(Alignment.BottomEnd)) {
-            IconButton(onClick = { expanded = true }, modifier = Modifier.size(36.dp)) {
+            IconButton(
+                onClick = { expanded = true },
+                modifier = Modifier.minimumInteractiveComponentSize(),
+            ) {
                 Icon(
                     imageVector = Icons.Outlined.MoreVert,
                     stringResource(id = R.string.show_more_actions),
@@ -378,7 +382,7 @@ fun FormatItem(
                 Text(
                     text = firstLineText,
                     style = MaterialTheme.typography.labelMedium.copy(
-                        textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
+                        textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr
                     ),
                     modifier = Modifier.padding(top = 6.dp),
                     color = MaterialTheme.colorScheme.onSurface,
@@ -390,7 +394,7 @@ fun FormatItem(
                 Text(
                     text = secondLineText,
                     style = MaterialTheme.typography.labelMedium.copy(
-                        textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
+                        textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr
                     ),
                     modifier = Modifier.padding(top = 2.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

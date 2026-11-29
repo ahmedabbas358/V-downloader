@@ -184,7 +184,7 @@ fun ShortcutChip(
             onRemove?.let {
                 IconButton(
                     onClick = onRemove,
-                    modifier = Modifier.size(InputChipDefaults.IconSize),
+                    modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Clear,

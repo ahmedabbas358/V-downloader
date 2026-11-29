@@ -249,21 +249,27 @@ object NotificationUtil {
         builder.setGroup("DOWNLOADS_GROUP")
 
         if (!filePath.isNullOrBlank()) {
-            val openPendingIntent = buildActionPendingIntent(
-                requestCodeSalt = 4,
-                notificationId = notificationId,
-                action = ACTION_OPEN_FILE,
-                filePath = filePath,
-            )
-            val sharePendingIntent = buildActionPendingIntent(
-                requestCodeSalt = 5,
-                notificationId = notificationId,
-                action = ACTION_SHARE_FILE,
-                filePath = filePath,
-            )
-
-            builder.addAction(R.drawable.outline_open_in_new_24, context.getString(R.string.notif_action_open), openPendingIntent)
-            builder.addAction(R.drawable.outline_share_24, context.getString(R.string.notif_action_share), sharePendingIntent)
+            FileUtil.createIntentForOpeningFile(filePath)?.let { openIntent ->
+                val openPendingIntent = PendingIntent.getActivity(
+                    context,
+                    notificationId * 31 + 4,
+                    openIntent,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                builder.addAction(R.drawable.outline_open_in_new_24, context.getString(R.string.notif_action_open), openPendingIntent)
+            }
+            FileUtil.createIntentForSharingFile(filePath)?.let { shareIntent ->
+                val chooser = Intent.createChooser(shareIntent, context.getString(R.string.share)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val sharePendingIntent = PendingIntent.getActivity(
+                    context,
+                    notificationId * 31 + 5,
+                    chooser,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                builder.addAction(R.drawable.outline_share_24, context.getString(R.string.notif_action_share), sharePendingIntent)
+            }
         }
 
         notificationManager.notify(notificationId, builder.build())
@@ -362,6 +368,7 @@ object NotificationUtil {
     }
 
     fun updateServiceNotificationForPlaylist(index: Int, itemCount: Int) {
+        if (!::serviceNotification.isInitialized) return
         serviceNotification =
             NotificationCompat.Builder(context, serviceNotification)
                 .setContentTitle(context.getString(R.string.service_title) + " ($index/$itemCount)")

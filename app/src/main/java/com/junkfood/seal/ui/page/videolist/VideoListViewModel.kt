@@ -35,8 +35,7 @@ class VideoListViewModel : ViewModel() {
 
     val videoListFlow: Flow<List<DownloadedVideoInfo>> =
         _mediaInfoFlow.map { list ->
-            // Optimize sorting by doing it in a single pass instead of allocating intermediate lists with reversed()
-            list.asReversed().sortedBy { info -> info.filterByType() }
+            list.asReversed()
         }
 
     val searchedVideoListFlow =
@@ -77,10 +76,10 @@ class VideoListViewModel : ViewModel() {
         else mutableStateFlow.update { it.copy(audioFilter = true, videoFilter = false) }
     }
 
-    fun clickExtractorFilter(index: Int) {
-        if (mutableStateFlow.value.activeFilterIndex == index)
-            mutableStateFlow.update { it.copy(activeFilterIndex = -1) }
-        else mutableStateFlow.update { it.copy(activeFilterIndex = index) }
+    fun clickExtractorFilter(extractor: String) {
+        if (mutableStateFlow.value.activeExtractor == extractor)
+            mutableStateFlow.update { it.copy(activeExtractor = null) }
+        else mutableStateFlow.update { it.copy(activeExtractor = extractor) }
     }
 
     fun toggleSearch(isSearching: Boolean = !viewState.isSearching) {
@@ -142,7 +141,7 @@ class VideoListViewModel : ViewModel() {
     }
 
     data class VideoListViewState(
-        val activeFilterIndex: Int = -1,
+        val activeExtractor: String? = null,
         val videoFilter: Boolean = false,
         val audioFilter: Boolean = false,
         val isSearching: Boolean = false,

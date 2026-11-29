@@ -193,7 +193,9 @@ fun VideoQuickSettingsDialog(
         icon = { Icon(Icons.Outlined.VideoFile, null) },
         title = { Text(text = stringResource(id = R.string.edit_preset)) },
         dismissButton = {
-            OutlinedButton(onClick = onDismissRequest) { Text(stringResource(R.string.cancel)) }
+            OutlinedButton(onClick = onDismissRequest) {
+                Text(stringResource(R.string.cancel))
+            }
         },
         confirmButton = {
             Button(
@@ -304,7 +306,7 @@ private fun AudioFormatSelectField(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
-            for (i in OPUS..M4A) {
+            for (i in NOT_SPECIFIED..M4A) {
                 DropdownMenuItem(
                     text = { Text(PreferenceStrings.getAudioFormatDesc(i)) },
                     onClick = {
@@ -421,7 +423,13 @@ fun AudioQuickSettingsDialog(
                             onClick = { onCustomPresetToggle(true) },
                             desc =
                                 PreferenceStrings.getAudioPresetText(
-                                    preferences.copy(useCustomAudioPreset = true)
+                                    preferences.copy(
+                                        useCustomAudioPreset = true,
+                                        convertAudio = convertAudio,
+                                        audioFormat = preferredFormat,
+                                        audioConvertFormat = conversionFormat,
+                                        audioQuality = audioQuality,
+                                    )
                                 ),
                             action = {
                                 if (useCustomAudioPreset) {
@@ -461,7 +469,15 @@ fun AudioQuickSettingsDialog(
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismissRequest) { Text(stringResource(R.string.cancel)) }
+            if (editingPreset) {
+                OutlinedButton(onClick = { editingPreset = false }) {
+                    Text(stringResource(R.string.back))
+                }
+            } else {
+                OutlinedButton(onClick = onDismissRequest) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
         },
         confirmButton = {
             Button(
@@ -824,16 +840,15 @@ private const val sortingFormats = "https://github.com/yt-dlp/yt-dlp#sorting-for
 @Composable
 fun SubtitleLanguageDialog(onDismissRequest: () -> Unit) {
     var languages by SUBTITLE_LANGUAGE.stringState
+    val defaultLanguages = remember { SUBTITLE_LANGUAGE.getStringDefault() }
     SubtitleLanguageDialogImpl(
         onDismissRequest = onDismissRequest,
         initialLanguages = languages,
-        onReset = {
-            SUBTITLE_LANGUAGE.let {
-                languages = it.getStringDefault()
-                it.updateString(languages)
-            }
+        defaultLanguages = defaultLanguages,
+        onConfirm = {
+            languages = it
+            SUBTITLE_LANGUAGE.updateString(it)
         },
-        onConfirm = { SUBTITLE_LANGUAGE.updateString(it) },
     )
 }
 
@@ -842,7 +857,7 @@ fun SubtitleLanguageDialog(onDismissRequest: () -> Unit) {
 private fun SubtitleLanguageDialogImpl(
     onDismissRequest: () -> Unit = {},
     initialLanguages: String = "en.*,.*-orig",
-    onReset: () -> Unit = {},
+    defaultLanguages: String = "en.*,.*-orig",
     onConfirm: (String) -> Unit = {},
 ) {
     var languages by remember(initialLanguages) { mutableStateOf(initialLanguages) }
@@ -882,13 +897,13 @@ private fun SubtitleLanguageDialogImpl(
                         label = stringResource(id = R.string.reset),
                         icon = Icons.Outlined.Sync,
                     ) {
-                        onReset()
+                        languages = defaultLanguages
                     }
                     OutlinedButtonChip(
                         label = stringResource(R.string.yt_dlp_docs),
                         icon = Icons.AutoMirrored.Outlined.OpenInNew,
                     ) {
-                        uriHandler.openUri(sortingFormats)
+                        uriHandler.openUri(subtitleOptions)
                     }
                 }
             }
@@ -994,8 +1009,8 @@ fun SubtitleQuickSettingsDialog(
     onSave: () -> Unit = {},
     onDismissRequest: () -> Unit = {},
 ) {
-    var language by remember { mutableStateOf(subtitleLanguage.ifBlank { "ar" }) }
-    var format by remember { mutableIntStateOf(convertSubtitle) }
+    var language by remember(subtitleLanguage) { mutableStateOf(subtitleLanguage) }
+    var format by remember(convertSubtitle) { mutableIntStateOf(convertSubtitle) }
 
     SealDialog(
         onDismissRequest = onDismissRequest,
@@ -1034,6 +1049,7 @@ fun SubtitleQuickSettingsDialog(
                             onValueChange = { language = it },
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                             singleLine = true,
+                            placeholder = { Text(stringResource(R.string.all_languages)) },
                             label = { Text(stringResource(R.string.subtitle_language)) }
                         )
                     }

@@ -364,7 +364,7 @@ object DownloadUtil {
                     restrictFilenames = RESTRICT_FILENAMES.getBoolean(),
                     supportAv1HardwareDecoding = checkIfAv1HardwareAccelerated(),
                     forceIpv4 = FORCE_IPV4.getBoolean(),
-                    mergeAudioStream = false,
+                    mergeAudioStream = MERGE_MULTI_AUDIO_STREAM.getBoolean(),
                     mergeToMkv = embedSubtitle || MERGE_OUTPUT_MKV.getBoolean(),
                     forceRedownload = ALLOW_REDOWNLOAD.getBoolean(),
                 )

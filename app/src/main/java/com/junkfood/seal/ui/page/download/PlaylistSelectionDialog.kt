@@ -77,7 +77,7 @@ fun PlaylistSelectionDialog(
                             label = { Text(stringResource(R.string.from)) },
                             keyboardOptions =
                                 KeyboardOptions(
-                                    keyboardType = KeyboardType.NumberPassword,
+                                    keyboardType = KeyboardType.Number,
                                     imeAction = ImeAction.Next,
                                 ),
                             singleLine = true,
@@ -98,7 +98,7 @@ fun PlaylistSelectionDialog(
                             label = { Text(stringResource(R.string.to)) },
                             keyboardOptions =
                                 KeyboardOptions(
-                                    keyboardType = KeyboardType.NumberPassword,
+                                    keyboardType = KeyboardType.Number,
                                     imeAction = ImeAction.Done,
                                 ),
                             keyboardActions = KeyboardActions(onDone = { onDone() }),

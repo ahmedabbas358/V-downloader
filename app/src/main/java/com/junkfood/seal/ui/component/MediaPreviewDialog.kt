@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -60,6 +62,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -74,12 +77,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -97,6 +105,7 @@ import androidx.media3.ui.PlayerView
 import com.junkfood.seal.R
 import com.junkfood.seal.util.FileUtil
 import com.junkfood.seal.util.FileUtil.getFileProvider
+import com.junkfood.seal.util.ToastUtil
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.io.File
@@ -229,6 +238,17 @@ fun MediaPreviewDialog(
     }
 
     val view = androidx.compose.ui.platform.LocalView.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                exoPlayer.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     DisposableEffect(view, isPlaying) {
         view.keepScreenOn = isPlaying
         onDispose { view.keepScreenOn = false }
@@ -269,6 +289,7 @@ fun MediaPreviewDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -362,8 +383,13 @@ fun MediaPreviewDialog(
                                 Button(
                                     onClick = {
                                         FileUtil.openFile(file.absolutePath) {
-                                            FileUtil.createIntentForOpeningFile(file.absolutePath)?.let {
-                                                context.startActivity(it)
+                                            val fallback = FileUtil.createIntentForOpeningFile(file.absolutePath)
+                                            if (fallback != null) {
+                                                runCatching { context.startActivity(fallback) }.onFailure {
+                                                    ToastUtil.makeToast(context.getString(R.string.file_unavailable))
+                                                }
+                                            } else {
+                                                ToastUtil.makeToast(context.getString(R.string.file_unavailable))
                                             }
                                         }
                                     },
@@ -380,7 +406,8 @@ fun MediaPreviewDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(videoAspectRatio)
+                            .heightIn(max = 320.dp)
+                            .aspectRatio(videoAspectRatio, matchHeightConstraintsFirst = videoAspectRatio < 1f)
                             .clip(RoundedCornerShape(18.dp))
                             .background(Color.Black),
                         contentAlignment = Alignment.Center
@@ -444,148 +471,157 @@ fun MediaPreviewDialog(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Timeline Scrubber & Duration
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    val currentProgress = if (durationMs > 0L) {
-                        if (isUserSeeking) seekProgress else (currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                    } else 0f
+                // Timeline Scrubber & Duration (keep physical left-to-right timeline even in RTL)
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        val currentProgress = if (durationMs > 0L) {
+                            if (isUserSeeking) seekProgress else (currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                        } else 0f
 
-                    Slider(
-                        value = currentProgress,
-                        onValueChange = {
-                            isUserSeeking = true
-                            seekProgress = it
-                        },
-                        onValueChangeFinished = {
-                            val targetMs = (seekProgress * durationMs).toLong()
-                            exoPlayer.seekTo(targetMs)
-                            currentPositionMs = targetMs
-                            isUserSeeking = false
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary,
-                            inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant
+                        Slider(
+                            value = currentProgress,
+                            enabled = playbackError == null && durationMs > 0L,
+                            onValueChange = {
+                                isUserSeeking = true
+                                seekProgress = it
+                            },
+                            onValueChangeFinished = {
+                                val targetMs = (seekProgress * durationMs).toLong()
+                                exoPlayer.seekTo(targetMs)
+                                currentPositionMs = targetMs
+                                isUserSeeking = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant
+                            )
                         )
-                    )
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = formatDuration(if (isUserSeeking) (seekProgress * durationMs).toLong() else currentPositionMs),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = formatDuration(durationMs),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Controls Bar: Rewind 10s, Play/Pause, Forward 10s, Speed, Mute
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Playback Speed Selector
-                    Box {
-                        TextButton(
-                            onClick = { isSpeedMenuExpanded = true },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "${playbackSpeed}x",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                text = formatDuration(if (isUserSeeking) (seekProgress * durationMs).toLong() else currentPositionMs),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = formatDuration(durationMs),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        DropdownMenu(
-                            expanded = isSpeedMenuExpanded,
-                            onDismissRequest = { isSpeedMenuExpanded = false }
-                        ) {
-                            listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "${speed}x",
-                                            fontWeight = if (playbackSpeed == speed) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    },
-                                    onClick = {
-                                        playbackSpeed = speed
-                                        exoPlayer.setPlaybackSpeed(speed)
-                                        isSpeedMenuExpanded = false
-                                    }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Controls Bar: Speed, Rewind 10s, Play/Pause, Forward 10s, Mute
+                    val controlsEnabled = playbackError == null
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Playback Speed Selector
+                        Box {
+                            TextButton(
+                                enabled = controlsEnabled,
+                                onClick = { isSpeedMenuExpanded = true },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = "${playbackSpeed}x",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
-                        }
-                    }
-
-                    IconButton(
-                        onClick = {
-                            val newPos = (currentPositionMs - 10000L).coerceAtLeast(0L)
-                            exoPlayer.seekTo(newPos)
-                            currentPositionMs = newPos
-                        }
-                    ) {
-                        Icon(Icons.Default.Replay10, contentDescription = androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.replay_10s), modifier = Modifier.size(28.dp))
-                    }
-
-                    FilledIconButton(
-                        onClick = {
-                            if (exoPlayer.isPlaying) {
-                                exoPlayer.pause()
-                            } else {
-                                if (exoPlayer.playbackState == Player.STATE_ENDED) {
-                                    exoPlayer.seekTo(0L)
+                            DropdownMenu(
+                                expanded = isSpeedMenuExpanded,
+                                onDismissRequest = { isSpeedMenuExpanded = false }
+                            ) {
+                                listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "${speed}x",
+                                                fontWeight = if (playbackSpeed == speed) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        },
+                                        onClick = {
+                                            playbackSpeed = speed
+                                            exoPlayer.setPlaybackSpeed(speed)
+                                            isSpeedMenuExpanded = false
+                                        }
+                                    )
                                 }
-                                exoPlayer.play()
                             }
-                        },
-                        modifier = Modifier.size(56.dp),
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = androidx.compose.ui.res.stringResource(if (isPlaying) com.junkfood.seal.R.string.pause_playback else com.junkfood.seal.R.string.play_playback),
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = {
-                            val newPos = (currentPositionMs + 10000L).coerceAtMost(durationMs)
-                            exoPlayer.seekTo(newPos)
-                            currentPositionMs = newPos
                         }
-                    ) {
-                        Icon(Icons.Default.Forward10, contentDescription = androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.forward_10s), modifier = Modifier.size(28.dp))
-                    }
 
-                    IconButton(
-                        onClick = {
-                            isMuted = !isMuted
-                            exoPlayer.volume = if (isMuted) 0f else 1f
+                        IconButton(
+                            enabled = controlsEnabled,
+                            onClick = {
+                                val newPos = (currentPositionMs - 10000L).coerceAtLeast(0L)
+                                exoPlayer.seekTo(newPos)
+                                currentPositionMs = newPos
+                            }
+                        ) {
+                            Icon(Icons.Default.Replay10, contentDescription = androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.replay_10s), modifier = Modifier.size(28.dp))
                         }
-                    ) {
-                        Icon(
-                            imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                            contentDescription = androidx.compose.ui.res.stringResource(if (isMuted) com.junkfood.seal.R.string.unmute_audio else com.junkfood.seal.R.string.mute_audio)
-                        )
+
+                        FilledIconButton(
+                            enabled = controlsEnabled,
+                            onClick = {
+                                if (exoPlayer.isPlaying) {
+                                    exoPlayer.pause()
+                                } else {
+                                    if (exoPlayer.playbackState == Player.STATE_ENDED) {
+                                        exoPlayer.seekTo(0L)
+                                    }
+                                    exoPlayer.play()
+                                }
+                            },
+                            modifier = Modifier.size(56.dp),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = androidx.compose.ui.res.stringResource(if (isPlaying) com.junkfood.seal.R.string.pause_playback else com.junkfood.seal.R.string.play_playback),
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
+
+                        IconButton(
+                            enabled = controlsEnabled,
+                            onClick = {
+                                val newPos = (currentPositionMs + 10000L).coerceAtMost(durationMs)
+                                exoPlayer.seekTo(newPos)
+                                currentPositionMs = newPos
+                            }
+                        ) {
+                            Icon(Icons.Default.Forward10, contentDescription = androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.forward_10s), modifier = Modifier.size(28.dp))
+                        }
+
+                        IconButton(
+                            enabled = controlsEnabled,
+                            onClick = {
+                                isMuted = !isMuted
+                                exoPlayer.volume = if (isMuted) 0f else 1f
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                contentDescription = androidx.compose.ui.res.stringResource(if (isMuted) com.junkfood.seal.R.string.unmute_audio else com.junkfood.seal.R.string.mute_audio)
+                            )
+                        }
                     }
                 }
 
@@ -599,8 +635,15 @@ fun MediaPreviewDialog(
                     OutlinedButton(
                         onClick = {
                             FileUtil.openFile(file.absolutePath) {
-                                FileUtil.createIntentForOpeningFile(file.absolutePath)?.let {
-                                    context.startActivity(Intent.createChooser(it, context.getString(com.junkfood.seal.R.string.open_with)))
+                                val fallback = FileUtil.createIntentForOpeningFile(file.absolutePath)
+                                if (fallback != null) {
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(fallback, context.getString(com.junkfood.seal.R.string.open_with)))
+                                    }.onFailure {
+                                        ToastUtil.makeToast(context.getString(com.junkfood.seal.R.string.file_unavailable))
+                                    }
+                                } else {
+                                    ToastUtil.makeToast(context.getString(com.junkfood.seal.R.string.file_unavailable))
                                 }
                             }
                         },
@@ -614,8 +657,15 @@ fun MediaPreviewDialog(
 
                     Button(
                         onClick = {
-                            FileUtil.createIntentForSharingFile(file.absolutePath)?.let {
-                                context.startActivity(Intent.createChooser(it, context.getString(com.junkfood.seal.R.string.share_file_action)))
+                            val shareIntent = FileUtil.createIntentForSharingFile(file.absolutePath)
+                            if (shareIntent != null) {
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(shareIntent, context.getString(com.junkfood.seal.R.string.share_file_action)))
+                                }.onFailure {
+                                    ToastUtil.makeToast(context.getString(com.junkfood.seal.R.string.share_failed_msg))
+                                }
+                            } else {
+                                ToastUtil.makeToast(context.getString(com.junkfood.seal.R.string.file_unavailable))
                             }
                         },
                         modifier = Modifier.weight(1f),
@@ -672,6 +722,7 @@ fun SubtitlePreviewDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -785,8 +836,15 @@ fun SubtitlePreviewDialog(
                     OutlinedButton(
                         onClick = {
                             FileUtil.openFile(file.absolutePath) {
-                                FileUtil.createIntentForOpeningFile(file.absolutePath)?.let {
-                                    context.startActivity(Intent.createChooser(it, context.getString(com.junkfood.seal.R.string.open_with)))
+                                val fallback = FileUtil.createIntentForOpeningFile(file.absolutePath)
+                                if (fallback != null) {
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(fallback, context.getString(com.junkfood.seal.R.string.open_with)))
+                                    }.onFailure {
+                                        ToastUtil.makeToast(context.getString(com.junkfood.seal.R.string.file_unavailable))
+                                    }
+                                } else {
+                                    ToastUtil.makeToast(context.getString(com.junkfood.seal.R.string.file_unavailable))
                                 }
                             }
                         },
@@ -800,8 +858,15 @@ fun SubtitlePreviewDialog(
 
                     Button(
                         onClick = {
-                            FileUtil.createIntentForSharingFile(file.absolutePath)?.let {
-                                context.startActivity(Intent.createChooser(it, context.getString(com.junkfood.seal.R.string.share_subtitle)))
+                            val shareIntent = FileUtil.createIntentForSharingFile(file.absolutePath)
+                            if (shareIntent != null) {
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(shareIntent, context.getString(com.junkfood.seal.R.string.share_subtitle)))
+                                }.onFailure {
+                                    ToastUtil.makeToast(context.getString(com.junkfood.seal.R.string.share_failed_msg))
+                                }
+                            } else {
+                                ToastUtil.makeToast(context.getString(R.string.file_unavailable))
                             }
                         },
                         modifier = Modifier.weight(1f),

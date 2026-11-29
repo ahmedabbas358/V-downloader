@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.util.Log
@@ -73,10 +74,14 @@ object FileUtil {
             Log.w(TAG, "MediaStore lookup failed for ${file.absolutePath}: ${e.message}")
         }
 
-        // 3. Fallback to file:// URI
-        return try {
-            Uri.fromFile(file)
-        } catch (e: Exception) {
+        // 3. Fallback to file:// URI only on legacy pre-Nougat APIs
+        return if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            try {
+                Uri.fromFile(file)
+            } catch (e: Exception) {
+                null
+            }
+        } else {
             null
         }
     }
@@ -93,10 +98,6 @@ object FileUtil {
         try {
             val intent = createIntentForOpeningFile(path)
             if (intent != null) {
-                if (intent.data?.scheme == "file") {
-                    val builder = android.os.StrictMode.VmPolicy.Builder()
-                    android.os.StrictMode.setVmPolicy(builder.build())
-                }
                 context.startActivity(intent)
             } else {
                 throw FileNotFoundException("File does not exist: $path")
@@ -109,12 +110,6 @@ object FileUtil {
 
     fun openDirectory(path: String, onFailureCallback: (Throwable) -> Unit = {}) {
         path.runCatching {
-            // Relax StrictMode VM policy for file:// URI compatibility with third-party file managers
-            try {
-                val builder = android.os.StrictMode.VmPolicy.Builder()
-                android.os.StrictMode.setVmPolicy(builder.build())
-            } catch (_: Exception) {}
-
             if (path.startsWith("content://")) {
                 try {
                     val treeUri = Uri.parse(path)
@@ -136,22 +131,23 @@ object FileUtil {
             if (!dir.exists()) dir.mkdirs()
 
             val relativePath = dir.absolutePath.substringAfter("/storage/emulated/0/", "")
-            val fileUri = Uri.fromFile(dir)
             val contentUri = runCatching {
                 FileProvider.getUriForFile(context, "${context.packageName}.provider", dir)
             }.getOrNull()
 
             val candidateIntents = mutableListOf<Intent>()
-
-            // 1. Intents with file:// URI and folder MIME types (widely supported by Solid Explorer, MiXplorer, ZArchiver, Total Commander, Samsung My Files, Xiaomi)
             val folderMimes = listOf("resource/folder", "vnd.android.document/directory", "inode/directory", "*/*")
-            for (mime in folderMimes) {
-                candidateIntents.add(
-                    Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(fileUri, mime)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                )
+
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                val fileUri = Uri.fromFile(dir)
+                for (mime in folderMimes) {
+                    candidateIntents.add(
+                        Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(fileUri, mime)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                    )
+                }
             }
 
             // 2. Intents with FileProvider Content URI
@@ -527,6 +523,19 @@ object FileUtil {
 
     fun getRealPath(treeUri: Uri): String =
         resolveDirectPathOrNull(treeUri) ?: getExternalDownloadDirectory().absolutePath
+
+    fun isDirectPathWritable(path: String): Boolean {
+        if (path.isBlank()) return false
+        return runCatching {
+            val dir = File(path)
+            if (!dir.exists() && !dir.mkdirs()) return@runCatching false
+            if (!dir.isDirectory || !dir.canWrite()) return@runCatching false
+            val probe = File(dir, ".vdl_probe_${System.nanoTime()}")
+            val created = probe.createNewFile()
+            if (created) probe.delete()
+            created
+        }.getOrDefault(false)
+    }
 
     fun cleanFileName(fileName: String): String =
         fileName.replace(Regex("[/\\\\:*?\"<>|]"), "_").replace(Regex("\\s+"), " ").trim()

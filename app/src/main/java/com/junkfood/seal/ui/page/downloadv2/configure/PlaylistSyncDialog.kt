@@ -100,7 +100,9 @@ import com.junkfood.seal.util.ToastUtil
 import com.junkfood.seal.util.USE_CUSTOM_AUDIO_PRESET
 import com.junkfood.seal.util.VIDEO_FORMAT
 import com.junkfood.seal.util.VIDEO_QUALITY
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -154,9 +156,25 @@ fun PlaylistSyncDialog(
             } catch (e: Exception) {
                 e.printStackTrace()
             }
-            val directPath = FileUtil.resolveDirectPathOrNull(it)
-            customFolderPath = directPath ?: it.toString()
-            scanResult = null
+            scope.launch {
+                val resolvedTarget =
+                    withContext(Dispatchers.IO) {
+                        val directPath = FileUtil.resolveDirectPathOrNull(it)
+                        val isPlayScopedStorage =
+                            com.junkfood.seal.App.isPlayStoreBuild() &&
+                                android.os.Build.VERSION.SDK_INT >= 30
+                        if (
+                            directPath != null &&
+                                (!isPlayScopedStorage || FileUtil.isDirectPathWritable(directPath))
+                        ) {
+                            directPath
+                        } else {
+                            it.toString()
+                        }
+                    }
+                customFolderPath = resolvedTarget
+                scanResult = null
+            }
         }
     }
 
@@ -334,7 +352,7 @@ fun PlaylistSyncDialog(
                             Text(
                                 text = when (selectedType) {
                                     0 -> stringResource(R.string.resolution_summary, PreferenceStrings.getVideoResolutionDesc(currentPrefs.videoResolution))
-                                    1 -> stringResource(R.string.audio_quality_summary, PreferenceStrings.getAudioQualityDesc(currentPrefs.audioQuality))
+                                    1 -> PreferenceStrings.getAudioPresetText(currentPrefs)
                                     else -> stringResource(
                                         R.string.subtitle_preset_summary,
                                         currentPrefs.subtitleLanguage.ifBlank { stringResource(R.string.all_languages_option) },
@@ -655,7 +673,7 @@ fun PlaylistSyncDialog(
                                         shape = RoundedCornerShape(4.dp)
                                     ) {
                                         Text(
-                                            text = String.format("#%03d", item.index),
+                                            text = String.format(java.util.Locale.US, "#%03d", item.index),
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onErrorContainer,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -760,7 +778,7 @@ fun PlaylistSyncDialog(
                                             shape = RoundedCornerShape(4.dp)
                                         ) {
                                             Text(
-                                                text = String.format("#%03d", item.index),
+                                                text = String.format(java.util.Locale.US, "#%03d", item.index),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -850,6 +868,7 @@ fun PlaylistSyncDialog(
                 VIDEO_FORMAT.updateInt(format)
                 VIDEO_QUALITY.updateInt(res)
                 currentPrefs = DownloadPreferences.createFromPreferences()
+                scanResult = null
             },
         )
     }
@@ -883,6 +902,7 @@ fun PlaylistSyncDialog(
                 AUDIO_CONVERT.updateBoolean(convertAudio)
                 AUDIO_FORMAT.updateInt(preferredFormat)
                 currentPrefs = DownloadPreferences.createFromPreferences()
+                scanResult = null
             },
         )
     }

@@ -129,43 +129,47 @@ fun TroubleShootingPage(
                             )
                         }
                     },
+                    enabled = !App.isPlayStoreBuild(),
                     onClick = {
-                        scope.launch(Dispatchers.IO) {
-                            runCatching {
-                                    isUpdating = true
+                        if (App.isPlayStoreBuild()) return@PreferenceItem
+                        scope.launch(Dispatchers.Main) {
+                            isUpdating = true
+                            val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                                runCatching {
                                     UpdateUtil.updateYtDlp()
-                                    ytdlpVersion = YT_DLP_VERSION.getString()
+                                    YT_DLP_VERSION.getString()
                                 }
+                            }
+                            result
                                 .onFailure { th ->
                                     th.printStackTrace()
-                                    withContext(Dispatchers.Main) {
-                                        context.makeToast(
-                                            App.context.getString(R.string.yt_dlp_update_fail)
-                                        )
-                                    }
+                                    context.makeToast(
+                                        App.context.getString(R.string.yt_dlp_update_fail)
+                                    )
                                 }
-                                .onSuccess {
-                                    withContext(Dispatchers.Main) {
-                                        context.makeToast(
-                                            context.getString(R.string.yt_dlp_up_to_date) +
-                                                " (${YT_DLP_VERSION.getString()})"
-                                        )
-                                    }
+                                .onSuccess { newVersion ->
+                                    ytdlpVersion = newVersion
+                                    context.makeToast(
+                                        context.getString(R.string.yt_dlp_up_to_date) +
+                                            " ($newVersion)"
+                                    )
                                 }
                             isUpdating = false
                         }
                     },
                     onClickLabel = stringResource(id = R.string.update),
-                    trailingIcon = {
-                        IconButton(onClick = { showYtdlpDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = stringResource(id = R.string.open_settings),
-                            )
+                    trailingIcon = if (!App.isPlayStoreBuild()) {
+                        {
+                            IconButton(onClick = { showYtdlpDialog = true }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = stringResource(id = R.string.open_settings),
+                                )
+                            }
                         }
-                    },
+                    } else null,
                 )
-                if (showYtdlpDialog) {
+                if (showYtdlpDialog && !App.isPlayStoreBuild()) {
                     YtdlpUpdateChannelDialog(onDismissRequest = { showYtdlpDialog = false })
                 }
             }

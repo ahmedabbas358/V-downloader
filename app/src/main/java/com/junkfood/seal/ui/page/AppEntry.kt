@@ -107,6 +107,16 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
     val windowWidth = LocalWindowWidthState.current
     val sheetState by dialogViewModel.sheetStateFlow.collectAsStateWithLifecycle()
     val cookiesViewModel: CookiesViewModel = koinViewModel()
+    val pendingCookieUrl by dialogViewModel.pendingCookieProfileUrl.collectAsStateWithLifecycle()
+
+    LaunchedEffect(pendingCookieUrl) {
+        val cookieUrl = pendingCookieUrl
+        if (!cookieUrl.isNullOrBlank()) {
+            dialogViewModel.consumeCookieProfileUrl()
+            cookiesViewModel.prepareProfileForUrl(cookieUrl)
+            navController.navigate(Route.COOKIE_GENERATOR_WEBVIEW) { launchSingleTop = true }
+        }
+    }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val versionReport = App.packageInfo.versionName.toString()
@@ -122,8 +132,20 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
         return
     }
 
-    val ytdlpVersion = YT_DLP_VERSION.getString()
-    var showYtDlpWarning by rememberSaveable { mutableStateOf(ytdlpVersion.isEmpty()) }
+    var showYtDlpWarning by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!App.isPlayStoreBuild()) {
+            val missing = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                YT_DLP_VERSION.getString().isEmpty() &&
+                    runCatching {
+                        com.yausername.youtubedl_android.YoutubeDL.getInstance().version(context)
+                    }.getOrNull().isNullOrEmpty()
+            }
+            if (missing) {
+                showYtDlpWarning = true
+            }
+        }
+    }
     if (showYtDlpWarning) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showYtDlpWarning = false },
@@ -173,7 +195,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
             currentRoute = currentRoute,
             currentTopDestination = currentTopDestination,
             showQuickSettings = true,
-            gesturesEnabled = currentRoute == Route.HOME,
+            gesturesEnabled = currentRoute == Route.HOME || currentRoute == Route.SOCIAL_HUB,
             onDismissRequest = { drawerState.close() },
             onNavigateToRoute = {
                 if (currentRoute != it) {
@@ -245,7 +267,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                     VideoListPage(
                         onNavigateBack = { onNavigateBack() },
                         onPlayVideo = { path ->
-                            val encoded = java.net.URLEncoder.encode(path, "UTF-8")
+                            val encoded = android.net.Uri.encode(path)
                             navController.navigate("${Route.MEDIA_PLAYER}/$encoded")
                         }
                     ) 
@@ -256,7 +278,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                     arguments = listOf(navArgument(Route.VIDEO_ID) { type = NavType.StringType })
                 ) {
                     val encodedPath = it.arguments?.getString(Route.VIDEO_ID) ?: ""
-                    val path = java.net.URLDecoder.decode(encodedPath, "UTF-8")
+                    val path = android.net.Uri.decode(encodedPath)
                     com.junkfood.seal.ui.page.player.MediaPlaybackScreen(
                         videoPath = path,
                         onNavigateBack = onNavigateBack
@@ -317,6 +339,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
     
         LaunchedEffect(sheetValue) {
             if (sheetValue == DownloadDialogViewModel.SheetValue.Expanded) {
+                preferences = DownloadUtil.DownloadPreferences.createFromPreferences()
                 showDialog = true
             } else if (showDialog) {
                 try {
@@ -335,6 +358,17 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 config = Config(),
                 preferences = preferences,
                 onPreferencesUpdate = { preferences = it },
+                onNavigateToCookieGeneratorPage = { cookieUrl ->
+                    dialogViewModel.postAction(Action.HideSheet)
+                    if (cookieUrl.isNotBlank()) {
+                        cookiesViewModel.prepareProfileForUrl(cookieUrl)
+                        navController.navigate(Route.COOKIE_GENERATOR_WEBVIEW) {
+                            launchSingleTop = true
+                        }
+                    } else {
+                        navController.navigate(Route.COOKIE_PROFILE) { launchSingleTop = true }
+                    }
+                },
                 onActionPost = { dialogViewModel.postAction(it) },
             )
         }

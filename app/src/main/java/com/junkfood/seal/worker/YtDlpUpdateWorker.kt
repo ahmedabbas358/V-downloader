@@ -15,6 +15,9 @@ class YtDlpUpdateWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (com.junkfood.seal.App.isPlayStoreBuild()) {
+            return@withContext Result.success()
+        }
         val isAutoUpdateEnabled = YT_DLP_AUTO_UPDATE.getBoolean(true)
 
         if (!isAutoUpdateEnabled) {

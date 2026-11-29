@@ -16,7 +16,11 @@ plugins {
 
 val keystorePropertiesFile: File = rootProject.file("keystore.properties")
 
-val splitApks = true
+val isBundleRequested = gradle.startParameter.taskNames.any {
+    it.contains("bundle", ignoreCase = true)
+}
+
+val splitApks = !isBundleRequested
 
 val abiCodes = mapOf(
     "armeabi-v7a" to 1,
@@ -234,6 +238,13 @@ android {
             versionName =
                 "$baseVersionName-(F-Droid)"
         }
+
+
+        create("play") {
+
+            dimension =
+                "publishChannel"
+        }
     }
 
 
@@ -396,7 +407,7 @@ dependencies {
     )
 
 
-    implementation(
+    debugImplementation(
         libs.androidx.compose.ui.tooling
     )
 

@@ -238,24 +238,44 @@ fun DownloadDirectoryPreferences(onNavigateBack: () -> Unit) {
             }
         ) {
             it?.let { uri ->
-                App.updateDownloadDir(uri, editingDirectory)
-                if (editingDirectory != Directory.SDCARD) {
-                    val path = FileUtil.getRealPath(uri)
-                    when (editingDirectory) {
-                        Directory.AUDIO -> {
-                            audioDirectoryText = path
-                        }
+                val targetDirectory = editingDirectory
+                App.updateDownloadDir(uri, targetDirectory)
+                val path =
+                    if (targetDirectory != Directory.SDCARD) {
+                        FileUtil.getRealPath(uri)
+                    } else {
+                        uri.toString()
+                    }
+                when (targetDirectory) {
+                    Directory.AUDIO -> {
+                        audioDirectoryText = path
+                    }
 
-                        Directory.VIDEO -> {
-                            videoDirectoryText = path
-                        }
+                    Directory.VIDEO -> {
+                        videoDirectoryText = path
+                    }
 
-                        Directory.SDCARD -> {
+                    Directory.SDCARD -> {
+                        sdcardUri = path
+                    }
+
+                    Directory.CUSTOM_COMMAND -> {
+                        customCommandDirectory = path
+                    }
+                }
+                if (
+                    targetDirectory != Directory.SDCARD &&
+                        App.isPlayStoreBuild() &&
+                        Build.VERSION.SDK_INT >= 30
+                ) {
+                    scope.launch {
+                        val isDirectlyWritable =
+                            withContext(Dispatchers.IO) { FileUtil.isDirectPathWritable(path) }
+                        if (!isDirectlyWritable) {
+                            PreferenceUtil.encodeString(SDCARD_URI, uri.toString())
+                            PreferenceUtil.updateValue(SDCARD_DOWNLOAD, true)
                             sdcardUri = uri.toString()
-                        }
-
-                        Directory.CUSTOM_COMMAND -> {
-                            customCommandDirectory = path
+                            sdcardDownload = true
                         }
                     }
                 }

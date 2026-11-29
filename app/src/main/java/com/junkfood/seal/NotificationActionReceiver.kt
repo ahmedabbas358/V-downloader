@@ -54,9 +54,16 @@ class NotificationActionReceiver : BroadcastReceiver(), KoinComponent {
             }
 
             ACTION_EXIT_APP -> {
+                downloader.getTaskStateMap().forEach { (task, state) ->
+                    val downloadState = state.downloadState
+                    if (downloadState is com.junkfood.seal.download.Task.DownloadState.Running ||
+                        downloadState is com.junkfood.seal.download.Task.DownloadState.FetchingInfo
+                    ) {
+                        downloader.pause(task)
+                    }
+                }
                 App.stopService()
-                NotificationUtil.cancelNotification(notificationId)
-                System.exit(0)
+                NotificationUtil.cancelAllNotifications()
             }
 
             ACTION_RETRY_TASK -> {
@@ -122,6 +129,7 @@ class NotificationActionReceiver : BroadcastReceiver(), KoinComponent {
         NotificationUtil.cancelNotification(NotificationUtil.DEFAULT_NOTIFICATION_ID)
         YoutubeDL.destroyProcessById(taskId)
         downloader.cancel(taskId)
+        CustomCommandRunner.onProcessCanceled(taskId)
         Log.d(TAG, "Task (id:$taskId) was canceled and process killed.")
 
         val hasActive = downloader.getTaskStateMap().values.any { state ->

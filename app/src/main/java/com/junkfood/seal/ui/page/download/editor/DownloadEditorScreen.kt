@@ -163,8 +163,9 @@ private fun SubtitleLanguageSection(
     onConfigChange: (Config) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val selected = config.subtitleLanguage.orEmpty().ifBlank { "ar" }
-    val languages = listOf("ar", "en", "fr", "es", "de", "tr", "ja")
+    val allLanguagesLabel = stringResource(R.string.all_languages)
+    val selected = config.subtitleLanguage.orEmpty()
+    val languages = listOf("", "ar", "en", "fr", "es", "de", "tr", "ja")
 
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
@@ -183,14 +184,15 @@ private fun SubtitleLanguageSection(
                 onExpandedChange = { expanded = it },
             ) {
                 OutlinedTextField(
-                    readOnly = true,
                     value = selected,
-                    onValueChange = {},
+                    onValueChange = { onConfigChange(config.copy(subtitleLanguage = it)) },
+                    placeholder = { Text(allLanguagesLabel) },
                     label = { Text(stringResource(R.string.select_language)) },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+                    singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                        .menuAnchor(MenuAnchorType.PrimaryEditable),
                 )
                 ExposedDropdownMenu(
                     expanded = expanded,
@@ -198,7 +200,7 @@ private fun SubtitleLanguageSection(
                 ) {
                     languages.forEach { lang ->
                         DropdownMenuItem(
-                            text = { Text(lang) },
+                            text = { Text(if (lang.isEmpty()) allLanguagesLabel else lang) },
                             onClick = {
                                 expanded = false
                                 onConfigChange(config.copy(subtitleLanguage = lang))

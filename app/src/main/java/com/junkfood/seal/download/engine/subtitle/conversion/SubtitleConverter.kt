@@ -324,7 +324,11 @@ object SubtitleConverter {
                 throw SubtitleFailure.InvalidSubtitle("File does not exist: ${file.absolutePath}")
             }
 
+            val isSrt = file.name.endsWith(".srt", ignoreCase = true)
             val isVtt = file.name.endsWith(".vtt", ignoreCase = true)
+            if (!isSrt && !isVtt) {
+                throw SubtitleFailure.InvalidSubtitle("Timing shift only supports .srt and .vtt files: ${file.name}")
+            }
             val separator = if (isVtt) "." else ","
             val cueLineRegex =
                 Regex("""(?:(\d{1,2}):)?(\d{2}):(\d{2})([,.])(\d{3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})([,.])(\d{3})""")
@@ -352,7 +356,18 @@ object SubtitleConverter {
             }
 
             outputFile.parentFile?.mkdirs()
-            outputFile.writeText(modifiedLines.joinToString("\n"), StandardCharsets.UTF_8)
+            val tempOutput = File(outputFile.parentFile, "${outputFile.name}.tmp_${System.nanoTime()}")
+            try {
+                tempOutput.writeText(modifiedLines.joinToString("\n"), StandardCharsets.UTF_8)
+                if (outputFile.exists()) outputFile.delete()
+                if (!tempOutput.renameTo(outputFile)) {
+                    tempOutput.copyTo(outputFile, overwrite = true)
+                    tempOutput.delete()
+                }
+            } catch (e: Exception) {
+                tempOutput.delete()
+                throw e
+            }
             outputFile
         }
     }

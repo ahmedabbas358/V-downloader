@@ -58,11 +58,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -506,15 +509,16 @@ fun PlaylistBatchCard(
                 }
 
                 // Batch Actions Toolbar
+                val batchScope = rememberCoroutineScope()
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     // Retry failed items button
                     if (errorCount > 0) {
                         FilledTonalIconButton(
                             onClick = {
-                                tasks.filter { it.second.downloadState is Error || it.second.downloadState is Canceled }
+                                tasks.filter { it.second.downloadState is Error }
                                     .forEach { (task, _) -> onActionPost(task, UiAction.Resume) }
                             },
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize(),
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer,
                                 contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -556,10 +560,14 @@ fun PlaylistBatchCard(
                                     else -> target
                                 }
                             }
-                            if (!dirToOpen.exists()) dirToOpen.mkdirs()
-                            FileUtil.openDirectory(dirToOpen.absolutePath)
+                            batchScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                if (!dirToOpen.exists()) dirToOpen.mkdirs()
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    FileUtil.openDirectory(dirToOpen.absolutePath)
+                                }
+                            }
                         },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.FolderOpen,
@@ -577,7 +585,7 @@ fun PlaylistBatchCard(
                                     }
                                 }
                             },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Pause,
@@ -594,7 +602,7 @@ fun PlaylistBatchCard(
                                     }
                                 }
                             },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
@@ -613,7 +621,7 @@ fun PlaylistBatchCard(
                                     }
                                 }
                             },
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize(),
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer,
                                 contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -677,7 +685,7 @@ fun PlaylistBatchCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "%02d".format(itemIndex),
+                                    text = String.format(java.util.Locale.US, "%02d", itemIndex),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.outline,

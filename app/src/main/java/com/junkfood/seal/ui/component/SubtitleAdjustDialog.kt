@@ -3,13 +3,17 @@ package com.junkfood.seal.ui.component
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AvTimer
 import androidx.compose.material.icons.outlined.Subtitles
@@ -66,6 +70,23 @@ private fun formatPreviewTimestamp(ms: Long, separator: String): String {
     return String.format(Locale.US, "%02d:%02d:%02d%s%03d", h, m, s, separator, rem)
 }
 
+private fun String.parseLocaleDouble(): Double? =
+    trim().replace(',', '.').toDoubleOrNull()
+
+private fun resolveUniqueSiblingFile(dir: File?, baseName: String, ext: String): File {
+    val cleanExt = ext.trimStart('.')
+    val first = File(dir, "$baseName.$cleanExt")
+    if (!first.exists()) return first
+    var idx = 1
+    while (idx < 10_000) {
+        val candidate = File(dir, "${baseName}_$idx.$cleanExt")
+        if (!candidate.exists()) return candidate
+        idx++
+    }
+    return File(dir, "${baseName}_${System.currentTimeMillis()}.$cleanExt")
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SubtitleAdjustDialog(
     file: File,
@@ -78,7 +99,9 @@ fun SubtitleAdjustDialog(
     var isProcessing by remember { mutableStateOf(false) }
     var sampleCue by remember { mutableStateOf<SampleCue?>(null) }
     val scope = rememberCoroutineScope()
+    val isSrt = remember(file) { file.name.endsWith(".srt", ignoreCase = true) }
     val isVtt = remember(file) { file.name.endsWith(".vtt", ignoreCase = true) }
+    val isTimingSupported = isSrt || isVtt
 
     LaunchedEffect(file) {
         sampleCue = withContext(Dispatchers.IO) {
@@ -119,7 +142,11 @@ fun SubtitleAdjustDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { if (!isProcessing) onDismissRequest() },
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnBackPress = !isProcessing,
+            dismissOnClickOutside = !isProcessing,
+        ),
         icon = { Icon(imageVector = Icons.Outlined.Subtitles, contentDescription = null) },
         title = {
             Text(
@@ -128,7 +155,7 @@ fun SubtitleAdjustDialog(
             )
         },
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     shape = RoundedCornerShape(12.dp),
@@ -166,61 +193,72 @@ fun SubtitleAdjustDialog(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                Row(
+                if (!isTimingSupported) {
+                    Text(
+                        text = stringResource(R.string.unsupported_subtitle_shift),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    maxItemsInEachRow = 2,
                 ) {
                     OutlinedButton(
                         onClick = {
-                            val cur = offsetSeconds.toDoubleOrNull() ?: 0.0
+                            val cur = offsetSeconds.parseLocaleDouble() ?: 0.0
                             offsetSeconds = String.format(Locale.US, "%.1f", cur - 1.0)
                             isOffsetError = false
                         },
-                        enabled = !isProcessing,
+                        enabled = !isProcessing && isTimingSupported,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text(stringResource(R.string.shift_minus_1s))
+                        Text(stringResource(R.string.shift_minus_1s), maxLines = 1)
                     }
 
                     OutlinedButton(
                         onClick = {
-                            val cur = offsetSeconds.toDoubleOrNull() ?: 0.0
+                            val cur = offsetSeconds.parseLocaleDouble() ?: 0.0
                             offsetSeconds = String.format(Locale.US, "%.1f", cur - 0.5)
                             isOffsetError = false
                         },
-                        enabled = !isProcessing,
+                        enabled = !isProcessing && isTimingSupported,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("-0.5s")
+                        Text(stringResource(R.string.offset_minus_half), maxLines = 1)
                     }
 
                     OutlinedButton(
                         onClick = {
-                            val cur = offsetSeconds.toDoubleOrNull() ?: 0.0
+                            val cur = offsetSeconds.parseLocaleDouble() ?: 0.0
                             offsetSeconds = String.format(Locale.US, "%.1f", cur + 0.5)
                             isOffsetError = false
                         },
-                        enabled = !isProcessing,
+                        enabled = !isProcessing && isTimingSupported,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("+0.5s")
+                        Text(stringResource(R.string.offset_plus_half), maxLines = 1)
                     }
 
                     OutlinedButton(
                         onClick = {
-                            val cur = offsetSeconds.toDoubleOrNull() ?: 0.0
+                            val cur = offsetSeconds.parseLocaleDouble() ?: 0.0
                             offsetSeconds = String.format(Locale.US, "%.1f", cur + 1.0)
                             isOffsetError = false
                         },
-                        enabled = !isProcessing,
+                        enabled = !isProcessing && isTimingSupported,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text(stringResource(R.string.shift_plus_1s))
+                        Text(stringResource(R.string.shift_plus_1s), maxLines = 1)
                     }
                 }
 
                 // Live timing preview
-                val parsedMs = ((offsetSeconds.trim().toDoubleOrNull() ?: 0.0) * 1000).toLong()
+                val parsedMs = ((offsetSeconds.parseLocaleDouble() ?: 0.0) * 1000).toLong()
                 sampleCue?.let { cue ->
                     Spacer(modifier = Modifier.height(10.dp))
                     val sep = if (isVtt) "." else ","
@@ -273,13 +311,17 @@ fun SubtitleAdjustDialog(
                 }
 
                 // Format conversion
-                if (file.name.endsWith(".srt", ignoreCase = true)) {
+                if (isSrt) {
                     Spacer(modifier = Modifier.height(8.dp))
                     FilledTonalButton(
                         onClick = {
                             scope.launch {
                                 isProcessing = true
-                                val vttFile = File(file.parentFile, file.nameWithoutExtension + ".vtt")
+                                val vttFile = resolveUniqueSiblingFile(
+                                    file.parentFile,
+                                    file.nameWithoutExtension,
+                                    "vtt",
+                                )
                                 val res = SubtitleUtil.convertSrtToVtt(file, vttFile)
                                 isProcessing = false
                                 res.onSuccess {
@@ -304,7 +346,11 @@ fun SubtitleAdjustDialog(
                         onClick = {
                             scope.launch {
                                 isProcessing = true
-                                val srtFile = File(file.parentFile, file.nameWithoutExtension + ".srt")
+                                val srtFile = resolveUniqueSiblingFile(
+                                    file.parentFile,
+                                    file.nameWithoutExtension,
+                                    "srt",
+                                )
                                 val res = SubtitleUtil.convertVttToSrt(file, srtFile)
                                 isProcessing = false
                                 res.onSuccess {
@@ -329,7 +375,7 @@ fun SubtitleAdjustDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val sec = offsetSeconds.trim().toDoubleOrNull()
+                    val sec = offsetSeconds.parseLocaleDouble()
                     if (sec == null) {
                         isOffsetError = true
                         ToastUtil.makeToast(context.getString(R.string.subtitle_invalid_offset))
@@ -337,7 +383,11 @@ fun SubtitleAdjustDialog(
                     }
                     val ms = (sec * 1000).toLong()
                     val outputTarget = if (saveAsCopy) {
-                        File(file.parentFile, "${file.nameWithoutExtension}_synced.${file.extension}")
+                        resolveUniqueSiblingFile(
+                            file.parentFile,
+                            "${file.nameWithoutExtension}_synced",
+                            file.extension,
+                        )
                     } else file
                     scope.launch {
                         isProcessing = true
@@ -356,7 +406,7 @@ fun SubtitleAdjustDialog(
                         }
                     }
                 },
-                enabled = !isProcessing,
+                enabled = !isProcessing && isTimingSupported,
             ) {
                 Icon(Icons.Outlined.AvTimer, contentDescription = null)
                 Spacer(modifier = Modifier.width(6.dp))

@@ -370,7 +370,7 @@ fun PlaylistSubtitleBatchCard(
                             if (!dirToOpen.exists()) dirToOpen.mkdirs()
                             FileUtil.openDirectory(dirToOpen.absolutePath)
                         },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.FolderOpen,
@@ -388,7 +388,7 @@ fun PlaylistSubtitleBatchCard(
                                     }
                                 }
                             },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Pause,
@@ -405,7 +405,7 @@ fun PlaylistSubtitleBatchCard(
                                     }
                                 }
                             },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
@@ -424,7 +424,7 @@ fun PlaylistSubtitleBatchCard(
                                     }
                                 }
                             },
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.size(48.dp),
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer,
                                 contentColor = MaterialTheme.colorScheme.onErrorContainer

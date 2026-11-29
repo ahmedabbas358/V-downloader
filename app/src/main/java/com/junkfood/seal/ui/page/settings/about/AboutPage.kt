@@ -119,22 +119,17 @@ fun AboutPage(
                         openUrl(repoUrl)
                     }
                 }
-                item {
-                    PreferenceItem(
-                        title = stringResource(R.string.release),
-                        description = stringResource(R.string.release_desc),
-                        icon = Icons.Outlined.NewReleases,
-                    ) {
-                        openUrl(releaseURL)
+                if (!App.isPlayStoreBuild()) {
+                    item {
+                        PreferenceItem(
+                            title = stringResource(R.string.release),
+                            description = stringResource(R.string.release_desc),
+                            icon = Icons.Outlined.NewReleases,
+                        ) {
+                            openUrl(releaseURL)
+                        }
                     }
                 }
-                /*            item {
-                    PreferenceItem(
-                        title = stringResource(R.string.github_issue),
-                        description = stringResource(R.string.github_issue_desc),
-                        icon = Icons.Outlined.ContactSupport,
-                    ) { openUrl(githubIssueUrl) }
-                }*/
                 item {
                     PreferenceItem(
                         title = stringResource(id = R.string.credits),
@@ -144,21 +139,23 @@ fun AboutPage(
                         onNavigateToCreditsPage()
                     }
                 }
-                item {
-                    PreferenceSwitchWithDivider(
-                        title = stringResource(R.string.auto_update),
-                        description = stringResource(R.string.check_for_updates_desc),
-                        icon =
-                            if (isAutoUpdateEnabled) Icons.Outlined.Update
-                            else Icons.Outlined.UpdateDisabled,
-                        isChecked = isAutoUpdateEnabled,
-                        isSwitchEnabled = !App.isFDroidBuild(),
-                        onClick = onNavigateToUpdatePage,
-                        onChecked = {
-                            isAutoUpdateEnabled = !isAutoUpdateEnabled
-                            PreferenceUtil.updateValue(AUTO_UPDATE, isAutoUpdateEnabled)
-                        },
-                    )
+                if (!App.isPlayStoreBuild()) {
+                    item {
+                        PreferenceSwitchWithDivider(
+                            title = stringResource(R.string.auto_update),
+                            description = stringResource(R.string.check_for_updates_desc),
+                            icon =
+                                if (isAutoUpdateEnabled) Icons.Outlined.Update
+                                else Icons.Outlined.UpdateDisabled,
+                            isChecked = isAutoUpdateEnabled,
+                            isSwitchEnabled = !App.isFDroidBuild(),
+                            onClick = onNavigateToUpdatePage,
+                            onChecked = {
+                                isAutoUpdateEnabled = !isAutoUpdateEnabled
+                                PreferenceUtil.updateValue(AUTO_UPDATE, isAutoUpdateEnabled)
+                            },
+                        )
+                    }
                 }
                 item {
                     PreferenceItem(
@@ -171,7 +168,10 @@ fun AboutPage(
                     }
                 }
                 item {
-                    PreferenceItem(title = "Package name", description = context.packageName) {
+                    PreferenceItem(
+                        title = stringResource(R.string.package_name),
+                        description = context.packageName,
+                    ) {
                         clipboardManager.setText(AnnotatedString(context.packageName))
                         ToastUtil.makeToast(R.string.info_copied)
                     }
@@ -191,8 +191,8 @@ fun AboutPage(
                 }
                 item {
                     PreferenceItem(
-                        title = "Developer",
-                        description = "Ahmed Abbas — GitHub Profile",
+                        title = stringResource(R.string.developer),
+                        description = stringResource(R.string.developer_name_desc),
                         icon = Icons.Outlined.Person,
                     ) {
                         openUrl(developerGithubUrl)
@@ -200,8 +200,8 @@ fun AboutPage(
                 }
                 item {
                     PreferenceItem(
-                        title = "LinkedIn",
-                        description = "Connect on LinkedIn",
+                        title = stringResource(R.string.linkedin),
+                        description = stringResource(R.string.linkedin_desc),
                         icon = Icons.Outlined.Work,
                     ) {
                         openUrl(developerLinkedInUrl)
@@ -218,27 +218,34 @@ fun AboutPage(
 fun AutoUpdateUnavailableDialog(onDismissRequest: () -> Unit = {}) {
     val uriHandler = LocalUriHandler.current
     val hapticFeedback = LocalHapticFeedback.current
+    val isPlayBuild = App.isPlayStoreBuild()
     val hyperLinkText = stringResource(id = R.string.switch_to_github_builds)
-    val text = stringResource(id = R.string.auto_update_disabled_msg, "F-Droid", hyperLinkText)
+    val text = if (isPlayBuild) {
+        stringResource(id = R.string.play_update_disabled_msg)
+    } else {
+        stringResource(id = R.string.auto_update_disabled_msg, "F-Droid", hyperLinkText)
+    }
 
     val annotatedString = buildAnnotatedString {
         append(text)
-        val startIndex = text.indexOf(hyperLinkText)
-        if (startIndex >= 0) {
-            val endIndex = startIndex + hyperLinkText.length
-            addUrlAnnotation(
-                UrlAnnotation("https://github.com/ahmedabbas358/V-downloader/releases/latest"),
-                start = startIndex,
-                end = endIndex,
-            )
-            addStyle(
-                SpanStyle(
-                    color = MaterialTheme.colorScheme.tertiary,
-                    textDecoration = TextDecoration.Underline,
-                ),
-                start = startIndex,
-                end = endIndex,
-            )
+        if (!isPlayBuild) {
+            val startIndex = text.indexOf(hyperLinkText)
+            if (startIndex >= 0) {
+                val endIndex = startIndex + hyperLinkText.length
+                addUrlAnnotation(
+                    UrlAnnotation("https://github.com/ahmedabbas358/V-downloader/releases/latest"),
+                    start = startIndex,
+                    end = endIndex,
+                )
+                addStyle(
+                    SpanStyle(
+                        color = MaterialTheme.colorScheme.tertiary,
+                        textDecoration = TextDecoration.Underline,
+                    ),
+                    start = startIndex,
+                    end = endIndex,
+                )
+            }
         }
     }
     AlertDialog(

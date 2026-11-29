@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -173,14 +176,12 @@ fun TaskListPage(onNavigateBack: () -> Unit, onNavigateToDetail: (Int) -> Unit) 
                 var showTemplateCreatorDialog by remember { mutableStateOf(false) }
                 var showTemplateEditorDialog by remember { mutableStateOf(false) }
 
-                val template by
-                    remember(
-                        showTemplateCreatorDialog,
-                        showTemplateSelectionDialog,
-                        showTemplateEditorDialog,
-                    ) {
-                        mutableStateOf(PreferenceUtil.getTemplate())
-                    }
+                val templates by PreferenceUtil.templateListStateFlow.collectAsStateWithLifecycle()
+                val selectedTemplateId by TEMPLATE_ID.intState
+                val template =
+                    templates.find { it.id == selectedTemplateId }
+                        ?: templates.firstOrNull()
+                        ?: PreferenceUtil.getTemplate()
 
                 var url by remember { mutableStateOf("") }
 
@@ -189,14 +190,21 @@ fun TaskListPage(onNavigateBack: () -> Unit, onNavigateToDetail: (Int) -> Unit) 
                         url = matchUrlFromString(clipboardManager.getText()?.text.toString(), true)
                 }
 
-                Column(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .imePadding()
+                        .verticalScroll(rememberScrollState())
+                ) {
                     TaskCreatorDialogContent(
                         url = url,
                         onValueChange = { url = it },
                         template = template,
                         onTemplateSelectionClicked = { showTemplateSelectionDialog = true },
                         onNewTemplateClicked = { showTemplateCreatorDialog = true },
-                        onEditClicked = { showTemplateEditorDialog = true },
+                        onEditClicked = {
+                            if (template.id == 0) showTemplateCreatorDialog = true
+                            else showTemplateEditorDialog = true
+                        },
                     )
                     LazyRow(
                         modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
@@ -212,10 +220,14 @@ fun TaskListPage(onNavigateBack: () -> Unit, onNavigateToDetail: (Int) -> Unit) 
                         }
                         item {
                             FilledButtonWithIcon(
+                                enabled = url.isNotBlank(),
                                 onClick = {
-                                    view.slightHapticFeedback()
-                                    CustomCommandRunner.executeCommandWithUrl(url)
-                                    onDismissRequest()
+                                    val cleanUrl = url.trim()
+                                    if (cleanUrl.isNotEmpty()) {
+                                        view.slightHapticFeedback()
+                                        CustomCommandRunner.executeCommandWithUrl(cleanUrl)
+                                        onDismissRequest()
+                                    }
                                 },
                                 icon = Icons.Outlined.DownloadDone,
                                 text = stringResource(R.string.start),

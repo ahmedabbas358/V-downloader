@@ -36,6 +36,8 @@ object TaskFactory {
         autoSubtitle: Boolean? = null,
         autoTranslatedSubtitles: Boolean? = null,
         forceRedownload: Boolean? = null,
+        forceExtractAudio: Boolean? = null,
+        basePreferences: DownloadPreferences = DownloadPreferences.createFromPreferences(),
     ): TaskWithState {
         val fileSize = if (skipDownload) 0.0 else {
             formatList.fold(.0) { acc, format ->
@@ -76,19 +78,25 @@ object TaskFactory {
         val hasSelectedAutoSubs = selectedAutoCaptions.any { it.isNotBlank() }
 
         val preferences =
-            DownloadPreferences.createFromPreferences()
+            basePreferences
                 .run {
                     val effectiveEmbedSubtitle = if (skipDownload || isAudioOnlySelected) false else embedSubtitle
                     val effectiveDownloadSubtitle = (downloadSubtitleOverride ?: (downloadSubtitle || skipDownload)) || hasSelectedSubs || effectiveEmbedSubtitle
                     val effectiveAutoSubtitle = if (hasSelectedAutoSubs) true else (autoSubtitle ?: this.autoSubtitle)
                     val effectiveAutoTranslated = autoTranslatedSubtitles ?: this.autoTranslatedSubtitles
+                    val effectiveExtractAudio = when {
+                        skipDownload -> false
+                        forceExtractAudio != null -> forceExtractAudio
+                        videoFormats.isNotEmpty() -> false
+                        else -> extractAudio || isAudioOnlySelected
+                    }
                     copy(
                         formatIdString = if (skipDownload) "" else formatId,
                         videoClips = if (skipDownload) emptyList() else videoClips.filter { it.end > it.start },
                         splitByChapter = if (skipDownload) false else splitByChapter,
                         newTitle = newTitle,
                         mergeAudioStream = if (skipDownload) false else mergeAudioStream,
-                        extractAudio = if (skipDownload || videoFormats.isNotEmpty()) false else (extractAudio || isAudioOnlySelected),
+                        extractAudio = effectiveExtractAudio,
                         skipDownload = skipDownload,
                         downloadSubtitle = effectiveDownloadSubtitle,
                         convertSubtitle = subtitleFormat,

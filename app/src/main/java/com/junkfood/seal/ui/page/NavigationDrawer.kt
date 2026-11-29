@@ -554,13 +554,13 @@ fun NavigationRailContent(
         NavigationRailItemVariant(
             icon = {
                 Icon(
-                    if (currentTopDestination == Route.SETTINGS_PAGE) Icons.Filled.Settings
+                    if (currentTopDestination == Route.SETTINGS_PAGE || currentTopDestination == Route.SETTINGS) Icons.Filled.Settings
                     else Icons.Outlined.Settings,
                     stringResource(R.string.settings),
                 )
             },
             modifier = Modifier,
-            selected = currentTopDestination == Route.SETTINGS_PAGE,
+            selected = currentTopDestination == Route.SETTINGS_PAGE || currentTopDestination == Route.SETTINGS,
             onClick = { onNavigateToRoute(Route.SETTINGS_PAGE) },
         )
     }

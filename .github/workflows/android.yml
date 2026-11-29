@@ -51,12 +51,15 @@ jobs:
           fi
 
       - name: Build Release APKs
-        run: ./gradlew --no-daemon assembleGenericRelease --stacktrace
+        run: ./gradlew --no-daemon --max-workers=1 assembleGenericRelease --stacktrace
 
-      - name: List generated APKs
+      - name: Run Unit Tests & Build Play Release AAB
+        run: ./gradlew --no-daemon --max-workers=1 testGenericDebugUnitTest testPlayDebugUnitTest bundlePlayRelease --stacktrace
+
+      - name: List generated APKs and AAB
         run: |
-          echo "Generated APKs:"
-          find app/build/outputs -type f -name "*.apk"
+          echo "Generated APKs and AAB:"
+          find app/build/outputs -type f \( -name "*.apk" -o -name "*.aab" \)
 
       # ARM64
       - name: Upload ARM64 Artifact
@@ -82,6 +85,15 @@ jobs:
         with:
           name: V-Downloader-universal
           path: app/build/outputs/apk/generic/release/*universal*.apk
+          if-no-files-found: ignore
+          retention-days: 20
+
+      # Google Play App Bundle (.aab)
+      - name: Upload Play Store AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: V-Downloader-play-release-aab
+          path: app/build/outputs/bundle/playRelease/*.aab
           if-no-files-found: ignore
           retention-days: 20
 
@@ -123,28 +135,27 @@ jobs:
           prerelease: false
           make_latest: true
           body: |
-            # 🚀 V-Downloader ${{ env.APP_VERSION }} — التطوير المتقدم والشامل للميزات والتكامل المحلي و UI & UX
+            # 🚀 V-Downloader ${{ env.APP_VERSION }} — المراجعة الهندسية الشاملة، ضبط الواجهات والاختيارات، واعتماد جاهزية Google Play
 
-            > ⚡ **إصدار ${{ env.APP_VERSION }} يتضمن مراجعة هندسية دقيقة وتكامل شامل بين محرك التنزيل، التخزين المحلي (SAF / بطاقة SD / MediaStore)، وواجهات التحكم المتقدمة.**
+            > ⚡ **إصدار ${{ env.APP_VERSION }} يقدّم تصحيحاً دقيقاً لمسارات إدخال الروابط والإعداد المسبق، القوائم والاختيارات، واجهات التحرير والتشغيل وUI/UX، مع فصل نسخة Google Play (`.aab`) وتشديد أمان الأذونات والـ RTL.**
 
             ---
 
             ### ✨ أبرز التحسينات والتطويرات في هذا الإصدار:
 
-            * 🔁 **السماح بإعادة تنزيل المقاطع وقت رغبة المستخدم (`ALLOW_REDOWNLOAD`)**:
-              - إضافة وضع إعادة التنزيل الفوري (`UiAction.Redownload`) لكل العناصر المكتملة، وخيار إعادة تنزيل الكل من القائمة وبطاقة قوائم التشغيل.
-              - كشف الروابط المحمّلة سابقاً داخل شاشة الإعدادات قبل التحميل (`ConfigurePage`) مع شريط تفاعلي لتفعيل الاستبدال فوراً، وإضافة التبديل في الإعدادات العامة (`GeneralDownloadPreferences`) مع `--force-overwrites` وتجاوز فحص الملفات المحلية والأرشيف وحذف الملفات المماثلة في SAF.
-              - فصل امتدادات الفيديو عن الصوت في فحص الملفات الموجودة حتى لا يمنع ملف صوتي تحميل الفيديو لنفس الرابط أو العكس.
-            * 📋 **ميزة تحميل المفقود ومراقبة قوائم التشغيل (`PlaylistVerifier` & `PlaylistSyncDialog`)**:
-              - إزالة المطابقة القسرية غير المشروطة بالرقم الترتيبي فقط عند اختلاف العنوان، وحذف الملفات التالفة أو الجزئية (`PARTIAL` / `CORRUPTED`) تلقائياً قبل إعادة التحميل.
-              - دعم المسح والتنزيل المتكامل عبر مجلدات SAF وبطاقة SD (`content://`) بما يشمل المجلدات الفرعية للقوائم ومجلدات `[Subtitles]`.
-              - ربط إشعار المزامنة في الخلفية عبر Wi-Fi (`PlaylistSyncWorker`) لفتح حوار تحميل المفقود بالرابط المكتشف مباشرة.
-            * 🌐 **وسائل التواصل الاجتماعي وقوائم التشغيل والصوتيات**:
-              - تحسين تطبيع الروابط (`SocialMediaUrlNormalizer`) وإزالة معلمات التتبع (`_r`, `_t`, `sec_uid`, `sfnsn`) ودعم روابط `vxtwitter`/`fxtwitter`/`threads.com` وتمرير `Referer` ولغة `Accept-Language` ديناميكية ومعرفات فيسبوك `/share/r/` و`/share/v/` وThreads وReddit.
-              - تطبيق فرز جودة الصوت (`toAudioFormatSorter` شاملة `ULTRA_LOW`) ودعم `--audio-format` مع التحويل، ومنع تكرار تداخل مجلدات القوائم وإظهار خيارات الترقيم والمجلدات لجميع أنماط القوائم.
-            * 💬 **الترجمات المنفصلة والمدمجة (`embedSubtitle` / `keepSubtitle`)**:
-              - احترام اختيارات المستخدم للترجمة التلقائية والآلية المترجمة في التنزيل المنفصل وقوائم التشغيل (`;skip=translated_subs` عند التعطيل) بدلاً من فرضها قسرياً.
-              - تكامل خيار **الاحتفاظ بملفات الترجمة الخارجية** مع دمج الترجمات داخل حاويات `.mkv` و`.mp4` و`.webm` محلياً وعلى بطاقة SD عبر `PostDownloadCoordinator` + FFmpeg وتسجيل `MediaStore` بعد التنظيف.
+            * 🔗 **مسار الروابط والإعداد المسبق (`Configure` / `InputUrlDialog` / `DownloadDialogV2`)**:
+              - إصلاح حالة `DownloadType` الأولية عند تعطيل التعيين الافتراضي (`NONE`)، ومنع الكتابة العشوائية على تفضيل إعادة التنزيل العام (`ALLOW_REDOWNLOAD`) مع إتاحة تجاوز الجلسة الحالية بوضوح.
+              - مزامنة حية لقوالب الأوامر (`TEMPLATE_ID`) في بطاقة الاختيار، والتحقق من صلاحية الكتابة على مجلدات `content://` (SAF) وأذونات `takePersistableUriPermission` على Android 11+.
+              - إضافة خيار تجاوز الشبكة المقاسة للجلسة الحالية لمرة واحدة (`allowCellularOnce`) من تنبيه القائمة دون تعديل الإعداد العام دائمياً، وإصلاح مسار فتح ملفات تعريف الـ Cookies من شاشات التنزيل.
+            * 🎛️ **تصحيح القوائم والاختيارات والواجهات التفاعلية (`UI & UX` & Touch Targets)**:
+              - توحيد أبعاد اللمس الدنيا (`48dp`) في أزرار الإجراءات السفلية وشريط تحديد القوائم وبطاقات الدفعات (`PlaylistBatchCard` / `PlaylistSubtitleBatchCard`) وشارات الاختصارات.
+              - إصلاح تخطيط `SocialHubPage` و`MediaPreviewDialog` و`MediaTrimmerDialog` و`SubtitleAdjustDialog` و`TaskListPage` و`TaskLogPage` لمنع اقتطاع النص أو تداخل لوحة المفاتيح، وتوحيد اتجاه شريط التقديم (`LTR`) في المعاينة.
+              - تحسين `MediaPlaybackScreen` (عرض مسارات الصوت المتعددة، زر الترجمات، حفظ/استعادة وضع الشريط، الإيقاف الآمن عند الخلفية دون تعطيل PiP) وتوجيه أوامر FFmpeg عبر `FFmpegManager` وتأمين عمليات تعديل وتوقيت ملفات الترجمة الذرية.
+            * 🌐 **الإعدادات واللغات والتعريب (`Strings` / `Settings` / `Locale`)**:
+              - تصحيح ربط `Theme` وإعدادات الصوت والترجمة (`CONVERT_LRC` -> `srt` عند الدمج مع الحفاظ على `ASS`/`VTT`/`SRT` و`NOT_CONVERT`) ومزامنة تغييرات التبويب مع التنفيذ الفعلي.
+              - توحيد موارد التعريب العربية في `values-ar` وإزالة التكرارات وإصلاح مطابقة اللغة مع النظام والتحقق من صحة البروكسي وحد السرعة.
+            * 🛡️ **جاهزية النشر على Google Play (`playRelease` `.aab`)**:
+              - فصل مسار التحديث الذاتي للـ APK وتنزيل ثنائيات `yt-dlp` إلى نكهة `generic` فقط، مع إزالة الأذونات الحساسة غير اللازمة (`MANAGE_EXTERNAL_STORAGE`، `REQUEST_INSTALL_PACKAGES`، `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`، `READ_MEDIA_IMAGES`) و`root-path` و`PreviewActivity` من حزمة Google Play (`app-play-release.aab`).
 
             ---
 
@@ -152,6 +163,7 @@ jobs:
             * `V-Downloader-arm64-v8a-release.apk` — للأجهزة الحديثة (64-bit).
             * `V-Downloader-armeabi-v7a-release.apk` — للأجهزة الأقدم (32-bit).
             * `V-Downloader-universal-release.apk` — النسخة الشاملة لكافة الأجهزة.
+            * Google Play App Bundle (`*.aab`) متاح ضمن مخرجات بناء GitHub Actions (`V-Downloader-play-release-aab`).
 
             ---
             *صُنِع بكل شغف لتقديم أفضل وأقوى تجربة تنزيل وسائط للأندرويد.* ❤️

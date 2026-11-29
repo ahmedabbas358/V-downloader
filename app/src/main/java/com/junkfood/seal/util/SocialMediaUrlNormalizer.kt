@@ -23,16 +23,24 @@ object SocialMediaUrlNormalizer {
 
     private val TRACKING_PARAMS = setOf(
         "igsh", "si", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
-        "fbclid", "mibextid", "feature", "s", "t", "ref", "ref_src", "app", "context",
+        "fbclid", "mibextid", "feature", "s", "ref", "ref_src", "app", "context",
         "share_id", "xmt", "is_from_webapp", "sender_device", "sender_web_id",
-        "rdid", "share_url", "sub_confirmation", "_r", "_t", "checksum", "sec_uid",
+        "rdid", "share_url", "sub_confirmation", "_r", "_t", "t", "checksum", "sec_uid",
         "u_code", "preview_pb", "sharer_language", "sfnsn", "eav", "paipv"
     )
 
     private val URL_REGEX = Pattern.compile(
-        """(https?://[^\s<>"'{}|\\^`]+)""",
+        """((?:https?://|(?:www\.|m\.|vm\.|vt\.|music\.)?(?:youtube\.com|youtu\.be|instagram\.com|instagr\.am|ddinstagram\.com|tiktok\.com|facebook\.com|fb\.watch|fb\.com|x\.com|twitter\.com|vxtwitter\.com|fxtwitter\.com|fixupx\.com|threads\.net|threads\.com|reddit\.com|redd\.it|vimeo\.com|soundcloud\.com|pinterest\.com|twitch\.tv|bilibili\.com)/)[^\s<>"'{}|\\^`\u200E\u200F،؟؛]+)""",
         Pattern.CASE_INSENSITIVE
     )
+
+    private fun stripBidiAndPunctuation(raw: String): String {
+        return raw
+            .replace(Regex("[\u200E\u200F\u202A-\u202E\u2066-\u2069]"), "")
+            .trim()
+            .trimEnd('.', ',', '!', ';', ':', ')', ']', '}', '>', '"', '\'', '،', '؟', '؛')
+            .trimStart('(', '[', '{', '<', '"', '\'')
+    }
 
     /**
      * Extracts all valid HTTP/HTTPS URLs from any text blob (e.g. copied share text with captions,
@@ -58,12 +66,15 @@ object SocialMediaUrlNormalizer {
      * Normalizes a social media URL into a clean canonical format that yt-dlp extractors can handle natively.
      */
     fun normalizeUrl(rawUrl: String): String {
-        var url = rawUrl.trim()
+        var url = stripBidiAndPunctuation(rawUrl)
         if (url.isBlank()) return url
-
-        // Remove trailing punctuation or brackets common when copied from chat messages
-        url = url.trimEnd('.', ',', '!', ';', ':', ')', ']', '}', '>', '"', '\'')
-        url = url.trimStart('(', '[', '{', '<', '"', '\'')
+        if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+            if (url.contains('.') && url.contains('/')) {
+                url = "https://$url"
+            } else {
+                return url
+            }
+        }
 
         return try {
             val uri = URI(url)
@@ -112,16 +123,26 @@ object SocialMediaUrlNormalizer {
                 return "$scheme://www.threads.net$path$queryPart"
             }
 
-            // 6. YouTube Normalization
+            // 6. YouTube Normalization (preserve music.youtube.com & ?t= timestamp)
             if (host.contains("youtube.com") || host == "youtu.be") {
-                val cleanQuery = cleanQueryString(rawQuery, stripListParam = false)
+                val cleanQuery =
+                    cleanQueryString(
+                        rawQuery,
+                        stripListParam = false,
+                        preserveTimestampParam = true,
+                    )
                 val queryPart = if (cleanQuery.isNotEmpty()) "?$cleanQuery" else ""
-                val canonicalHost = if (host == "youtu.be") "youtu.be" else "www.youtube.com"
+                val canonicalHost = when {
+                    host == "youtu.be" -> "youtu.be"
+                    host == "music.youtube.com" -> "music.youtube.com"
+                    else -> "www.youtube.com"
+                }
                 return "$scheme://$canonicalHost$path$queryPart"
             }
 
-            // 7. Generic cleaning
-            val cleanQuery = cleanQueryString(rawQuery)
+            // 7. Generic cleaning (preserve ?t= on video hosts like twitch.tv / vimeo.com)
+            val preserveTimestamp = host.contains("twitch.tv") || host.contains("vimeo.com")
+            val cleanQuery = cleanQueryString(rawQuery, preserveTimestampParam = preserveTimestamp)
             val queryPart = if (cleanQuery.isNotEmpty()) "?$cleanQuery" else ""
             "$scheme://$host$path$queryPart"
         } catch (e: Exception) {
@@ -130,13 +151,18 @@ object SocialMediaUrlNormalizer {
         }
     }
 
-    private fun cleanQueryString(rawQuery: String?, stripListParam: Boolean = false): String {
+    private fun cleanQueryString(
+        rawQuery: String?,
+        stripListParam: Boolean = false,
+        preserveTimestampParam: Boolean = false,
+    ): String {
         if (rawQuery.isNullOrBlank()) return ""
         return rawQuery.split("&")
             .filter { param ->
                 if (param.isBlank()) return@filter false
                 val key = param.substringBefore("=").lowercase().trim()
                 if (stripListParam && (key == "list" || key == "index" || key == "pp")) return@filter false
+                if (preserveTimestampParam && key == "t") return@filter true
                 key !in TRACKING_PARAMS && !key.startsWith("utm_")
             }
             .joinToString("&")

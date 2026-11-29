@@ -113,14 +113,16 @@ class App : Application() {
                 DownloadUtil.getCookiesContentFromDatabase().getOrNull()?.let {
                     FileUtil.writeContentToFile(it, getCookiesFile())
                 }
-                UpdateUtil.deleteOutdatedApk()
+                if (!isPlayStoreBuild()) {
+                    UpdateUtil.deleteOutdatedApk()
 
-                // Keep yt-dlp binary up-to-date with latest Instagram/TikTok/YouTube extractor fixes
-                runCatching {
-                    val lastUpdateTime = YT_DLP_UPDATE_TIME.getLong(0L)
-                    val twelveHours = 12 * 3600 * 1000L
-                    if (System.currentTimeMillis() - lastUpdateTime > twelveHours) {
-                        UpdateUtil.updateYtDlp()
+                    // Keep yt-dlp binary up-to-date in non-Play builds (Play delivers updates via Store)
+                    runCatching {
+                        val lastUpdateTime = YT_DLP_UPDATE_TIME.getLong(0L)
+                        val twelveHours = 12 * 3600 * 1000L
+                        if (System.currentTimeMillis() - lastUpdateTime > twelveHours) {
+                            UpdateUtil.updateYtDlp()
+                        }
                     }
                 }
             } catch (th: Throwable) {
@@ -143,13 +145,18 @@ class App : Application() {
     }
 
     private fun setupWorkManager() {
-        val updateRequest = PeriodicWorkRequestBuilder<YtDlpUpdateWorker>(1, TimeUnit.DAYS)
-            .build()
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
-            "YtDlpUpdateWork",
-            ExistingPeriodicWorkPolicy.KEEP,
-            updateRequest
-        )
+        val workManager = WorkManager.getInstance(this)
+        if (!isPlayStoreBuild()) {
+            val updateRequest = PeriodicWorkRequestBuilder<YtDlpUpdateWorker>(1, TimeUnit.DAYS)
+                .build()
+            workManager.enqueueUniquePeriodicWork(
+                "YtDlpUpdateWork",
+                ExistingPeriodicWorkPolicy.KEEP,
+                updateRequest
+            )
+        } else {
+            workManager.cancelUniqueWork("YtDlpUpdateWork")
+        }
         updatePlaylistSyncSchedule(AUTO_PLAYLIST_SYNC.getBoolean())
     }
 
@@ -285,6 +292,13 @@ class App : Application() {
                 }
 
         fun updateDownloadDir(uri: Uri, directoryType: Directory) {
+            runCatching {
+                context.contentResolver?.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
             when (directoryType) {
                 Directory.AUDIO -> {
                     val path = FileUtil.getRealPath(uri)
@@ -338,6 +352,8 @@ class App : Application() {
         }
 
         fun isFDroidBuild(): Boolean = BuildConfig.FLAVOR == "fdroid"
+
+        fun isPlayStoreBuild(): Boolean = BuildConfig.FLAVOR == "play"
 
         fun isDebugBuild(): Boolean = BuildConfig.DEBUG
 

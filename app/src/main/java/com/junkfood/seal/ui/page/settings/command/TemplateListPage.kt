@@ -315,7 +315,7 @@ fun TemplateListPage(onNavigateBack: () -> Unit, onNavigateToEditPage: (Int) -> 
                     },
                 )
             }
-            items(templates) { commandTemplate ->
+            items(templates, key = { it.id }) { commandTemplate ->
                 TemplateItem(
                     label = commandTemplate.name,
                     template = commandTemplate.template,
@@ -379,13 +379,15 @@ fun TemplateListPage(onNavigateBack: () -> Unit, onNavigateToEditPage: (Int) -> 
             dismissButton = { DismissButton { showDeleteDialog = false } },
             confirmButton = {
                 ConfirmButton {
+                    val toDelete = selectedTemplates.toList()
+                    selectedTemplates.clear()
+                    isMultiSelectEnabled = false
+                    showDeleteDialog = false
                     scope.launch {
                         withContext(Dispatchers.IO) {
-                            DatabaseUtil.deleteTemplates(selectedTemplates)
+                            DatabaseUtil.deleteTemplates(toDelete)
                         }
-                        isMultiSelectEnabled = false
                     }
-                    showDeleteDialog = false
                 }
             },
         )

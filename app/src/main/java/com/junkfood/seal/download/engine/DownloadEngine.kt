@@ -69,4 +69,10 @@ class DownloadEngine(
 
     fun prioritize(task: Task) =
         queueManager.prioritize(task)
+
+    fun isMeteredNetworkBlocked(): Boolean =
+        queueManager.isMeteredNetworkBlocked()
+
+    fun allowCellularOnceAndProcessQueue() =
+        queueManager.allowCellularOnceAndProcessQueue()
 }

@@ -199,28 +199,32 @@ object CustomCommandRunner {
 
     fun makeKey(url: String, templateName: String): String = "${templateName}_$url"
 
-    fun onTaskStarted(template: CommandTemplate, url: String) =
-        CustomCommandTask(
+    fun onTaskStarted(template: CommandTemplate, url: String) {
+        val task =
+            CustomCommandTask(
                 template = template,
                 url = url,
                 output = "",
                 state = CustomCommandTask.State.Running(0f),
                 currentLine = "",
             )
-            .run { mutableTaskList.put(this.toKey(), this) }
+        applicationScope.launch(Dispatchers.Main.immediate) {
+            mutableTaskList[task.toKey()] = task
+        }
+    }
 
     fun updateTaskOutput(template: CommandTemplate, url: String, line: String, progress: Float) {
         val key = makeKey(url, template.name)
-        val oldValue = mutableTaskList[key] ?: return
-        val newValue =
-            oldValue.run {
-                copy(
-                    output = output + line + "\n",
+        applicationScope.launch(Dispatchers.Main.immediate) {
+            val oldValue = mutableTaskList[key] ?: return@launch
+            if (oldValue.state is CustomCommandTask.State.Canceled) return@launch
+            mutableTaskList[key] =
+                oldValue.copy(
+                    output = oldValue.output + line + "\n",
                     currentLine = line,
                     state = CustomCommandTask.State.Running(progress),
                 )
-            }
-        mutableTaskList[key] = newValue
+        }
     }
 
     fun onTaskEnded(template: CommandTemplate, url: String, response: String? = null) {
@@ -230,33 +234,38 @@ object CustomCommandRunner {
             title = key,
             text = context.getString(R.string.status_completed),
         )
-        mutableTaskList.run {
-            val oldValue = get(key) ?: return
+        applicationScope.launch(Dispatchers.Main.immediate) {
+            val oldValue = mutableTaskList[key] ?: return@launch
+            if (oldValue.state is CustomCommandTask.State.Canceled) return@launch
             val newValue =
                 oldValue.copy(state = CustomCommandTask.State.Completed).run {
                     response?.let { copy(output = response) } ?: this
                 }
-            this[key] = newValue
+            mutableTaskList[key] = newValue
         }
         FileUtil.scanDownloadDirectoryToMediaLibrary(COMMAND_DIRECTORY.getString())
     }
 
     fun onProcessEnded() = mutableProcessCount.update { it - 1 }
 
-    fun onProcessCanceled(taskId: String) =
-        mutableTaskList.run {
-            get(taskId)?.let { this.put(taskId, it.copy(state = CustomCommandTask.State.Canceled)) }
+    fun onProcessCanceled(taskId: String) {
+        applicationScope.launch(Dispatchers.Main.immediate) {
+            mutableTaskList[taskId]?.let {
+                mutableTaskList[taskId] = it.copy(state = CustomCommandTask.State.Canceled)
+            }
         }
+    }
 
-    fun onTaskError(errorReport: String, template: CommandTemplate, url: String) =
-        mutableTaskList.run {
-            val key = makeKey(url, template.name)
-            NotificationUtil.notifyError(
-                title = "",
-                notificationId = key.toNotificationId(),
-                report = errorReport,
-            )
-            val oldValue = mutableTaskList[key] ?: return
+    fun onTaskError(errorReport: String, template: CommandTemplate, url: String) {
+        val key = makeKey(url, template.name)
+        NotificationUtil.notifyError(
+            title = "",
+            notificationId = key.toNotificationId(),
+            report = errorReport,
+        )
+        applicationScope.launch(Dispatchers.Main.immediate) {
+            val oldValue = mutableTaskList[key] ?: return@launch
+            if (oldValue.state is CustomCommandTask.State.Canceled) return@launch
             mutableTaskList[key] =
                 oldValue.copy(
                     state = CustomCommandTask.State.Error(errorReport),
@@ -264,6 +273,7 @@ object CustomCommandRunner {
                     output = oldValue.output + "\n" + errorReport,
                 )
         }
+    }
 
     private fun VideoInfo.toTask(playlistIndex: Int = 0, preferencesHash: Int): DownloadTaskItem =
         DownloadTaskItem(

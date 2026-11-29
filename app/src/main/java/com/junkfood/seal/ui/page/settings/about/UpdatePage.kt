@@ -71,7 +71,9 @@ fun UpdatePage(onNavigateBack: () -> Unit) {
 
     var release by remember { mutableStateOf(UpdateUtil.Release()) }
     var showUpdateDialog by remember { mutableStateOf(false) }
-    var showUnavailableDialog by remember { mutableStateOf(App.isFDroidBuild()) }
+    var showUnavailableDialog by remember {
+        mutableStateOf(App.isFDroidBuild() || App.isPlayStoreBuild())
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),

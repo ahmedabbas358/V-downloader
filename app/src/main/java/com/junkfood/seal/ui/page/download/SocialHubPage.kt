@@ -13,13 +13,16 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -147,7 +150,7 @@ fun SocialHubPage(
     dialogViewModel: DownloadDialogViewModel
 ) {
     Scaffold(
-        modifier = modifier.fillMaxSize().statusBarsPadding(),
+        modifier = modifier.fillMaxSize(),
         containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
@@ -193,6 +196,7 @@ private fun UniversalExtractorView(
     var selectedCategory by remember { mutableStateOf("All") }
     var searchQuery by remember { mutableStateOf("") }
 
+    val focusRequester = remember { FocusRequester() }
     val filteredPlatforms = remember(selectedCategory, searchQuery) {
         socialPlatforms.filter { platform ->
             (selectedCategory == "All" || platform.category.equals(selectedCategory, ignoreCase = true)) &&
@@ -200,199 +204,208 @@ private fun UniversalExtractorView(
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize()
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(100.dp),
+        modifier = Modifier.fillMaxSize().imePadding(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(bottom = 100.dp),
     ) {
-        // Universal Extractor Card
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 2.dp
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            Icons.Outlined.Explore,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(9.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        stringResource(R.string.deep_extractor_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    stringResource(R.string.deep_extractor_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                OutlinedTextField(
-                    value = urlInput,
-                    onValueChange = { urlInput = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("https://example.com/video") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    trailingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (urlInput.isNotEmpty()) {
-                                IconButton(onClick = { urlInput = "" }) {
-                                    Icon(Icons.Outlined.Clear, contentDescription = "Clear")
-                                }
-                            }
-                            IconButton(onClick = {
-                                val clip = clipboardManager.getText()?.text?.trim().orEmpty()
-                                if (clip.isNotBlank()) {
-                                    val clean = com.junkfood.seal.util.SocialMediaUrlNormalizer.extractAndNormalizeUrls(clip, firstMatchOnly = true).firstOrNull()
-                                        ?: com.junkfood.seal.util.findURLsFromString(clip, firstMatchOnly = true).firstOrNull()
-                                        ?: clip
-                                    urlInput = clean
-                                }
-                            }) {
-                                Icon(Icons.Default.ContentPaste, contentDescription = "Paste", tint = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                    }
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Button(
-                    onClick = {
-                        val trimmedUrl = urlInput.trim()
-                        val detectedUrls = com.junkfood.seal.util.SocialMediaUrlNormalizer.extractAndNormalizeUrls(trimmedUrl, firstMatchOnly = true)
-                        val targetUrl = detectedUrls.firstOrNull() ?: com.junkfood.seal.util.SocialMediaUrlNormalizer.normalizeUrl(trimmedUrl)
-                        if (targetUrl.isNotBlank() && (Patterns.WEB_URL.matcher(targetUrl).matches() || targetUrl.startsWith("http://") || targetUrl.startsWith("https://"))) {
-                            dialogViewModel.postAction(DownloadDialogViewModel.Action.ShowSheet(listOf(targetUrl)))
-                            urlInput = ""
-                        } else {
-                            context.makeToast(context.getString(R.string.valid_url_prompt))
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.extract_and_download), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(stringResource(R.string.search)) },
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Outlined.Clear, contentDescription = stringResource(R.string.clear))
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Platform Directory Search & Filter Chips
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            platformCategories.forEach { cat ->
-                FilterChip(
-                    selected = selectedCategory == cat.key,
-                    onClick = { selectedCategory = cat.key },
-                    label = { Text(stringResource(cat.labelRes), fontWeight = if (selectedCategory == cat.key) FontWeight.Bold else FontWeight.Normal) },
-                    shape = RoundedCornerShape(10.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(100.dp),
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 100.dp)
-        ) {
-            items(filteredPlatforms) { platform ->
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Universal Extractor Card
                 Surface(
-                    modifier = Modifier
-                        .aspectRatio(1.1f)
-                        .hapticClickable {
-                            val clip = clipboardManager.getText()?.text?.trim().orEmpty()
-                            val detected = com.junkfood.seal.util.SocialMediaUrlNormalizer.extractAndNormalizeUrls(clip, firstMatchOnly = true).firstOrNull()
-                                ?: com.junkfood.seal.util.findURLsFromString(clip, firstMatchOnly = true).firstOrNull()
-                                ?: clip
-                            if (detected.isNotBlank() && Patterns.WEB_URL.matcher(detected).matches()) {
-                                urlInput = detected
-                                context.makeToast(context.getString(R.string.pasted_from_clipboard, detected))
-                            } else {
-                                context.makeToast(context.getString(R.string.paste_platform_prompt, platform.name))
-                            }
-                        },
-                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 1.dp
+                    tonalElevation = 2.dp
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(8.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(40.dp)
+                            ) {
                                 Icon(
-                                    Icons.Outlined.Language,
+                                    Icons.Outlined.Explore,
                                     contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.primary
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(9.dp)
                                 )
                             }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                stringResource(R.string.deep_extractor_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            platform.name,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurface
+                            stringResource(R.string.deep_extractor_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        OutlinedTextField(
+                            value = urlInput,
+                            onValueChange = { urlInput = it },
+                            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                            placeholder = { Text("https://example.com/video") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            trailingIcon = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (urlInput.isNotEmpty()) {
+                                        IconButton(onClick = { urlInput = "" }) {
+                                            Icon(
+                                                Icons.Outlined.Clear,
+                                                contentDescription = stringResource(R.string.clear),
+                                            )
+                                        }
+                                    }
+                                    IconButton(onClick = {
+                                        val clip = clipboardManager.getText()?.text?.trim().orEmpty()
+                                        if (clip.isNotBlank()) {
+                                            val clean = com.junkfood.seal.util.SocialMediaUrlNormalizer.extractAndNormalizeUrls(clip, firstMatchOnly = true).firstOrNull()
+                                                ?: com.junkfood.seal.util.findURLsFromString(clip, firstMatchOnly = true).firstOrNull()
+                                                ?: clip
+                                            urlInput = clean
+                                        }
+                                    }) {
+                                        Icon(
+                                            Icons.Default.ContentPaste,
+                                            contentDescription = stringResource(R.string.paste),
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                val trimmedUrl = urlInput.trim()
+                                val detectedUrls = com.junkfood.seal.util.SocialMediaUrlNormalizer.extractAndNormalizeUrls(trimmedUrl, firstMatchOnly = true)
+                                val targetUrl = detectedUrls.firstOrNull() ?: com.junkfood.seal.util.SocialMediaUrlNormalizer.normalizeUrl(trimmedUrl)
+                                if (targetUrl.isNotBlank() && (Patterns.WEB_URL.matcher(targetUrl).matches() || targetUrl.startsWith("http://") || targetUrl.startsWith("https://"))) {
+                                    dialogViewModel.postAction(DownloadDialogViewModel.Action.ShowSheet(listOf(targetUrl)))
+                                    urlInput = ""
+                                } else {
+                                    context.makeToast(context.getString(R.string.valid_url_prompt))
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        ) {
+                            Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.extract_and_download), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(stringResource(R.string.search)) },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Outlined.Clear, contentDescription = stringResource(R.string.clear))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Platform Directory Search & Filter Chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    platformCategories.forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat.key,
+                            onClick = { selectedCategory = cat.key },
+                            label = { Text(stringResource(cat.labelRes), fontWeight = if (selectedCategory == cat.key) FontWeight.Bold else FontWeight.Normal) },
+                            shape = RoundedCornerShape(10.dp)
                         )
                     }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+        }
+
+        items(filteredPlatforms, key = { it.name }) { platform ->
+            Surface(
+                modifier = Modifier
+                    .aspectRatio(1.1f)
+                    .hapticClickable {
+                        val clip = clipboardManager.getText()?.text?.trim().orEmpty()
+                        val detected = com.junkfood.seal.util.SocialMediaUrlNormalizer.extractAndNormalizeUrls(clip, firstMatchOnly = true).firstOrNull()
+                            ?: com.junkfood.seal.util.findURLsFromString(clip, firstMatchOnly = true).firstOrNull()
+                            ?: clip
+                        if (detected.isNotBlank() && Patterns.WEB_URL.matcher(detected).matches()) {
+                            urlInput = detected
+                            focusRequester.requestFocus()
+                            context.makeToast(context.getString(R.string.pasted_from_clipboard, detected))
+                        } else {
+                            focusRequester.requestFocus()
+                            context.makeToast(context.getString(R.string.paste_platform_prompt, platform.name))
+                        }
+                    },
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 1.dp
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(8.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Outlined.Language,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        platform.name,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
         }

@@ -6,6 +6,7 @@ import com.junkfood.seal.util.CONVERT_ASS
 import com.junkfood.seal.util.CONVERT_LRC
 import com.junkfood.seal.util.CONVERT_SRT
 import com.junkfood.seal.util.CONVERT_VTT
+import com.junkfood.seal.util.NOT_CONVERT
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,7 +32,7 @@ class SubtitleOptionBuilderTest {
         val multi = SubtitleOptionBuilder.buildSubLangsOption("ar,en")
         assertTrue(multi.contains("ar") && multi.contains("en"))
 
-        // Embedding options respect explicit autoSubtitle flag instead of forcing auto-captions
+        // Embedding options preserve embeddable formats (ass/vtt/srt) and respect autoSubtitle flag
         val embedOpts = SubtitleOptionBuilder.buildForMediaWithSubtitles(
             subtitleLanguage = "ar",
             convertSubtitle = CONVERT_ASS,
@@ -40,8 +41,18 @@ class SubtitleOptionBuilderTest {
             embedSubtitle = true
         )
         assertTrue(embedOpts.embedSubs)
-        assertEquals("srt", embedOpts.convertSubs)
+        assertEquals("ass", embedOpts.convertSubs)
         assertFalse("Embedding alone must not force auto-generated captions", embedOpts.writeAutoSubs)
+
+        // LRC is not embeddable into video containers, so embedding falls back to srt
+        val embedLrcOpts = SubtitleOptionBuilder.buildForMediaWithSubtitles(
+            subtitleLanguage = "ar",
+            convertSubtitle = CONVERT_LRC,
+            autoSubtitle = false,
+            embedSubtitle = true
+        )
+        assertTrue(embedLrcOpts.embedSubs)
+        assertEquals("srt", embedLrcOpts.convertSubs)
 
         val embedWithAuto = SubtitleOptionBuilder.buildForMediaWithSubtitles(
             subtitleLanguage = "ar",
@@ -59,6 +70,7 @@ class SubtitleOptionBuilderTest {
         assertEquals("ass", SubtitleOptionBuilder.getConvertSubsValue(CONVERT_ASS))
         assertEquals("vtt", SubtitleOptionBuilder.getConvertSubsValue(CONVERT_VTT))
         assertEquals("lrc", SubtitleOptionBuilder.getConvertSubsValue(CONVERT_LRC))
+        assertEquals("", SubtitleOptionBuilder.getConvertSubsValue(NOT_CONVERT))
     }
 
     @Test

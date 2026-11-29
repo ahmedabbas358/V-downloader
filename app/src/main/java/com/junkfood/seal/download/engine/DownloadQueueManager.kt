@@ -78,8 +78,22 @@ class DownloadQueueManager(
     private val pausedForWifiTaskIds = mutableSetOf<String>()
     private val forceRedownloadTaskIds = mutableSetOf<String>()
 
+    @Volatile
+    private var allowMeteredOnce: Boolean = false
+
+    fun isMeteredNetworkBlocked(): Boolean = isBlockedByMeteredNetwork()
+
+    fun allowCellularOnceAndProcessQueue() {
+        allowMeteredOnce = true
+        val pausedTasks = taskStateMap.entries
+            .filter { (_, st) -> (st.downloadState as? Canceled)?.isPaused == true }
+            .map { it.key }
+        pausedTasks.forEach { restart(it) }
+        processQueue()
+    }
+
     private fun isBlockedByMeteredNetwork(): Boolean {
-        if (CELLULAR_DOWNLOAD.getBoolean()) return false
+        if (CELLULAR_DOWNLOAD.getBoolean() || allowMeteredOnce) return false
         return try {
             App.connectivityManager.isActiveNetworkMetered
         } catch (_: Exception) {
@@ -159,6 +173,12 @@ class DownloadQueueManager(
     }
 
     fun remove(task: Task): Boolean {
+        val currentState = taskStateMap[task]?.downloadState
+        if (currentState is DownloadState.Cancelable) {
+            runCatching { YoutubeDL.destroyProcessById(currentState.taskId) }
+            currentState.job.cancel()
+        }
+        NotificationUtil.cancelNotification(task.id.hashCode())
         val removed = taskStateMap.remove(task) != null
         if (removed) {
             retryCountMap.remove(task.id)
@@ -166,6 +186,7 @@ class DownloadQueueManager(
             pausedForWifiTaskIds.remove(task.id)
             forceRedownloadTaskIds.remove(task.id)
             if (!taskStateMap.hasActiveTasks()) {
+                NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID)
                 App.stopServiceIfIdle()
             }
         }
@@ -265,6 +286,11 @@ class DownloadQueueManager(
      */
     private fun handleNetworkStateChange() {
         scope.launch(Dispatchers.Default) {
+            val isMetered =
+                runCatching { App.connectivityManager.isActiveNetworkMetered }.getOrDefault(false)
+            if (!isMetered) {
+                allowMeteredOnce = false
+            }
             if (isBlockedByMeteredNetwork()) {
                 val activeTasks = taskStateMap.entries
                     .filter { (_, state) ->

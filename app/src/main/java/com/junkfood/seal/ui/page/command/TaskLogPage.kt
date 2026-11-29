@@ -56,7 +56,40 @@ private const val TAG = "TaskLogPage"
 fun TaskLogPage(onNavigateBack: () -> Unit, taskHashCode: Int) {
     Log.d(TAG, "TaskLogPage: $taskHashCode")
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-    val task = CustomCommandRunner.mutableTaskList.values.find { it.hashCode() == taskHashCode } ?: return
+    val task = CustomCommandRunner.mutableTaskList.values.find { it.hashCode() == taskHashCode }
+    if (task == null) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = stringResource(R.string.logs),
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.Outlined.Close, stringResource(R.string.close))
+                        }
+                    },
+                    scrollBehavior = scrollBehavior,
+                )
+            },
+        ) { paddings ->
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.padding(paddings).fillMaxSize(),
+                contentAlignment = androidx.compose.ui.Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.no_active_tasks),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        return
+    }
     val clipboardManager = LocalClipboardManager.current
     var expandLog by remember { mutableStateOf(false) }
     Scaffold(
@@ -95,6 +128,7 @@ fun TaskLogPage(onNavigateBack: () -> Unit, taskHashCode: Int) {
                             label = stringResource(id = R.string.copy_log),
                         ) {
                             onCopyLog(clipboardManager)
+                            com.junkfood.seal.util.ToastUtil.makeToast(R.string.log_copied)
                         }
                         if (state is CustomCommandRunner.CustomCommandTask.State.Error)
                             ButtonChip(

@@ -128,8 +128,15 @@ fun VideoDetailDrawer(
             },
             onShareFile = {
                 view.slightHapticFeedback()
-                FileUtil.createIntentForSharingFile(videoPath)?.runCatching {
-                    context.startActivity(Intent.createChooser(this, shareTitle))
+                val shareIntent = FileUtil.createIntentForSharingFile(videoPath)
+                if (shareIntent != null) {
+                    runCatching {
+                        context.startActivity(Intent.createChooser(shareIntent, shareTitle))
+                    }.onFailure {
+                        ToastUtil.makeToast(context.getString(R.string.share_failed_msg))
+                    }
+                } else {
+                    ToastUtil.makeToast(context.getString(R.string.share_failed_msg))
                 }
             },
             onTrimMedia = if (canTrim && onTrimMedia != null && localFile != null) {

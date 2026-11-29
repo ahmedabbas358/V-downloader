@@ -7,9 +7,13 @@ import com.junkfood.seal.database.objects.CommandTemplate
 import com.junkfood.seal.download.DownloaderV2
 import com.junkfood.seal.download.Task
 import com.junkfood.seal.download.TaskFactory
-import com.junkfood.seal.util.ALLOW_REDOWNLOAD
+import com.junkfood.seal.util.CONFIGURE
+import com.junkfood.seal.util.CUSTOM_COMMAND
 import com.junkfood.seal.util.DownloadUtil
+import com.junkfood.seal.util.FORMAT_SELECTION
 import com.junkfood.seal.util.PlaylistResult
+import com.junkfood.seal.util.PreferenceUtil
+import com.junkfood.seal.util.PreferenceUtil.getBoolean
 import com.junkfood.seal.util.PreferenceUtil.getString
 import com.junkfood.seal.util.PreferenceUtil.updateBoolean
 import com.junkfood.seal.util.PreferenceUtil.updateString
@@ -36,12 +40,17 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
             val playlistTasks: List<TaskFactory.TaskWithState>? = null,
             val audioOnly: Boolean = false,
             val isSubtitleOnly: Boolean = false,
+            val preferences: DownloadUtil.DownloadPreferences =
+                DownloadUtil.DownloadPreferences.createFromPreferences(),
         ) : SelectionState
     }
 
     sealed interface SheetState {
         data object InputUrl : SheetState
-        data class Configure(val urlList: List<String>) : SheetState
+        data class Configure(
+            val urlList: List<String>,
+            val forceRedownload: Boolean = false,
+        ) : SheetState
         data class Loading(val taskKey: String, val job: Job) : SheetState
         data class Error(val action: Action, val throwable: Throwable) : SheetState
     }
@@ -53,8 +62,16 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
 
     sealed interface Action {
         data object HideSheet : Action
-        data class ShowSheet(val urlList: List<String>? = null, val forceRedownload: Boolean = false) : Action
-        data class ProceedWithURLs(val urlList: List<String>) : Action
+        data class ShowSheet(
+            val urlList: List<String>? = null,
+            val forceRedownload: Boolean = false,
+            val bypassConfigure: Boolean = false,
+        ) : Action
+        data class ProceedWithURLs(
+            val urlList: List<String>,
+            val forceRedownload: Boolean = false,
+            val bypassConfigure: Boolean = false,
+        ) : Action
         data object Reset : Action
         data class FetchPlaylist(
             val url: String,
@@ -87,11 +104,13 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
     private val mSheetStateFlow = MutableStateFlow<SheetState>(SheetState.InputUrl)
     private val mSheetValueFlow = MutableStateFlow<SheetValue>(SheetValue.Hidden)
     private val mPendingPlaylistSyncUrl = MutableStateFlow<String?>(null)
+    private val mPendingCookieProfileUrl = MutableStateFlow<String?>(null)
 
     val selectionStateFlow = mSelectionStateFlow.asStateFlow()
     val sheetStateFlow = mSheetStateFlow.asStateFlow()
     val sheetValueFlow = mSheetValueFlow.asStateFlow()
     val pendingPlaylistSyncUrl = mPendingPlaylistSyncUrl.asStateFlow()
+    val pendingCookieProfileUrl = mPendingCookieProfileUrl.asStateFlow()
 
     fun openPlaylistSync(url: String) {
         if (url.isNotBlank()) {
@@ -103,8 +122,20 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
         mPendingPlaylistSyncUrl.value = null
     }
 
+    fun openCookieProfile(url: String) {
+        if (url.isNotBlank()) {
+            mPendingCookieProfileUrl.value = url
+        }
+    }
+
+    fun consumeCookieProfileUrl() {
+        mPendingCookieProfileUrl.value = null
+    }
+
     // تتبع العمليات الجارية لمنع التكرار وللتنظيف الآمن
     private val activeJobs = mutableMapOf<String, Job>()
+    private var pendingForceRedownload: Boolean = false
+    private var pendingBypassConfigure: Boolean = false
 
     fun postAction(action: Action) {
         when (action) {
@@ -141,8 +172,47 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
 
     private fun proceedWithUrls(action: Action.ProceedWithURLs) {
         val validUrls = sanitizeUrls(action.urlList).filter { isValidUrl(it) }
-        if (validUrls.isEmpty()) return
-        mSheetStateFlow.update { SheetState.Configure(validUrls) }
+        if (validUrls.isEmpty()) {
+            com.junkfood.seal.util.ToastUtil.makeToast(com.junkfood.seal.R.string.url_validation_error)
+            return
+        }
+        val forceRedownload = action.forceRedownload || pendingForceRedownload
+        val bypassConfigure = action.bypassConfigure || pendingBypassConfigure
+        pendingForceRedownload = false
+        pendingBypassConfigure = false
+        if (!CONFIGURE.getBoolean() && !bypassConfigure) {
+            dispatchDirectDownload(validUrls, forceRedownload)
+            return
+        }
+        mSheetStateFlow.update {
+            SheetState.Configure(validUrls, forceRedownload = forceRedownload)
+        }
+    }
+
+    private fun dispatchDirectDownload(validUrls: List<String>, forceRedownload: Boolean) {
+        val basePreferences = DownloadUtil.DownloadPreferences.createFromPreferences()
+        val preferences =
+            if (forceRedownload) basePreferences.copy(forceRedownload = true) else basePreferences
+        if (CUSTOM_COMMAND.getBoolean()) {
+            val template = PreferenceUtil.getTemplate()
+            validUrls.forEach { url -> runCommand(url, template, preferences) }
+            hideDialog()
+        } else if (
+            FORMAT_SELECTION.getBoolean() &&
+                validUrls.size == 1 &&
+                !preferences.downloadPlaylist
+        ) {
+            fetchFormat(
+                Action.FetchFormats(
+                    url = validUrls.first(),
+                    audioOnly = preferences.extractAudio,
+                    preferences = preferences,
+                )
+            )
+        } else {
+            downloadWithPreset(validUrls, preferences)
+            hideDialog()
+        }
     }
 
     private fun fetchPlaylist(action: Action.FetchPlaylist) {
@@ -175,8 +245,8 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                                     !entryId.isNullOrEmpty() -> "https://www.youtube.com/watch?v=$entryId"
                                     else -> url
                                 }
-                                val isAudioOnly = preferences.extractAudio || com.junkfood.seal.util.PreferenceUtil.getDownloadType() == com.junkfood.seal.util.DownloadType.Audio
-                                val isSubOnly = (preferences.skipDownload && preferences.downloadSubtitle) || com.junkfood.seal.util.PreferenceUtil.getDownloadType() == com.junkfood.seal.util.DownloadType.Subtitle
+                                val isAudioOnly = preferences.extractAudio
+                                val isSubOnly = preferences.skipDownload && preferences.downloadSubtitle
 
                                 DownloadUtil.fetchVideoInfoFromUrl(firstVideoUrl, preferences = preferences).onSuccess { firstVideoInfo ->
                                     mSelectionStateFlow.update {
@@ -184,6 +254,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                                             info = firstVideoInfo,
                                             audioOnly = isAudioOnly,
                                             isSubtitleOnly = isSubOnly,
+                                            preferences = preferences,
                                         )
                                     }
                                 }.onFailure { th ->
@@ -194,14 +265,15 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                             }
                         }
                         is VideoInfo -> {
-                            val isAudioOnly = preferences.extractAudio || com.junkfood.seal.util.PreferenceUtil.getDownloadType() == com.junkfood.seal.util.DownloadType.Audio
-                            val isSubOnly = (preferences.skipDownload && preferences.downloadSubtitle) || com.junkfood.seal.util.PreferenceUtil.getDownloadType() == com.junkfood.seal.util.DownloadType.Subtitle
+                            val isAudioOnly = preferences.extractAudio
+                            val isSubOnly = preferences.skipDownload && preferences.downloadSubtitle
 
                             mSelectionStateFlow.update {
                                 SelectionState.FormatSelection(
                                     info = info,
                                     audioOnly = isAudioOnly,
                                     isSubtitleOnly = isSubOnly,
+                                    preferences = preferences,
                                 )
                             }
                         }
@@ -252,6 +324,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                                 playlistTasks = action.playlistTasks.ifEmpty { null },
                                 audioOnly = isAudioOnly,
                                 isSubtitleOnly = isSubOnly,
+                                preferences = preferences,
                             )
                         }
                         withContext(Dispatchers.Main) { dismissSheet() }
@@ -322,6 +395,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                                 playlistTasks = effectiveTasks,
                                 audioOnly = preferences.extractAudio,
                                 isSubtitleOnly = preferences.skipDownload && preferences.downloadSubtitle,
+                                preferences = preferences,
                             )
                         }
                         withContext(Dispatchers.Main) { dismissSheet() }
@@ -433,13 +507,21 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
     }
 
     private fun showDialog(action: Action.ShowSheet) {
-        if (action.forceRedownload) {
-            ALLOW_REDOWNLOAD.updateBoolean(true)
-        }
-        val urlList = action.urlList
-        if (!urlList.isNullOrEmpty()) {
-            mSheetStateFlow.update { SheetState.Configure(sanitizeUrls(urlList)) }
+        val validUrls =
+            action.urlList?.let { sanitizeUrls(it).filter { url -> isValidUrl(url) } }.orEmpty()
+        if (validUrls.isNotEmpty()) {
+            pendingForceRedownload = false
+            pendingBypassConfigure = false
+            if (!CONFIGURE.getBoolean() && !action.bypassConfigure && !action.forceRedownload) {
+                dispatchDirectDownload(validUrls, forceRedownload = false)
+                return
+            }
+            mSheetStateFlow.update {
+                SheetState.Configure(validUrls, forceRedownload = action.forceRedownload)
+            }
         } else {
+            pendingForceRedownload = action.forceRedownload
+            pendingBypassConfigure = action.bypassConfigure
             mSheetStateFlow.update { SheetState.InputUrl }
         }
         mSheetValueFlow.update { SheetValue.Expanded }
@@ -492,8 +574,15 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
         Config.updatePreferences(newValue = newConfig, oldValue = current)
         val trimmedPath = newConfig.downloadPath?.trim()
         if (!trimmedPath.isNullOrEmpty() && trimmedPath != com.junkfood.seal.App.videoDownloadDir) {
-            com.junkfood.seal.App.videoDownloadDir = trimmedPath
-            com.junkfood.seal.util.VIDEO_DIRECTORY.updateString(trimmedPath)
+            val isPlayRestricted =
+                com.junkfood.seal.App.isPlayStoreBuild() &&
+                    android.os.Build.VERSION.SDK_INT >= 30
+            if (!isPlayRestricted || com.junkfood.seal.util.FileUtil.isDirectPathWritable(trimmedPath)) {
+                com.junkfood.seal.App.videoDownloadDir = trimmedPath
+                com.junkfood.seal.util.VIDEO_DIRECTORY.updateString(trimmedPath)
+            } else {
+                com.junkfood.seal.util.ToastUtil.makeToast(com.junkfood.seal.R.string.invalid_input)
+            }
         }
     }
 

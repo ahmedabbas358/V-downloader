@@ -74,8 +74,11 @@ import com.junkfood.seal.util.DownloadType
 import com.junkfood.seal.util.DownloadType.Audio
 import com.junkfood.seal.util.DownloadType.Video
 import com.junkfood.seal.util.DownloadUtil
+import com.junkfood.seal.util.EXTRACT_AUDIO
+import com.junkfood.seal.util.FORMAT_SELECTION
 import com.junkfood.seal.util.PlaylistResult
 import com.junkfood.seal.util.PreferenceUtil
+import com.junkfood.seal.util.PreferenceUtil.getBoolean
 import com.junkfood.seal.util.PreferenceUtil.updateBoolean
 import com.junkfood.seal.util.PreferenceUtil.updateInt
 import com.junkfood.seal.util.PreferenceUtil.updateString
@@ -118,7 +121,11 @@ fun PlaylistSelectionPage(
         contentPadding = PaddingValues(),
         onDismissRequest = onBack,
     ) {
-        PlaylistSelectionPageImpl(result = state.result, onDismissRequest = onBack) {
+        PlaylistSelectionPageImpl(
+            result = state.result,
+            preferences = preferences,
+            onDismissRequest = onBack,
+        ) {
             taskList = it
             showConfigurationSheet = true
         }
@@ -131,6 +138,12 @@ fun PlaylistSelectionPage(
     }
 
     if (showConfigurationSheet) {
+        val currentGlobalType = PreferenceUtil.getDownloadType()
+        val initialPlaylistType = when (currentGlobalType) {
+            Audio, Video, DownloadType.Subtitle -> currentGlobalType
+            null -> null
+            else -> Video
+        }
 
         SealModalBottomSheet(
             sheetState = configureSheetState,
@@ -139,7 +152,8 @@ fun PlaylistSelectionPage(
         ) {
             ConfigurePagePlaylistVariant(
                 modifier = Modifier,
-                initialDownloadType = PreferenceUtil.getDownloadType() ?: Video,
+                initialDownloadType = initialPlaylistType,
+                initialUseFormatSelection = FORMAT_SELECTION.getBoolean(),
                 preferences = preferences,
                 onPreferencesUpdate = { preferences = it },
                 onPresetEdit = { type ->
@@ -155,6 +169,9 @@ fun PlaylistSelectionPage(
                 },
                 onDismissRequest = onDismissConfigurationSheet,
                 onDownload = { type, useFormatSelection ->
+                    PreferenceUtil.updateDownloadType(type)
+                    EXTRACT_AUDIO.updateBoolean(type == Audio)
+                    FORMAT_SELECTION.updateBoolean(useFormatSelection)
                     val updatedPreferences = preferences.copy(
                         downloadPlaylist = true,
                         extractAudio = type == Audio,
@@ -287,6 +304,7 @@ fun PlaylistSelectionPage(
 @Composable
 fun PlaylistSelectionPageImpl(
     result: PlaylistResult,
+    preferences: DownloadUtil.DownloadPreferences = DownloadUtil.DownloadPreferences.createFromPreferences(),
     onDismissRequest: () -> Unit = {},
     onConfirmSelection: (List<TaskFactory.TaskWithState>) -> Unit,
 ) {
@@ -322,13 +340,17 @@ fun PlaylistSelectionPageImpl(
     val filteredEntries = remember(indexedEntries, searchQuery) {
         if (searchQuery.isBlank()) indexedEntries
         else {
-            indexedEntries.filter { (_, entry) ->
-                entry.title?.contains(searchQuery, ignoreCase = true) == true ||
+            indexedEntries.filter { (index, entry) ->
+                index.toString().contains(searchQuery.trim(), ignoreCase = true) ||
+                    entry.title?.contains(searchQuery, ignoreCase = true) == true ||
                     entry.channel?.contains(searchQuery, ignoreCase = true) == true ||
                     entry.uploader?.contains(searchQuery, ignoreCase = true) == true
             }
         }
     }
+    val filteredIndices = remember(filteredEntries) { filteredEntries.map { it.first } }
+    val allFilteredSelected =
+        filteredIndices.isNotEmpty() && filteredIndices.all { selectedItems.contains(it) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -359,9 +381,9 @@ fun PlaylistSelectionPageImpl(
                                 TaskFactory.createWithPlaylistResult(
                                     playlistUrl =
                                         result.originalUrl ?: result.webpageUrl.toString(),
-                                    indexList = selectedItems,
+                                    indexList = selectedItems.sorted(),
                                     playlistResult = result,
-                                    preferences = DownloadUtil.DownloadPreferences.EMPTY,
+                                    preferences = preferences,
                                 )
                             )
                         },
@@ -383,16 +405,16 @@ fun PlaylistSelectionPageImpl(
                     Row(
                         modifier =
                             Modifier.selectable(
-                                selected =
-                                    selectedItems.size == playlistCount && selectedItems.size != 0,
+                                selected = allFilteredSelected,
                                 indication = null,
                                 interactionSource = remember { MutableInteractionSource() },
                                 onClick = {
                                     view.slightHapticFeedback()
-                                    if (selectedItems.size == playlistCount) selectedItems.clear()
-                                    else {
-                                        selectedItems.clear()
-                                        selectedItems.addAll(1..playlistCount)
+                                    if (allFilteredSelected) {
+                                        selectedItems.removeAll(filteredIndices.toSet())
+                                    } else {
+                                        val existing = selectedItems.toSet()
+                                        selectedItems.addAll(filteredIndices.filter { it !in existing })
                                     }
                                 },
                             ),
@@ -400,12 +422,18 @@ fun PlaylistSelectionPageImpl(
                     ) {
                         Checkbox(
                             modifier = Modifier.padding(16.dp),
-                            checked =
-                                selectedItems.size == playlistCount && selectedItems.size != 0,
+                            checked = allFilteredSelected,
                             onCheckedChange = null,
                         )
                         Text(
-                            text = stringResource(R.string.select_all),
+                            text =
+                                if (searchQuery.isBlank()) {
+                                    stringResource(R.string.select_all)
+                                } else if (allFilteredSelected) {
+                                    stringResource(R.string.deselect_all_matching)
+                                } else {
+                                    stringResource(R.string.select_all_matching, filteredIndices.size)
+                                },
                             style = MaterialTheme.typography.labelLarge,
                         )
                     }
@@ -414,15 +442,15 @@ fun PlaylistSelectionPageImpl(
                         modifier = Modifier.padding(end = 4.dp),
                         onClick = {
                             view.slightHapticFeedback()
-                            val allIndices = 1..playlistCount
-                            val newSelected = allIndices.filter { !selectedItems.contains(it) }
-                            selectedItems.clear()
-                            selectedItems.addAll(newSelected)
+                            val currentSet = selectedItems.toSet()
+                            val toSelect = filteredIndices.filter { it !in currentSet }
+                            selectedItems.removeAll(filteredIndices.toSet())
+                            selectedItems.addAll(toSelect)
                         },
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.SwapHoriz,
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.invert_selection),
                         )
                     }
                     IconButton(
@@ -450,7 +478,7 @@ fun PlaylistSelectionPageImpl(
                 onValueChange = { searchQuery = it },
             )
             LazyColumn {
-                item {
+                item(key = "header_desc") {
                     Text(
                         modifier = Modifier.padding(16.dp),
                         text =
@@ -459,7 +487,21 @@ fun PlaylistSelectionPageImpl(
                     )
                 }
 
-                itemsIndexed(items = filteredEntries) { _, (index, entry) ->
+                if (filteredEntries.isEmpty()) {
+                    item(key = "empty_search") {
+                        Text(
+                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                            text = stringResource(R.string.no_matching_results),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                itemsIndexed(
+                    items = filteredEntries,
+                    key = { _, (index, _) -> index },
+                ) { _, (index, entry) ->
                     TooltipBox(
                         state = rememberTooltipState(),
                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),

@@ -122,7 +122,7 @@ fun SubtitlePreference(onNavigateBack: () -> Unit) {
                     PreferenceItem(
                         title = stringResource(id = R.string.subtitle_language),
                         icon = Icons.Outlined.Language,
-                        description = subtitleLang,
+                        description = subtitleLang.ifBlank { stringResource(R.string.all_languages) },
                         onClick = { showLanguageDialog = true },
                     )
                 }
@@ -172,7 +172,7 @@ fun SubtitlePreference(onNavigateBack: () -> Unit) {
                         title = stringResource(id = R.string.embed_subtitles),
                         description = stringResource(id = R.string.embed_subtitles_desc),
                         isChecked = embedSubtitle,
-                        enabled = !downloadAudio,
+                        enabled = downloadSubtitle && !downloadAudio,
                         onClick = {
                             if (embedSubtitle) {
                                 embedSubtitle = false
@@ -192,7 +192,7 @@ fun SubtitlePreference(onNavigateBack: () -> Unit) {
                             title = stringResource(id = R.string.keep_subtitle_files),
                             description = null,
                             isChecked = keepSubtitles,
-                            enabled = !downloadAudio && embedSubtitle,
+                            enabled = downloadSubtitle && !downloadAudio && embedSubtitle,
                             onClick = {
                                 keepSubtitles = !keepSubtitles
                                 KEEP_SUBTITLE_FILES.updateBoolean(keepSubtitles)

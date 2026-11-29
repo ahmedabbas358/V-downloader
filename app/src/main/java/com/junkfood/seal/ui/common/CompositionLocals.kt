@@ -3,6 +3,7 @@ package com.junkfood.seal.ui.common
 import android.os.Build
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
@@ -38,7 +39,8 @@ fun SettingsProvider(windowWidthSizeClass: WindowWidthSizeClass, content: @Compo
     PreferenceUtil.AppSettingsStateFlow.collectAsState().value.run {
         val tonalPalettes =
             if (isDynamicColorEnabled && Build.VERSION.SDK_INT >= 31)
-                dynamicDarkColorScheme(LocalContext.current).toTonalPalettes()
+                if (darkTheme.isDarkTheme()) dynamicDarkColorScheme(LocalContext.current).toTonalPalettes()
+                else dynamicLightColorScheme(LocalContext.current).toTonalPalettes()
             else
                 Color(seedColor)
                     .toTonalPalettes(

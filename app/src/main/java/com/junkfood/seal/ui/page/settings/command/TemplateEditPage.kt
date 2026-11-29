@@ -83,8 +83,8 @@ fun TemplateEditPage(onDismissRequest: () -> Unit, templateId: Int) {
         PreferenceUtil.templateListStateFlow.collectAsState().value.find { it.id == templateId }
             ?: CommandTemplate(0, "", "")
 
-    var templateText by remember { mutableStateOf(commandTemplate.template) }
-    var templateName by remember { mutableStateOf(commandTemplate.name) }
+    var templateText by remember(commandTemplate) { mutableStateOf(commandTemplate.template) }
+    var templateName by remember(commandTemplate) { mutableStateOf(commandTemplate.name) }
     val focusManager = LocalFocusManager.current
     val softwareKeyboardController = LocalSoftwareKeyboardController.current
     var isEditingShortcuts by remember { mutableStateOf(false) }
@@ -107,14 +107,17 @@ fun TemplateEditPage(onDismissRequest: () -> Unit, templateId: Int) {
                 navigationIcon = { BackButton { onDismissRequest() } },
                 actions = {
                     IconButton(onClick = { showHelpDialog = true }) {
-                        Icon(Icons.Outlined.Info, contentDescription = "yt-dlp arguments help")
+                        Icon(
+                            Icons.Outlined.Info,
+                            contentDescription = stringResource(R.string.ytdlp_args_help),
+                        )
                     }
                     TextButton(
                         modifier = Modifier.padding(end = 8.dp),
                         onClick = {
                             scope.launch {
                                 commandTemplate
-                                    .copy(name = templateName, template = templateText)
+                                    .copy(name = templateName.trim(), template = templateText)
                                     .run {
                                         if (id == 0) DatabaseUtil.insertTemplate(this)
                                         else DatabaseUtil.updateTemplate(this)
@@ -123,7 +126,7 @@ fun TemplateEditPage(onDismissRequest: () -> Unit, templateId: Int) {
                                 onDismissRequest()
                             }
                         },
-                        enabled = templateName.isNotEmpty(),
+                        enabled = templateName.isNotBlank(),
                     ) {
                         Text(
                             text = stringResource(androidx.appcompat.R.string.abc_action_mode_done)
@@ -176,34 +179,37 @@ fun TemplateEditPage(onDismissRequest: () -> Unit, templateId: Int) {
                         )
                     }
                     
+                    val audioPresetName = stringResource(R.string.preset_audio_only_name)
+                    val videoSubsPresetName = stringResource(R.string.preset_video_subs_name)
+                    val playlistPresetName = stringResource(R.string.preset_playlist_name)
                     Box(modifier = Modifier.fillMaxWidth()) {
                         TextButton(onClick = { showPresetMenu = true }) {
-                            Text("Load Preset")
+                            Text(stringResource(R.string.load_preset))
                         }
                         DropdownMenu(
                             expanded = showPresetMenu,
                             onDismissRequest = { showPresetMenu = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Audio Only (Best Quality)") },
+                                text = { Text(stringResource(R.string.preset_audio_only)) },
                                 onClick = {
-                                    templateName = "Audio Only"
+                                    templateName = audioPresetName
                                     templateText = "-f bestaudio --extract-audio --audio-format mp3"
                                     showPresetMenu = false
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Video + Subtitles") },
+                                text = { Text(stringResource(R.string.preset_video_subs)) },
                                 onClick = {
-                                    templateName = "Video with Subs"
+                                    templateName = videoSubsPresetName
                                     templateText = "-f bestvideo+bestaudio --write-auto-subs --embed-subs"
                                     showPresetMenu = false
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Playlist Indexing") },
+                                text = { Text(stringResource(R.string.preset_playlist_indexing)) },
                                 onClick = {
-                                    templateName = "Playlist Download"
+                                    templateName = playlistPresetName
                                     templateText = "-o \"%(playlist_index|)03d - %(title)s.%(ext)s\" -f best"
                                     showPresetMenu = false
                                 }

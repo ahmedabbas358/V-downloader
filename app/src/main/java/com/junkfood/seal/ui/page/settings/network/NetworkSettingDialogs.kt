@@ -84,7 +84,11 @@ fun RateLimitDialog(onDismissRequest: () -> Unit) {
                         isError = false
                     },
                     trailingIcon = { Text("K") },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardOptions =
+                        KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                            imeAction = ImeAction.Done,
+                        ),
                 )
             }
         },
@@ -110,7 +114,7 @@ fun ConcurrentDownloadDialog(onDismissRequest: () -> Unit) {
     }
     val count by remember {
         derivedStateOf {
-            if (concurrentFragments <= 0.125f) 1 else ((concurrentFragments * 3f).roundToInt()) * 8
+            (1 + (concurrentFragments * 23f).roundToInt()).coerceIn(1, 24)
         }
     }
     AlertDialog(
@@ -140,7 +144,7 @@ fun ConcurrentDownloadDialog(onDismissRequest: () -> Unit) {
                 Slider(
                     value = concurrentFragments,
                     onValueChange = { concurrentFragments = it },
-                    steps = 2,
+                    steps = 22,
                     valueRange = 0f..1f,
                     thumb = {
                         SliderDefaults.Thumb(
@@ -158,6 +162,10 @@ fun ConcurrentDownloadDialog(onDismissRequest: () -> Unit) {
 @Composable
 fun ProxyConfigurationDialog(onDismissRequest: () -> Unit = {}) {
     var proxyUrl by remember { mutableStateOf(PROXY_URL.getString()) }
+    var isError by remember { mutableStateOf(false) }
+    val proxyRegex = remember {
+        Regex("""^(https?|socks4a?|socks5h?)://[^\s:/]+(:\d{1,5})?(/.*)?$""", RegexOption.IGNORE_CASE)
+    }
     AlertDialog(
         onDismissRequest = onDismissRequest,
         icon = { Icon(Icons.Outlined.VpnKey, null) },
@@ -169,19 +177,37 @@ fun ProxyConfigurationDialog(onDismissRequest: () -> Unit = {}) {
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 OutlinedTextField(
-                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 24.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp),
                     value = proxyUrl,
                     label = { Text(stringResource(R.string.proxy)) },
-                    onValueChange = { proxyUrl = it },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    isError = isError,
+                    supportingText =
+                        if (isError) {
+                            { Text(stringResource(R.string.invalid_proxy_url)) }
+                        } else null,
+                    singleLine = true,
+                    onValueChange = {
+                        proxyUrl = it
+                        isError = false
+                    },
+                    keyboardOptions =
+                        KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+                            imeAction = ImeAction.Done,
+                        ),
                 )
             }
         },
         dismissButton = { DismissButton { onDismissRequest() } },
         confirmButton = {
             ConfirmButton {
-                PROXY_URL.updateString(proxyUrl)
-                onDismissRequest()
+                val trimmed = proxyUrl.trim()
+                if (trimmed.isEmpty() || proxyRegex.matches(trimmed)) {
+                    PROXY_URL.updateString(trimmed)
+                    onDismissRequest()
+                } else {
+                    isError = true
+                }
             }
         },
     )

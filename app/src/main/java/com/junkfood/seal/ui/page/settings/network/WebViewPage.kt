@@ -107,7 +107,13 @@ fun WebViewPage(cookiesViewModel: CookiesViewModel, onDismissRequest: () -> Unit
         modifier = Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text(webViewState.pageTitle.toString(), maxLines = 1) },
+                title = {
+                    Text(
+                        text = webViewState.pageTitle?.takeIf { it.isNotBlank() } ?: websiteUrl,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = { onDismiss() }) {
                         Icon(

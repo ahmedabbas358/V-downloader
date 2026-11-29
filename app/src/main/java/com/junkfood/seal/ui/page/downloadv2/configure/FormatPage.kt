@@ -143,6 +143,8 @@ fun FormatPage(
     playlistTasks: List<com.junkfood.seal.download.TaskFactory.TaskWithState>? = null,
     audioOnly: Boolean = com.junkfood.seal.util.PreferenceUtil.getDownloadType() == com.junkfood.seal.util.DownloadType.Audio || com.junkfood.seal.util.EXTRACT_AUDIO.getBoolean(),
     isSubtitleOnly: Boolean = com.junkfood.seal.util.PreferenceUtil.getDownloadType() == com.junkfood.seal.util.DownloadType.Subtitle,
+    preferences: com.junkfood.seal.util.DownloadUtil.DownloadPreferences =
+        com.junkfood.seal.util.DownloadUtil.DownloadPreferences.createFromPreferences(),
     downloader: DownloaderV2 = koinInject(),
     onNavigateBack: () -> Unit = {},
 ) {
@@ -171,8 +173,8 @@ fun FormatPage(
         videoInfo
     }
 
-    val mergeAudioStream = MERGE_MULTI_AUDIO_STREAM.getBoolean()
-    val subtitleLanguageRegex = SUBTITLE_LANGUAGE.getString()
+    val mergeAudioStream = preferences.mergeAudioStream
+    val subtitleLanguageRegex = preferences.subtitleLanguage
     val initialSelectedSubtitles =
         effectiveInfo
             .run { subtitles.keys + automaticCaptions.keys }
@@ -180,6 +182,7 @@ fun FormatPage(
 
     val isAudioSelected = audioOnly
     val isSubOnly = isSubtitleOnly
+    val isMultiItemPlaylist = playlistTasks != null && playlistTasks.size > 1
 
     FormatPageImpl(
         modifier = modifier,
@@ -189,29 +192,43 @@ fun FormatPage(
         isSubtitleOnly = isSubOnly,
         mergeAudioStream = !isAudioSelected && mergeAudioStream,
         selectedSubtitleCodes = initialSelectedSubtitles,
-        isClippingAvailable = !isAudioSelected && !isSubOnly && VIDEO_CLIP.getBoolean() && (effectiveInfo.duration ?: .0) >= 0,
+        basePreferences = preferences,
+        isClippingAvailable =
+            !isAudioSelected &&
+                !isSubOnly &&
+                !isMultiItemPlaylist &&
+                VIDEO_CLIP.getBoolean() &&
+                (effectiveInfo.duration ?: .0) > 0.0,
+        isRenamingAvailable = !isMultiItemPlaylist,
     ) { config ->
         with(config) {
 
             val audioOnlyFormats = formatList.filter { it.isAudioOnly() }
             val videoFormats = formatList.filter { it.containsVideo() }
-            val isAudioOnlyPlaylist = isAudioSelected || (audioOnlyFormats.isNotEmpty() && videoFormats.isEmpty())
+            val isAudioOnlyPlaylist =
+                isAudioSelected || (audioOnlyFormats.isNotEmpty() && videoFormats.isEmpty())
             val mergeAudioStreamPlaylist = audioOnlyFormats.size > 1
-            val hasVideoOnlyFormat = videoFormats.any { it.isVideoOnly() || !it.containsAudio() }
-            val vId = videoFormats.joinToString(separator = "+") { it.formatId.toString() }
-            val aId = audioOnlyFormats.joinToString(separator = "+") { it.formatId.toString() }
             val maxSelectedHeight = videoFormats.mapNotNull { it.height?.toInt() }.maxOrNull()
-            
-            val fallbackSpec = when {
-                isAudioOnlyPlaylist -> "bestaudio/best"
-                maxSelectedHeight != null && maxSelectedHeight > 0 -> "bestvideo[height<=$maxSelectedHeight]+bestaudio/bestvideo+bestaudio/best"
-                else -> "bestvideo+bestaudio/best"
-            }
+            val preferredExt = videoFormats.firstOrNull()?.ext?.takeIf { it == "mp4" || it == "webm" }
+            val preferredAudioExt =
+                audioOnlyFormats.firstOrNull()?.ext?.takeIf { it == "m4a" || it == "webm" || it == "opus" }
 
             val playlistFormatId = when {
-                isAudioOnlyPlaylist -> "bestaudio/best"
-                maxSelectedHeight != null && maxSelectedHeight > 0 -> "bestvideo[height<=$maxSelectedHeight]+bestaudio/bestvideo+bestaudio/best"
-                else -> fallbackSpec
+                isAudioOnlyPlaylist -> {
+                    when (preferredAudioExt) {
+                        "m4a" -> "bestaudio[ext=m4a]/bestaudio/best"
+                        "webm", "opus" -> "bestaudio[ext=webm]/bestaudio/best"
+                        else -> "bestaudio/best"
+                    }
+                }
+                maxSelectedHeight != null && maxSelectedHeight > 0 -> {
+                    if (preferredExt != null) {
+                        "bestvideo[height<=$maxSelectedHeight][ext=$preferredExt]+bestaudio/bestvideo[height<=$maxSelectedHeight]+bestaudio/best[height<=$maxSelectedHeight]/best"
+                    } else {
+                        "bestvideo[height<=$maxSelectedHeight]+bestaudio/best[height<=$maxSelectedHeight]/best"
+                    }
+                }
+                else -> "bestvideo+bestaudio/best"
             }
 
             if (playlistTasks != null) {
@@ -220,7 +237,7 @@ fun FormatPage(
                 val subLangString = if (chosenSubs.isNotEmpty()) chosenSubs.joinToString(",") else ""
 
                 playlistTasks.forEach { taskWithState ->
-                    val isSubOnly = skipDownload || isSubtitleOnly || taskWithState.task.preferences.skipDownload
+                    val isSubOnlyTask = skipDownload || isSubtitleOnly || taskWithState.task.preferences.skipDownload
                     val currentPlaylistType = taskWithState.task.type as? com.junkfood.seal.download.Task.TypeInfo.Playlist
                     val listId = listOfNotNull(
                         currentPlaylistType?.playlistUrl,
@@ -253,27 +270,32 @@ fun FormatPage(
                     val updatedTask = taskWithState.task.copy(
                         type = updatedType,
                         preferences = taskWithState.task.preferences.copy(
-                            skipDownload = isSubOnly,
-                            formatIdString = if (isSubOnly) "" else playlistFormatId,
-                            extractAudio = if (isSubOnly) false else (taskWithState.task.preferences.extractAudio || isAudioOnlyPlaylist),
-                            mergeAudioStream = if (isSubOnly) false else mergeAudioStreamPlaylist,
-                            downloadSubtitle = if (isSubOnly) true else (hasSelectedSubs || embedSubtitle || taskWithState.task.preferences.downloadSubtitle),
+                            skipDownload = isSubOnlyTask,
+                            formatIdString = if (isSubOnlyTask) "" else playlistFormatId,
+                            videoClips = if (!isSubOnlyTask && playlistTasks.size <= 1) {
+                                videoClips.filter { it.end > it.start }
+                            } else {
+                                emptyList()
+                            },
+                            extractAudio = if (isSubOnlyTask) false else (taskWithState.task.preferences.extractAudio || isAudioOnlyPlaylist),
+                            mergeAudioStream = if (isSubOnlyTask) false else mergeAudioStreamPlaylist,
+                            downloadSubtitle = if (isSubOnlyTask) true else (hasSelectedSubs || embedSubtitle || taskWithState.task.preferences.downloadSubtitle),
                             convertSubtitle = subtitleFormat,
-                            embedSubtitle = if (isSubOnly || isAudioOnlyPlaylist) false else embedSubtitle,
+                            embedSubtitle = if (isSubOnlyTask || isAudioOnlyPlaylist) false else embedSubtitle,
                             keepSubtitle = keepSubtitle,
-                            mergeToMkv = taskWithState.task.preferences.mergeToMkv || (!isSubOnly && !isAudioOnlyPlaylist && embedSubtitle),
+                            mergeToMkv = taskWithState.task.preferences.mergeToMkv || (!isSubOnlyTask && !isAudioOnlyPlaylist && embedSubtitle),
                             autoSubtitle = if (selectedAutoCaptions.isNotEmpty()) true else autoSubtitle,
                             autoTranslatedSubtitles = autoTranslatedSubtitles,
                             subtitleLanguage = if (subLangString.isNotEmpty()) subLangString else taskWithState.task.preferences.subtitleLanguage,
-                            splitByChapter = if (isSubOnly) false else splitByChapter,
-                            newTitle = newTitle,
-                            playlistNumbering = taskWithState.task.preferences.playlistNumbering || isSubOnly || com.junkfood.seal.util.PLAYLIST_NUMBERING.getBoolean(),
+                            splitByChapter = if (isSubOnlyTask || playlistTasks.size > 1) false else splitByChapter,
+                            newTitle = if (playlistTasks.size <= 1) newTitle else "",
+                            playlistNumbering = taskWithState.task.preferences.playlistNumbering || isSubOnlyTask || com.junkfood.seal.util.PLAYLIST_NUMBERING.getBoolean(),
                         )
                     )
                     val oldViewState = taskWithState.state.viewState
                     val updatedViewState = oldViewState.copy(
-                        isSubOnly = isSubOnly,
-                        title = if (isSubOnly && !oldViewState.title.startsWith("[Subtitle]")) "[Subtitle] ${oldViewState.title}" else oldViewState.title
+                        isSubOnly = isSubOnlyTask,
+                        title = if (isSubOnlyTask && !oldViewState.title.startsWith("[Subtitle]")) "[Subtitle] ${oldViewState.title}" else oldViewState.title
                     )
                     downloader.enqueue(taskWithState.copy(task = updatedTask, state = taskWithState.state.copy(viewState = updatedViewState)))
                 }
@@ -292,19 +314,10 @@ fun FormatPage(
                     keepSubtitle = keepSubtitle,
                     autoSubtitle = autoSubtitle,
                     autoTranslatedSubtitles = autoTranslatedSubtitles,
+                    forceExtractAudio = isAudioSelected && !skipDownload,
+                    basePreferences = preferences,
                 )
-                val finalTask = if (isAudioSelected && !skipDownload) {
-                    createdTaskWithState.copy(
-                        task = createdTaskWithState.task.copy(
-                            preferences = createdTaskWithState.task.preferences.copy(
-                                extractAudio = true
-                            )
-                        )
-                    )
-                } else {
-                    createdTaskWithState
-                }
-                downloader.enqueue(finalTask)
+                downloader.enqueue(createdTaskWithState)
             }
 
             onNavigateBack()
@@ -397,7 +410,10 @@ private fun FormatPageImpl(
     isSubtitleOnly: Boolean = false,
     mergeAudioStream: Boolean = false,
     isClippingAvailable: Boolean = false,
+    isRenamingAvailable: Boolean = true,
     selectedSubtitleCodes: Set<String>,
+    basePreferences: com.junkfood.seal.util.DownloadUtil.DownloadPreferences =
+        com.junkfood.seal.util.DownloadUtil.DownloadPreferences.createFromPreferences(),
     onNavigateBack: () -> Unit = {},
     onDownloadPressed: (FormatConfig) -> Unit = { _ -> },
 ) {
@@ -459,7 +475,11 @@ private fun FormatPageImpl(
         mutableStateOf(isSuggestedFormatAvailable && !audioOnly && !isSubtitleOnly)
     }
 
-    var selectedVideoFormat by remember { mutableIntStateOf(NOT_SELECTED) }
+    var selectedVideoFormat by remember {
+        mutableIntStateOf(
+            if (audioOnly && audioOnlyFormats.isEmpty() && videoFormats.isNotEmpty()) 0 else NOT_SELECTED
+        )
+    }
     val selectedAudioOnlyFormats = remember {
         mutableStateListOf<Int>().apply {
             if (audioOnly && audioOnlyFormats.isNotEmpty()) {
@@ -500,28 +520,16 @@ private fun FormatPageImpl(
     var videoClipDuration by remember { mutableStateOf(videoDurationRange) }
     var videoTitle by remember { mutableStateOf("") }
     
-    var subtitleFormat by remember { mutableIntStateOf(com.junkfood.seal.util.CONVERT_SUBTITLE.getInt()) }
+    var subtitleFormat by remember { mutableIntStateOf(basePreferences.convertSubtitle) }
 
     val manualSubtitleMap: Map<String, List<SubtitleFormat>> = videoInfo.subtitles
     val autoCaptionMap: Map<String, List<SubtitleFormat>> = videoInfo.automaticCaptions
     val suggestedSubtitleMap: Map<String, List<SubtitleFormat>> = remember(manualSubtitleMap, autoCaptionMap) {
-        val combined = mutableMapOf<String, List<SubtitleFormat>>()
+        val combined = linkedMapOf<String, List<SubtitleFormat>>()
         combined.putAll(manualSubtitleMap)
         for ((code, formats) in autoCaptionMap) {
             if (!combined.containsKey(code)) {
                 combined[code] = formats
-            }
-        }
-        if (autoCaptionMap.isNotEmpty() || manualSubtitleMap.isNotEmpty()) {
-            val userPref = com.junkfood.seal.util.SUBTITLE_LANGUAGE.getString().trim().takeIf { it.isNotEmpty() && it != "all" } ?: "ar"
-            if (!combined.containsKey(userPref)) {
-                combined[userPref] = listOf(SubtitleFormat(ext = "srt", url = "", name = if (userPref.startsWith("ar")) "العربية (Arabic)" else userPref))
-            }
-            if (!combined.containsKey("ar")) {
-                combined["ar"] = listOf(SubtitleFormat(ext = "srt", url = "", name = "العربية (Arabic)"))
-            }
-            if (!combined.containsKey("en")) {
-                combined["en"] = listOf(SubtitleFormat(ext = "srt", url = "", name = "English"))
             }
         }
         combined
@@ -567,10 +575,10 @@ private fun FormatPageImpl(
         }
     }
 
-    var embedSubtitleState by remember { mutableStateOf(com.junkfood.seal.util.EMBED_SUBTITLE.getBoolean()) }
-    var keepSubtitleState by remember { mutableStateOf(KEEP_SUBTITLE_FILES.getBoolean()) }
-    var autoSubtitleState by remember { mutableStateOf(AUTO_SUBTITLE.getBoolean()) }
-    var autoTranslatedState by remember { mutableStateOf(AUTO_TRANSLATED_SUBTITLES.getBoolean()) }
+    var embedSubtitleState by remember { mutableStateOf(basePreferences.embedSubtitle) }
+    var keepSubtitleState by remember { mutableStateOf(basePreferences.keepSubtitle) }
+    var autoSubtitleState by remember { mutableStateOf(basePreferences.autoSubtitle) }
+    var autoTranslatedState by remember { mutableStateOf(basePreferences.autoTranslatedSubtitles) }
 
     val isAnyDialogShown = showSubtitleSelectionDialog || showVideoClipDialog || showRenameDialog
 
@@ -662,7 +670,7 @@ private fun FormatPageImpl(
                         isSplitByChapterAvailable = isSplitByChapterAvailable,
                         onClippingToggled = { isClippingVideo = !isClippingVideo },
                         onSplittingToggled = { isSplittingVideo = !isSplittingVideo },
-                        onRename = { showRenameDialog = true },
+                        onRename = { if (isRenamingAvailable) showRenameDialog = true },
                         onOpenThumbnail = { uriHandler.openUri(videoInfo.thumbnail.toHttpsUrl()) },
                     )
                 }
@@ -953,22 +961,31 @@ private fun FormatPageImpl(
                 }
             }
 
-            if (videoFormats.isNotEmpty() && !isSubtitleOnly && !audioOnly) {
+            val showAudioFallbackFromVideo = audioOnly && audioOnlyFormats.isEmpty() && videoFormats.isNotEmpty()
+            if (videoFormats.isNotEmpty() && !isSubtitleOnly && (!audioOnly || showAudioFallbackFromVideo)) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(top = 16.dp).padding(horizontal = 12.dp),
-                    ) {
-                        FormatSubtitle(
-                            text = stringResource(R.string.video),
-                            modifier = Modifier.weight(1f).padding(vertical = 4.dp),
-                        )
-                        ClickableTextAction(
-                            visible = videoItemLimit < videoFormats.size,
-                            text = stringResource(R.string.show_all_items, videoFormats.size),
+                    Column {
+                        if (showAudioFallbackFromVideo) {
+                            PreferenceInfo(
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                                text = stringResource(R.string.audio_custom_fallback_hint),
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(top = 16.dp).padding(horizontal = 12.dp),
                         ) {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                            videoItemLimit = Int.MAX_VALUE
+                            FormatSubtitle(
+                                text = stringResource(if (showAudioFallbackFromVideo) R.string.audio else R.string.video),
+                                modifier = Modifier.weight(1f).padding(vertical = 4.dp),
+                            )
+                            ClickableTextAction(
+                                visible = videoItemLimit < videoFormats.size,
+                                text = stringResource(R.string.show_all_items, videoFormats.size),
+                            ) {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                videoItemLimit = Int.MAX_VALUE
+                            }
                         }
                     }
                 }
@@ -1010,7 +1027,7 @@ private fun FormatPageImpl(
             onConfirm = { videoClipDuration = it },
         )
 
-    if (showRenameDialog)
+    if (showRenameDialog && isRenamingAvailable)
         RenameDialog(
             initialValue = videoTitle.ifEmpty { videoInfo.title ?: "" },
             onDismissRequest = { showRenameDialog = false },
@@ -1064,50 +1081,7 @@ private fun RenameDialog(
                     value = filename,
                     onValueChange = { filename = it },
                     label = { Text(text = stringResource(id = R.string.title)) },
-                    trailingIcon = { if (filename == initialValue) ClearButton { filename = "" } },
-                )
-            }
-        },
-    )
-}
-
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-private fun VideoClipDialog(
-    modifier: Modifier = Modifier,
-    initialValue: ClosedFloatingPointRange<Float>,
-    valueRange: ClosedFloatingPointRange<Float>,
-    onDismissRequest: () -> Unit,
-    onConfirm: (ClosedFloatingPointRange<Float>) -> Unit,
-) {
-    var range by remember { mutableStateOf(initialValue) }
-    SealDialog(
-        modifier = modifier,
-        onDismissRequest = onDismissRequest,
-        confirmButton = {
-            ConfirmButton {
-                onConfirm(range)
-                onDismissRequest()
-            }
-        },
-        dismissButton = { DismissButton { onDismissRequest() } },
-        title = { Text(text = stringResource(id = R.string.video_clip)) },
-        icon = { Icon(imageVector = Icons.Outlined.ContentCut, contentDescription = null) },
-        text = {
-            Column {
-                VideoSelectionSlider(
-                    modifier = Modifier.fillMaxWidth(),
-                    state =
-                        remember {
-                            RangeSliderState(
-                                activeRangeStart = range.start,
-                                activeRangeEnd = range.endInclusive,
-                                valueRange = valueRange,
-                                onValueChangeFinished = {},
-                            )
-                        },
-                    onDiscard = {},
-                    onDurationClick = {},
+                    trailingIcon = { if (filename.isNotEmpty()) ClearButton { filename = "" } },
                 )
             }
         },
@@ -1232,23 +1206,39 @@ private fun SubtitleSelectionDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val matchingManualKeys = suggestedSubtitlesFiltered.keys
+                    val matchingAutoKeys = autoCaptionsFiltered.keys
+                    val matchingTotalCount = matchingManualKeys.size + matchingAutoKeys.size
                     TextButton(
                         onClick = {
-                            selectedSubtitlesState.clear()
-                            selectedSubtitlesState.addAll(suggestedSubtitles.keys)
-                            selectedAutoCaptionsState.clear()
-                            selectedAutoCaptionsState.addAll(autoCaptions.keys)
+                            matchingManualKeys.forEach {
+                                if (!selectedSubtitlesState.contains(it)) selectedSubtitlesState.add(it)
+                            }
+                            matchingAutoKeys.forEach {
+                                if (!selectedAutoCaptionsState.contains(it)) selectedAutoCaptionsState.add(it)
+                            }
                         }
                     ) {
-                        Text(stringResource(R.string.select_all))
+                        Text(
+                            if (searchText.isBlank()) stringResource(R.string.select_all)
+                            else stringResource(R.string.select_all_matching, matchingTotalCount)
+                        )
                     }
                     TextButton(
                         onClick = {
-                            selectedSubtitlesState.clear()
-                            selectedAutoCaptionsState.clear()
+                            if (searchText.isBlank()) {
+                                selectedSubtitlesState.clear()
+                                selectedAutoCaptionsState.clear()
+                            } else {
+                                selectedSubtitlesState.removeAll(matchingManualKeys)
+                                selectedAutoCaptionsState.removeAll(matchingAutoKeys)
+                            }
                         }
                     ) {
-                        Text(stringResource(R.string.deselect_all))
+                        Text(
+                            if (searchText.isBlank()) stringResource(R.string.deselect_all)
+                            else stringResource(R.string.deselect_all_matching)
+                        )
                     }
                 }
 
@@ -1259,6 +1249,17 @@ private fun SubtitleSelectionDialog(
                         .heightIn(max = 380.dp),
                     contentPadding = PaddingValues(vertical = 4.dp)
                 ) {
+                    if (suggestedSubtitlesFiltered.isEmpty() && autoCaptionsFiltered.isEmpty()) {
+                        item(key = "empty_subs") {
+                            Text(
+                                text = stringResource(R.string.no_matching_results),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(20.dp),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                     if (suggestedSubtitlesFiltered.isNotEmpty()) {
                         item {
                             Text(

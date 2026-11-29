@@ -5,6 +5,7 @@ import com.junkfood.seal.util.CONVERT_ASS
 import com.junkfood.seal.util.CONVERT_LRC
 import com.junkfood.seal.util.CONVERT_SRT
 import com.junkfood.seal.util.CONVERT_VTT
+import com.junkfood.seal.util.NOT_CONVERT
 import com.junkfood.seal.util.PreferenceUtil.getString
 
 /**
@@ -110,7 +111,8 @@ object SubtitleOptionBuilder {
             CONVERT_SRT -> "srt"
             CONVERT_VTT -> "vtt"
             CONVERT_LRC -> "lrc"
-            else -> "srt" // Default to SRT for maximum compatibility
+            NOT_CONVERT -> ""
+            else -> ""
         }
     }
 
@@ -136,7 +138,7 @@ object SubtitleOptionBuilder {
         autoSubtitle: Boolean = true,
         autoTranslatedSubtitles: Boolean = true,
     ): SubtitleOptions {
-        val shouldWriteAutoSubs = autoSubtitle || autoTranslatedSubtitles
+        val shouldWriteAutoSubs = autoSubtitle
         return SubtitleOptions(
             writeSubs = true,
             writeAutoSubs = shouldWriteAutoSubs,
@@ -157,8 +159,10 @@ object SubtitleOptionBuilder {
         autoTranslatedSubtitles: Boolean = false,
         embedSubtitle: Boolean = false,
     ): SubtitleOptions {
-        val shouldWriteAutoSubs = autoSubtitle || autoTranslatedSubtitles
-        val subFormat = if (embedSubtitle) "srt" else getConvertSubsValue(convertSubtitle)
+        val shouldWriteAutoSubs = autoSubtitle
+        val rawFormat = getConvertSubsValue(convertSubtitle)
+        val subFormat =
+            if (embedSubtitle && convertSubtitle == CONVERT_LRC) "srt" else rawFormat
         return SubtitleOptions(
             writeSubs = true,
             writeAutoSubs = shouldWriteAutoSubs,

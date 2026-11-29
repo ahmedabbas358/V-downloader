@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,10 +57,12 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,11 +75,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
@@ -90,6 +95,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -219,7 +225,11 @@ enum class Filter {
         return when (this) {
             All -> true
             Downloading -> {
-                downloadState is FetchingInfo || downloadState is Idle || downloadState is ReadyWithInfo || downloadState is Running
+                downloadState is FetchingInfo ||
+                    downloadState is Idle ||
+                    downloadState is ReadyWithInfo ||
+                    downloadState is Running ||
+                    (downloadState as? Task.DownloadState.Canceled)?.isPaused == true
             }
             Finished -> {
                 downloadState is Completed
@@ -234,7 +244,7 @@ enum class Filter {
                 task.preferences.skipDownload && task.preferences.downloadSubtitle || state.viewState.isSubOnly
             }
             Canceled -> {
-                downloadState is Error || downloadState is Task.DownloadState.Canceled
+                downloadState is Error || (downloadState is Task.DownloadState.Canceled && !downloadState.isPaused)
             }
         }
     }
@@ -307,21 +317,12 @@ fun DownloadPageV2(
         },
         onConfigureUrl = { url ->
             view.slightHapticFeedback()
-            dialogViewModel.postAction(Action.ShowSheet(listOf(url)))
+            dialogViewModel.postAction(Action.ShowSheet(listOf(url), bypassConfigure = true))
         },
         onAllowCellularNow = {
-            PreferenceUtil.updateValue(CELLULAR_DOWNLOAD, true)
-            downloader.getTaskStateMap().entries
-                .filter { (_, st) ->
-                    st.downloadState is Idle ||
-                        st.downloadState is ReadyWithInfo ||
-                        (st.downloadState as? Canceled)?.isPaused == true
-                }
-                .forEach { (task, st) ->
-                    if (st.downloadState is Canceled) downloader.restart(task)
-                    else downloader.enqueue(task, st)
-                }
+            downloader.allowCellularOnceAndProcessQueue()
         },
+        isMeteredBlockedCheck = { downloader.isMeteredNetworkBlocked() },
         onMenuOpen = onMenuOpen,
     ) { task, action ->
         view.slightHapticFeedback()
@@ -358,8 +359,15 @@ fun DownloadPageV2(
             }
             is UiAction.ShareFile -> {
                 val shareTitle = context.getString(R.string.share)
-                FileUtil.createIntentForSharingFile(action.filePath)?.let {
-                    context.startActivity(Intent.createChooser(it, shareTitle))
+                val shareIntent = FileUtil.createIntentForSharingFile(action.filePath)
+                if (shareIntent != null) {
+                    runCatching {
+                        context.startActivity(Intent.createChooser(shareIntent, shareTitle))
+                    }.onFailure {
+                        context.makeToast(R.string.share_failed_msg)
+                    }
+                } else {
+                    context.makeToast(R.string.share_failed_msg)
                 }
             }
             else -> {}
@@ -391,6 +399,16 @@ sealed interface QueueUiItem {
     ) : QueueUiItem
 }
 
+private sealed interface PendingQueueConfirmAction {
+    val message: String
+    data class TasksOnly(val tasks: List<Task>, override val message: String) : PendingQueueConfirmAction
+    data class TasksAndFiles(
+        val tasks: List<Task>,
+        val filePaths: List<String>,
+        override val message: String,
+    ) : PendingQueueConfirmAction
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadPageImplV2(
@@ -402,12 +420,31 @@ fun DownloadPageImplV2(
     onQuickDownloadUrl: ((String) -> Unit)? = null,
     onConfigureUrl: ((String) -> Unit)? = null,
     onAllowCellularNow: (() -> Unit)? = null,
+    isMeteredBlockedCheck: () -> Boolean = {
+        !CELLULAR_DOWNLOAD.getBoolean() &&
+            runCatching { App.connectivityManager.isActiveNetworkMetered }.getOrDefault(false)
+    },
     onMenuOpen: (() -> Unit) = {},
     onActionPost: (Task, UiAction) -> Unit,
 ) {
-    var activeFilter by remember { mutableStateOf(Filter.All) }
-    var sortOption by remember { mutableStateOf(SortOption.DateNewest) }
-    var viewOptions by remember { mutableStateOf(ViewOptionsState()) }
+    var activeFilter by rememberSaveable { mutableStateOf(Filter.All) }
+    var sortOption by rememberSaveable { mutableStateOf(SortOption.DateNewest) }
+    var viewOptions by rememberSaveable(
+        stateSaver = listSaver(
+            save = { listOf(it.isGridView, it.showSize, it.showQuality, it.showDate, it.showDuration, it.showSource) },
+            restore = {
+                ViewOptionsState(
+                    isGridView = it[0],
+                    showSize = it[1],
+                    showQuality = it[2],
+                    showDate = it[3],
+                    showDuration = it[4],
+                    showSource = it[5],
+                )
+            },
+        )
+    ) { mutableStateOf(ViewOptionsState()) }
+    var pendingConfirmAction by remember { mutableStateOf<PendingQueueConfirmAction?>(null) }
     var isMenuSheetOpen by remember { mutableStateOf(false) }
     var showPlaylistSyncDialog by remember { mutableStateOf(false) }
     var playlistSyncInitialUrl by remember { mutableStateOf("") }
@@ -436,9 +473,7 @@ fun DownloadPageImplV2(
     var isMeteredBlocked by remember { mutableStateOf(false) }
 
     fun refreshSmartBanners() {
-        isMeteredBlocked = !CELLULAR_DOWNLOAD.getBoolean() && runCatching {
-            App.connectivityManager.isActiveNetworkMetered
-        }.getOrDefault(false)
+        isMeteredBlocked = isMeteredBlockedCheck()
 
         val clipText = clipboardManager.getText()?.text.orEmpty()
         val matched = matchUrlFromSharedText(clipText)
@@ -448,6 +483,8 @@ fun DownloadPageImplV2(
                 matched
             } else null
     }
+
+    LaunchedEffect(Unit) { refreshSmartBanners() }
 
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -603,11 +640,21 @@ fun DownloadPageImplV2(
                             selectedTasks = emptySet()
                         },
                         onDeleteSelected = {
-                            selectedTasks.forEach { onActionPost(it, UiAction.Delete) }
-                            selectedTasks = emptySet()
+                            val list = selectedTasks.toList()
+                            if (list.isNotEmpty()) {
+                                pendingConfirmAction = PendingQueueConfirmAction.TasksOnly(
+                                    tasks = list,
+                                    message = context.getString(R.string.confirm_delete_queue_msg, list.size),
+                                )
+                            }
                         },
                         onSelectAll = {
-                            selectedTasks = if (selectedTasks.size == filteredMap.size) emptySet() else filteredMap.map { it.first }.toSet()
+                            val visibleTasks = filteredMap.map { it.first }.toSet()
+                            selectedTasks = if (visibleTasks.isNotEmpty() && selectedTasks.containsAll(visibleTasks)) {
+                                selectedTasks - visibleTasks
+                            } else {
+                                selectedTasks + visibleTasks
+                            }
                         },
                         modifier = Modifier
                     )
@@ -657,21 +704,9 @@ fun DownloadPageImplV2(
                         SelectionHeader(
                             selectedCount = selectedTasks.size,
                             onClearSelection = { selectedTasks = emptySet() },
-                            onSelectAll = {
-                                selectedTasks = if (selectedTasks.size == filteredMap.size) emptySet() else filteredMap.map { it.first }.toSet()
-                            },
-                            onDeleteSelected = {
-                                selectedTasks.forEach { onActionPost(it, UiAction.Delete) }
-                                selectedTasks = emptySet()
-                            },
-                            onResumeSelected = {
-                                selectedTasks.filter { taskDownloadStateMap[it]?.downloadState is Task.DownloadState.Restartable }
-                                    .forEach { onActionPost(it, UiAction.Resume) }
-                                selectedTasks = emptySet()
-                            },
-                            onCancelSelected = {
-                                selectedTasks.forEach { onActionPost(it, UiAction.Cancel) }
-                                selectedTasks = emptySet()
+                            onInvertSelection = {
+                                val visibleSet = filteredMap.map { it.first }.toSet()
+                                selectedTasks = visibleSet - selectedTasks
                             },
                             modifier = Modifier.padding(horizontal = 8.dp)
                         )
@@ -851,14 +886,25 @@ fun DownloadPageImplV2(
                             PaddingValues(start = 20.dp, end = 20.dp, bottom = 128.dp),
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    if (filteredMap.isNotEmpty()) {
+                    if (taskDownloadStateMap.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            val subtitleCount = filteredMap.count { it.first.preferences.skipDownload && it.first.preferences.downloadSubtitle }
-                            val audioCount = filteredMap.count {
-                                !(it.first.preferences.skipDownload && it.first.preferences.downloadSubtitle) &&
-                                    it.first.preferences.extractAudio
+                            val searchMatchedEntries = remember(taskDownloadStateMap, searchQuery) {
+                                taskDownloadStateMap.entries.filter { (task, state) ->
+                                    searchQuery.isBlank() ||
+                                        state.viewState.title.contains(searchQuery, ignoreCase = true) ||
+                                        state.viewState.uploader.contains(searchQuery, ignoreCase = true) ||
+                                        task.url.contains(searchQuery, ignoreCase = true)
+                                }
                             }
-                            val videoCount = (filteredMap.size - audioCount - subtitleCount).coerceAtLeast(0)
+                            val subtitleCount = searchMatchedEntries.count { (task, st) ->
+                                (task.preferences.skipDownload && task.preferences.downloadSubtitle) || st.viewState.isSubOnly
+                            }
+                            val audioCount = searchMatchedEntries.count { (task, st) ->
+                                !(task.preferences.skipDownload && task.preferences.downloadSubtitle) &&
+                                    !st.viewState.isSubOnly &&
+                                    task.preferences.extractAudio
+                            }
+                            val videoCount = (searchMatchedEntries.size - audioCount - subtitleCount).coerceAtLeast(0)
                             SubHeader(
                                 modifier = Modifier,
                                 activeFilter = activeFilter,
@@ -868,7 +914,6 @@ fun DownloadPageImplV2(
                                 audioCount = audioCount,
                                 isGridView = viewOptions.isGridView,
                                 onToggleView = { viewOptions = viewOptions.copy(isGridView = !viewOptions.isGridView) },
-                                onShowMenu = { isMenuSheetOpen = true },
                             )
                         }
                     }
@@ -902,6 +947,9 @@ fun DownloadPageImplV2(
                             is QueueUiItem.SingleTask -> {
                                 val task = queueItem.item.first
                                 val state = queueItem.item.second
+                                val dateText = remember(task.timeCreated) {
+                                    android.text.format.DateUtils.getRelativeTimeSpanString(task.timeCreated).toString()
+                                }
                                 if (viewOptions.isGridView) {
                                     with(state.viewState) {
                                         VideoCardV2(
@@ -911,6 +959,9 @@ fun DownloadPageImplV2(
                                             showSize = viewOptions.showSize,
                                             showDuration = viewOptions.showDuration,
                                             showSource = viewOptions.showSource,
+                                            showQuality = viewOptions.showQuality,
+                                            showDate = viewOptions.showDate,
+                                            dateText = dateText,
                                             actionButton = {
                                                 ActionButton(
                                                     modifier = Modifier,
@@ -942,6 +993,9 @@ fun DownloadPageImplV2(
                                         showSize = viewOptions.showSize,
                                         showDuration = viewOptions.showDuration,
                                         showSource = viewOptions.showSource,
+                                        showQuality = viewOptions.showQuality,
+                                        showDate = viewOptions.showDate,
+                                        dateText = dateText,
                                         stateIndicator = {
                                             ListItemStateText(
                                                 modifier = Modifier.padding(top = 3.dp),
@@ -965,10 +1019,33 @@ fun DownloadPageImplV2(
         }
         if (queueUiItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize()) {
-                DownloadQueuePlaceholder(
-                    modifier =
-                        Modifier.fillMaxHeight(0.4f).widthIn(max = 360.dp).align(Alignment.Center)
-                )
+                if (taskDownloadStateMap.isEmpty()) {
+                    DownloadQueuePlaceholder(
+                        modifier =
+                            Modifier.fillMaxHeight(0.4f).widthIn(max = 360.dp).align(Alignment.Center)
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.no_matching_results),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                activeFilter = Filter.All
+                                searchQuery = ""
+                                isSearching = false
+                            }
+                        ) {
+                            Text(stringResource(R.string.reset_filters))
+                        }
+                    }
+                }
             }
         }
     }
@@ -993,45 +1070,115 @@ fun DownloadPageImplV2(
                     closeMenu()
                 },
                 onDeleteSelected = {
-                    selectedTasks.forEach { onActionPost(it, UiAction.Delete) }
-                    selectedTasks = emptySet()
+                    val list = selectedTasks.toList()
+                    if (list.isNotEmpty()) {
+                        pendingConfirmAction = PendingQueueConfirmAction.TasksOnly(
+                            tasks = list,
+                            message = context.getString(R.string.confirm_delete_queue_msg, list.size),
+                        )
+                    }
                     closeMenu()
                 },
                 onDeleteCompleted = {
-                    filteredMap.filter { it.second.downloadState is Completed }.forEach { onActionPost(it.first, UiAction.Delete) }
+                    val list = filteredMap.filter { it.second.downloadState is Completed }.map { it.first }
+                    if (list.isEmpty()) {
+                        context.makeToast(R.string.no_completed_tasks)
+                    } else {
+                        pendingConfirmAction = PendingQueueConfirmAction.TasksOnly(
+                            tasks = list,
+                            message = context.getString(R.string.confirm_delete_visible_msg, list.size),
+                        )
+                    }
                     closeMenu()
                 },
                 onDeleteFailed = {
-                    filteredMap.filter { it.second.downloadState is Error || it.second.downloadState is Canceled }.forEach { onActionPost(it.first, UiAction.Delete) }
+                    val list = filteredMap.filter { it.second.downloadState is Error || it.second.downloadState is Canceled }.map { it.first }
+                    if (list.isEmpty()) {
+                        context.makeToast(R.string.no_resumable_tasks)
+                    } else {
+                        pendingConfirmAction = PendingQueueConfirmAction.TasksOnly(
+                            tasks = list,
+                            message = context.getString(R.string.confirm_delete_queue_msg, list.size),
+                        )
+                    }
                     closeMenu()
                 },
                 onClearHistory = {
-                    filteredMap.forEach { onActionPost(it.first, UiAction.Delete) }
+                    val list = filteredMap.map { it.first }
+                    if (list.isNotEmpty()) {
+                        pendingConfirmAction = PendingQueueConfirmAction.TasksOnly(
+                            tasks = list,
+                            message = context.getString(R.string.confirm_delete_visible_msg, list.size),
+                        )
+                    }
                     closeMenu()
                 },
                 onPauseAll = {
-                    filteredMap.forEach { onActionPost(it.first, UiAction.Pause) }
+                    val activeList = filteredMap.filter { (_, st) ->
+                        st.downloadState is Running ||
+                            st.downloadState is FetchingInfo ||
+                            st.downloadState is Idle ||
+                            st.downloadState is ReadyWithInfo
+                    }.map { it.first }
+                    if (activeList.isEmpty()) {
+                        context.makeToast(R.string.no_active_tasks)
+                    } else {
+                        activeList.forEach { onActionPost(it, UiAction.Pause) }
+                    }
                     closeMenu()
                 },
                 onResumeAll = {
-                    filteredMap.filter { it.second.downloadState is Task.DownloadState.Restartable }.forEach { onActionPost(it.first, UiAction.Resume) }
+                    val list = filteredMap.filter { it.second.downloadState is Task.DownloadState.Restartable }.map { it.first }
+                    if (list.isEmpty()) {
+                        context.makeToast(R.string.no_resumable_tasks)
+                    } else {
+                        list.forEach { onActionPost(it, UiAction.Resume) }
+                    }
                     closeMenu()
                 },
                 onRetryFailed = {
-                    filteredMap.filter { it.second.downloadState is Task.DownloadState.Restartable }.forEach { onActionPost(it.first, UiAction.Resume) }
+                    val list = filteredMap.filter { (_, st) ->
+                        st.downloadState is Error ||
+                            (st.downloadState as? Canceled)?.isPaused == false
+                    }.map { it.first }
+                    if (list.isEmpty()) {
+                        context.makeToast(R.string.no_resumable_tasks)
+                    } else {
+                        list.forEach { onActionPost(it, UiAction.Resume) }
+                    }
                     closeMenu()
                 },
                 onCancelSelected = {
-                    selectedTasks.forEach { onActionPost(it, UiAction.Cancel) }
-                    selectedTasks = emptySet()
+                    val activeList = filteredMap.filter { (_, st) ->
+                        st.downloadState is Running ||
+                            st.downloadState is FetchingInfo ||
+                            st.downloadState is Idle ||
+                            st.downloadState is ReadyWithInfo
+                    }.map { it.first }
+                    if (activeList.isEmpty()) {
+                        context.makeToast(R.string.no_active_tasks)
+                    } else {
+                        activeList.forEach { onActionPost(it, UiAction.Cancel) }
+                    }
                     closeMenu()
                 },
                 onRetryAll = {
-                    filteredMap.filter { it.second.downloadState is Task.DownloadState.Restartable }.forEach { onActionPost(it.first, UiAction.Resume) }
+                    val list = filteredMap.filter { it.second.downloadState is Task.DownloadState.Restartable }.map { it.first }
+                    if (list.isEmpty()) {
+                        context.makeToast(R.string.no_resumable_tasks)
+                    } else {
+                        list.forEach { onActionPost(it, UiAction.Resume) }
+                    }
                     closeMenu()
                 },
                 onDeleteAll = {
-                    filteredMap.forEach { onActionPost(it.first, UiAction.Delete) }
+                    val list = filteredMap.map { it.first }
+                    if (list.isNotEmpty()) {
+                        pendingConfirmAction = PendingQueueConfirmAction.TasksOnly(
+                            tasks = list,
+                            message = context.getString(R.string.confirm_delete_queue_msg, list.size),
+                        )
+                    }
                     closeMenu()
                 },
                 onRedownloadAll = {
@@ -1042,26 +1189,70 @@ fun DownloadPageImplV2(
                     closeMenu()
                 },
                 onDeleteHistory = {
-                    filteredMap.forEach { onActionPost(it.first, UiAction.Delete) }
+                    val list = filteredMap.map { it.first }
+                    if (list.isNotEmpty()) {
+                        pendingConfirmAction = PendingQueueConfirmAction.TasksOnly(
+                            tasks = list,
+                            message = context.getString(R.string.confirm_delete_visible_msg, list.size),
+                        )
+                    }
                     closeMenu()
                 },
                 onDeleteFiles = {
+                    val list = filteredMap.map { it.first }
                     val pathsToDelete =
                         filteredMap.mapNotNull { (_, state) ->
                             (state.downloadState as? Task.DownloadState.Completed)?.filePath
                         }
-                    if (pathsToDelete.isNotEmpty()) {
-                        scope.launch(Dispatchers.IO) {
-                            pathsToDelete.forEach { path ->
-                                runCatching { FileUtil.deleteFile(path) }
-                            }
-                        }
+                    if (list.isNotEmpty()) {
+                        pendingConfirmAction = PendingQueueConfirmAction.TasksAndFiles(
+                            tasks = list,
+                            filePaths = pathsToDelete,
+                            message = context.getString(R.string.confirm_delete_files_msg, list.size),
+                        )
                     }
-                    filteredMap.forEach { onActionPost(it.first, UiAction.Delete) }
                     closeMenu()
                 }
             )
         }
+    }
+
+    pendingConfirmAction?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { pendingConfirmAction = null },
+            title = { Text(stringResource(R.string.confirm_delete_title)) },
+            text = { Text(pending.message) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        when (pending) {
+                            is PendingQueueConfirmAction.TasksOnly -> {
+                                pending.tasks.forEach { onActionPost(it, UiAction.Delete) }
+                            }
+                            is PendingQueueConfirmAction.TasksAndFiles -> {
+                                if (pending.filePaths.isNotEmpty()) {
+                                    scope.launch(Dispatchers.IO) {
+                                        pending.filePaths.forEach { path ->
+                                            runCatching { FileUtil.deleteFile(path) }
+                                        }
+                                    }
+                                }
+                                pending.tasks.forEach { onActionPost(it, UiAction.Delete) }
+                            }
+                        }
+                        selectedTasks = emptySet()
+                        pendingConfirmAction = null
+                    }
+                ) {
+                    Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingConfirmAction = null }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
     }
 
     if (showPlaylistSyncDialog) {
@@ -1145,10 +1336,7 @@ fun DownloadPageImplV2(
 private fun SelectionHeader(
     selectedCount: Int,
     onClearSelection: () -> Unit,
-    onSelectAll: () -> Unit,
-    onDeleteSelected: () -> Unit,
-    onResumeSelected: () -> Unit,
-    onCancelSelected: () -> Unit,
+    onInvertSelection: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -1159,7 +1347,7 @@ private fun SelectionHeader(
     ) {
         IconButton(onClick = onClearSelection) {
             Icon(
-                imageVector = androidx.compose.material.icons.Icons.Outlined.Close,
+                imageVector = Icons.Outlined.Close,
                 contentDescription = stringResource(R.string.cancel),
                 tint = MaterialTheme.colorScheme.onSurface,
             )
@@ -1174,25 +1362,11 @@ private fun SelectionHeader(
             ),
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onSelectAll) {
+        IconButton(onClick = onInvertSelection) {
             Icon(
-                imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Outlined.List,
-                contentDescription = stringResource(R.string.select_all),
+                imageVector = Icons.Outlined.SwapHoriz,
+                contentDescription = stringResource(R.string.invert_selection),
                 tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        IconButton(onClick = onResumeSelected) {
-            Icon(
-                imageVector = androidx.compose.material.icons.Icons.Outlined.Refresh,
-                contentDescription = stringResource(R.string.redownload),
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        IconButton(onClick = onDeleteSelected) {
-            Icon(
-                imageVector = androidx.compose.material.icons.Icons.Outlined.Delete,
-                contentDescription = stringResource(R.string.delete),
-                tint = MaterialTheme.colorScheme.error,
             )
         }
     }
@@ -1225,6 +1399,7 @@ private fun SelectionBottomBar(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onSelectAll)
                     .padding(6.dp)
@@ -1242,6 +1417,7 @@ private fun SelectionBottomBar(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onPauseSelected)
                     .padding(6.dp)
@@ -1259,6 +1435,7 @@ private fun SelectionBottomBar(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onResumeSelected)
                     .padding(6.dp)
@@ -1276,6 +1453,7 @@ private fun SelectionBottomBar(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onCancelSelected)
                     .padding(6.dp)
@@ -1293,6 +1471,7 @@ private fun SelectionBottomBar(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onDeleteSelected)
                     .padding(6.dp)
@@ -1439,6 +1618,8 @@ private fun HeaderExpanded(
             stringResource(R.string.download_queue),
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium),
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         if (isSearching) {
@@ -1632,7 +1813,6 @@ fun SubHeader(
     audioCount: Int = 0,
     isGridView: Boolean = true,
     onToggleView: () -> Unit,
-    onShowMenu: () -> Unit,
 ) {
     val totalCount = videoCount + audioCount + subtitleCount
 
@@ -1654,7 +1834,7 @@ fun SubHeader(
                 FilterBadgeChip(
                     icon = Icons.Outlined.VideoFile,
                     count = videoCount,
-                    label = pluralStringResource(R.plurals.video_count, videoCount).format(videoCount).replace(Regex("^\\d+\\s*"), ""),
+                    label = stringResource(R.string.video_filter),
                     isSelected = activeFilter == Filter.Video,
                     containerColor = if (activeFilter == Filter.Video) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = if (activeFilter == Filter.Video) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
@@ -1665,7 +1845,7 @@ fun SubHeader(
                 FilterBadgeChip(
                     icon = Icons.Outlined.AudioFile,
                     count = audioCount,
-                    label = pluralStringResource(R.plurals.audio_count, audioCount).format(audioCount).replace(Regex("^\\d+\\s*"), ""),
+                    label = stringResource(R.string.audio_filter),
                     isSelected = activeFilter == Filter.Audio,
                     containerColor = if (activeFilter == Filter.Audio) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = if (activeFilter == Filter.Audio) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface,
@@ -1700,34 +1880,16 @@ fun SubHeader(
 
         Spacer(Modifier.width(8.dp))
 
-        // Right side view & control actions
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
+        FilledTonalIconButton(
+            onClick = onToggleView,
+            modifier = Modifier.minimumInteractiveComponentSize(),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = containerColor),
         ) {
-            FilledTonalIconButton(
-                onClick = onToggleView,
-                modifier = Modifier.size(34.dp),
-                colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = containerColor),
-            ) {
-                Icon(
-                    imageVector = if (isGridView) Icons.AutoMirrored.Outlined.List else Icons.Outlined.GridView,
-                    contentDescription = stringResource(if (isGridView) R.string.show_as_list else R.string.show_as_grid),
-                    modifier = Modifier.size(17.dp),
-                )
-            }
-
-            FilledTonalIconButton(
-                onClick = onShowMenu,
-                modifier = Modifier.size(34.dp),
-                colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = containerColor),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Tune,
-                    contentDescription = stringResource(R.string.menu_control_options),
-                    modifier = Modifier.size(17.dp),
-                )
-            }
+            Icon(
+                imageVector = if (isGridView) Icons.AutoMirrored.Outlined.List else Icons.Outlined.GridView,
+                contentDescription = stringResource(if (isGridView) R.string.show_as_list else R.string.show_as_grid),
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

@@ -130,10 +130,9 @@ fun DownloadedVideoInfo.filterByType(
 
 fun DownloadedVideoInfo.filterSort(
     viewState: VideoListViewModel.VideoListViewState,
-    filterSet: Set<String>,
 ): Boolean {
     return filterByType(videoFilter = viewState.videoFilter, audioFilter = viewState.audioFilter) &&
-        filterByExtractor(filterSet.elementAtOrNull(viewState.activeFilterIndex))
+        filterByExtractor(viewState.activeExtractor)
 }
 
 fun DownloadedVideoInfo.filterByExtractor(extractor: String?): Boolean {
@@ -212,11 +211,11 @@ fun VideoListPage(
                                 .align(Alignment.CenterVertically),
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
                     )
-                    for (i in 0 until filterSet.size) {
+                    filterSet.forEach { extractor ->
                         VideoFilterChip(
-                            selected = viewState.activeFilterIndex == i,
-                            onClick = { viewModel.clickExtractorFilter(i) },
-                            label = filterSet.elementAt(i),
+                            selected = viewState.activeExtractor == extractor,
+                            onClick = { viewModel.clickExtractorFilter(extractor) },
+                            label = extractor,
                         )
                     }
                 }
@@ -224,7 +223,12 @@ fun VideoListPage(
         }
     }
 
-    val selectedItemIds = remember(videoList, viewState) { mutableStateListOf<Int>() }
+    val selectedItemIds = remember { mutableStateListOf<Int>() }
+
+    LaunchedEffect(fullVideoList) {
+        val validIds = fullVideoList.map { it.id }.toSet()
+        selectedItemIds.removeAll { it !in validIds }
+    }
 
     LaunchedEffect(isSelectEnabled) {
         if (!isSelectEnabled) {
@@ -233,51 +237,46 @@ fun VideoListPage(
         }
     }
 
-    val selectedVideoCount =
-        remember(selectedItemIds.size) {
-            mutableIntStateOf(
-                videoList.count { info ->
-                    selectedItemIds.contains(info.id) &&
-                        info.filterByType(videoFilter = true, audioFilter = false)
-                }
-            )
-        }
-    val selectedAudioCount =
-        remember(selectedItemIds.size) {
-            mutableIntStateOf(
-                videoList.count { info ->
-                    selectedItemIds.contains(info.id) &&
-                        info.filterByType(videoFilter = false, audioFilter = true)
-                }
-            )
-        }
-
-    val selectedFileSizeSum by
-        remember(selectedItemIds.size) {
-            derivedStateOf {
-                selectedItemIds.fold(0L) { acc: Long, id: Int ->
-                    acc + fileSizeMap.getOrElse(id) { 0L }
-                }
+    val selectedVideoCount by remember {
+        derivedStateOf {
+            fullVideoList.count { info ->
+                selectedItemIds.contains(info.id) &&
+                    info.filterByType(videoFilter = true, audioFilter = false)
             }
         }
-
-    val visibleItemCount =
-        remember(videoList, viewState) {
-            mutableIntStateOf(videoList.count { it.filterSort(viewState, filterSet) })
-        }
-
-    val checkBoxState by
-        remember(selectedItemIds, visibleItemCount) {
-            derivedStateOf {
-                if (selectedItemIds.isEmpty()) ToggleableState.Off
-                else if (
-                    selectedItemIds.size == visibleItemCount.intValue &&
-                        selectedItemIds.isNotEmpty()
-                )
-                    ToggleableState.On
-                else ToggleableState.Indeterminate
+    }
+    val selectedAudioCount by remember {
+        derivedStateOf {
+            fullVideoList.count { info ->
+                selectedItemIds.contains(info.id) &&
+                    info.filterByType(videoFilter = false, audioFilter = true)
             }
         }
+    }
+
+    val selectedFileSizeSum by remember {
+        derivedStateOf {
+            selectedItemIds.fold(0L) { acc: Long, id: Int ->
+                acc + fileSizeMap.getOrElse(id) { 0L }
+            }
+        }
+    }
+
+    val visibleItemCount by remember {
+        derivedStateOf { videoList.count { it.filterSort(viewState) } }
+    }
+
+    val checkBoxState by remember {
+        derivedStateOf {
+            if (selectedItemIds.isEmpty()) ToggleableState.Off
+            else if (
+                selectedItemIds.size == visibleItemCount &&
+                    selectedItemIds.isNotEmpty()
+            )
+                ToggleableState.On
+            else ToggleableState.Indeterminate
+        }
+    }
 
     var showRemoveDialog by remember { mutableStateOf(false) }
     var showBottomSheet by remember { mutableStateOf(false) }
@@ -340,7 +339,7 @@ fun VideoListPage(
                                 expanded = expanded,
                                 onDismissRequest = { expanded = false },
                             ) {
-                                if (visibleItemCount.intValue > 0) {
+                                if (visibleItemCount > 0) {
                                     DropdownMenuItem(
                                         leadingIcon = {
                                             Icon(
@@ -399,7 +398,7 @@ fun VideoListPage(
                                     for (item in videoList) {
                                         if (
                                             !selectedItemIds.contains(item.id) &&
-                                                item.filterSort(viewState, filterSet)
+                                                item.filterSort(viewState)
                                         ) {
                                             selectedItemIds.add(item.id)
                                         }
@@ -412,7 +411,7 @@ fun VideoListPage(
                         modifier = Modifier.weight(1f),
                         text =
                             stringResource(R.string.multiselect_item_count)
-                                .format(selectedVideoCount.intValue, selectedAudioCount.intValue),
+                                .format(selectedVideoCount, selectedAudioCount),
                         style = MaterialTheme.typography.labelLarge,
                     )
                     IconButton(
@@ -484,6 +483,31 @@ fun VideoListPage(
                         FilterChips(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
                     }
                 }
+                if (visibleItemCount == 0) {
+                    item(span = span) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.no_matching_results),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = {
+                                    if (viewState.isSearching) viewModel.toggleSearch(false)
+                                    viewState.activeExtractor?.let { viewModel.clickExtractorFilter(it) }
+                                    if (viewState.videoFilter) viewModel.clickVideoFilter()
+                                    if (viewState.audioFilter) viewModel.clickAudioFilter()
+                                }
+                            ) {
+                                Text(stringResource(R.string.reset_filters))
+                            }
+                        }
+                    }
+                }
             }
             for (info in videoList) {
 
@@ -491,7 +515,7 @@ fun VideoListPage(
                     with(info) {
                         AnimatedVisibility(
                             modifier = Modifier,
-                            visible = info.filterSort(viewState, filterSet),
+                            visible = info.filterSort(viewState),
                             exit = shrinkVertically() + fadeOut(),
                             enter = expandVertically() + fadeIn(),
                         ) {
@@ -522,7 +546,7 @@ fun VideoListPage(
                                 },
                                 onLongClick = {
                                     isSelectEnabled = true
-                                    selectedItemIds.add(id)
+                                    if (!selectedItemIds.contains(id)) selectedItemIds.add(id)
                                 },
                                 onShowContextMenu = {
                                     view.slightHapticFeedback()
@@ -643,7 +667,7 @@ fun VideoListPage(
             if (selectedItemIds.isNotEmpty()) {
                 videoList.filter { selectedItemIds.contains(it.id) }
             } else {
-                videoList.filter { it.filterSort(viewState, filterSet) }
+                videoList.filter { it.filterSort(viewState) }
             }
 
         ExportDialog(onDismissRequest = { showExportDialog = false }, itemCount = list.size) {

@@ -46,6 +46,10 @@ interface DownloaderV2 {
     fun remove(task: Task): Boolean
 
     fun prioritize(task: Task)
+
+    fun isMeteredNetworkBlocked(): Boolean = false
+
+    fun allowCellularOnceAndProcessQueue() = Unit
 }
 
 internal object FakeDownloaderV2 : DownloaderV2 {
@@ -106,4 +110,10 @@ class DownloaderV2Impl(
 
     override fun prioritize(task: Task) =
         engine.prioritize(task)
+
+    override fun isMeteredNetworkBlocked(): Boolean =
+        engine.isMeteredNetworkBlocked()
+
+    override fun allowCellularOnceAndProcessQueue() =
+        engine.allowCellularOnceAndProcessQueue()
 }

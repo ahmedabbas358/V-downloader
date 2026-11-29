@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Timer
@@ -96,7 +97,11 @@ fun MediaTrimmerDialog(
         .coerceIn(sliderStart, durationSec.coerceAtLeast(1f))
 
     AlertDialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { if (!isProcessing) onDismissRequest() },
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnBackPress = !isProcessing,
+            dismissOnClickOutside = !isProcessing,
+        ),
         icon = { Icon(imageVector = Icons.Outlined.ContentCut, contentDescription = null) },
         title = {
             Text(
@@ -105,7 +110,7 @@ fun MediaTrimmerDialog(
             )
         },
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     shape = RoundedCornerShape(12.dp),
@@ -248,7 +253,10 @@ fun MediaTrimmerDialog(
                     }
                     scope.launch {
                         isProcessing = true
-                        val trimmedName = "${file.nameWithoutExtension}_trimmed.${file.extension}"
+                        val ext = file.extension
+                        val trimmedName =
+                            if (ext.isNotEmpty()) "${file.nameWithoutExtension}_trimmed.$ext"
+                            else "${file.nameWithoutExtension}_trimmed"
                         val targetOutput = File(file.parentFile, trimmedName)
                         val result = MediaProcessingEngine.trimMediaLossless(
                             inputFile = file,

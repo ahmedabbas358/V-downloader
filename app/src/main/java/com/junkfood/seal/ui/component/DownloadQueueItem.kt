@@ -173,7 +173,7 @@ fun CustomCommandTaskItem(
     onRestart: () -> Unit = {},
     onShowLog: () -> Unit = {},
     onCancel: () -> Unit = {},
-    onPause: () -> Unit = {},
+    onPause: (() -> Unit)? = null,
     onResume: () -> Unit = {},
 ) {
     CompositionLocalProvider(LocalTonalPalettes provides GreenTonalPalettes) {
@@ -348,11 +348,13 @@ fun CustomCommandTaskItem(
                         ) {
                             onCancel()
                         }
-                        FlatButtonChip(
-                            icon = Icons.Outlined.Pause,
-                            label = stringResource(id = R.string.pause),
-                        ) {
-                            onPause()
+                        if (onPause != null) {
+                            FlatButtonChip(
+                                icon = Icons.Outlined.Pause,
+                                label = stringResource(id = R.string.pause),
+                            ) {
+                                onPause()
+                            }
                         }
                     }
                     if (status == TaskStatus.CANCELED || status == TaskStatus.ERROR || status == TaskStatus.PAUSED)

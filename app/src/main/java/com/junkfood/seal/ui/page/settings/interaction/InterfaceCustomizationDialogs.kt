@@ -9,6 +9,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.component.DialogSingleChoiceItem
+import com.junkfood.seal.ui.component.DismissButton
 import com.junkfood.seal.ui.component.SealDialog
 import com.junkfood.seal.util.NONE
 import com.junkfood.seal.util.USE_PREVIOUS_SELECTION
@@ -24,6 +25,7 @@ fun DownloadTypeCustomizationDialog(
         modifier = modifier,
         onDismissRequest = onDismissRequest,
         confirmButton = null,
+        dismissButton = { DismissButton(onClick = onDismissRequest) },
         title = { Text(text = stringResource(id = R.string.download_type)) },
         text = {
             LazyColumn(modifier = Modifier.padding()) {
@@ -33,6 +35,7 @@ fun DownloadTypeCustomizationDialog(
                         selected = selectedItem == USE_PREVIOUS_SELECTION,
                     ) {
                         onSelect(USE_PREVIOUS_SELECTION)
+                        onDismissRequest()
                     }
                 }
 
@@ -42,6 +45,7 @@ fun DownloadTypeCustomizationDialog(
                         selected = selectedItem == NONE,
                     ) {
                         onSelect(NONE)
+                        onDismissRequest()
                     }
                 }
             }

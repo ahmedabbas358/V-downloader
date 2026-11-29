@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.util.Rational
+import androidx.activity.ComponentActivity
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -16,6 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,10 +28,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -47,10 +53,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,21 +66,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.PictureInPictureModeChangedInfo
+import androidx.core.util.Consumer
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -83,6 +98,8 @@ import com.junkfood.seal.util.FileUtil
 import com.junkfood.seal.util.FileUtil.getFileName
 import com.junkfood.seal.util.ToastUtil
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private tailrec fun Context.findActivity(): Activity? =
     when (this) {
@@ -113,7 +130,7 @@ private fun buildSubtitleConfigurations(mediaFile: File): List<MediaItem.Subtitl
     }
 }
 
-@OptIn(UnstableApi::class)
+@OptIn(UnstableApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun MediaPlaybackScreen(
     videoPath: String,
@@ -121,6 +138,7 @@ fun MediaPlaybackScreen(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val activity = remember(context) { context.findActivity() }
     val supportsPip = remember(context) {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -129,9 +147,12 @@ fun MediaPlaybackScreen(
 
     var isPlaying by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
+    var isInPip by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
     var showSpeedMenu by remember { mutableStateOf(false) }
+    var showAudioMenu by remember { mutableStateOf(false) }
+    var audioGroups by remember { mutableStateOf<List<Tracks.Group>>(emptyList()) }
     var resizeModeIndex by remember { mutableIntStateOf(0) }
     var playerSeed by remember { mutableIntStateOf(0) }
     var aspectNumerator by remember { mutableIntStateOf(16) }
@@ -141,9 +162,17 @@ fun MediaPlaybackScreen(
         if (videoPath.startsWith("content://") || videoPath.startsWith("http://") || videoPath.startsWith("https://")) null
         else File(videoPath)
     }
-    val subtitleConfigs = remember(localFile) {
-        if (localFile != null && localFile.exists()) buildSubtitleConfigurations(localFile) else emptyList()
+    val subtitleConfigsState by produceState<List<MediaItem.SubtitleConfiguration>?>(
+        initialValue = null,
+        localFile,
+    ) {
+        value =
+            withContext(Dispatchers.IO) {
+                if (localFile != null && localFile.exists()) buildSubtitleConfigurations(localFile)
+                else emptyList()
+            }
     }
+    val subtitleConfigs = subtitleConfigsState.orEmpty()
     val displayTitle = remember(videoPath, localFile) {
         localFile?.name?.ifBlank { videoPath.getFileName() } ?: videoPath.getFileName()
     }
@@ -168,26 +197,13 @@ fun MediaPlaybackScreen(
             .setHandleAudioBecomingNoisy(true)
             .build()
             .apply {
-                val uri = when {
-                    videoPath.startsWith("content://") ||
-                        videoPath.startsWith("http://") ||
-                        videoPath.startsWith("https://") -> Uri.parse(videoPath)
-                    localFile != null && localFile.exists() ->
-                        FileUtil.createUriForFile(localFile) ?: Uri.fromFile(localFile)
-                    else -> Uri.parse(videoPath)
-                }
-                val mediaItem = MediaItem.Builder()
-                    .setUri(uri)
-                    .setSubtitleConfigurations(subtitleConfigs)
-                    .build()
-                setMediaItem(mediaItem)
-                setPlaybackSpeed(playbackSpeed)
-                prepare()
-                playWhenReady = true
-
                 addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(playing: Boolean) {
                         isPlaying = playing
+                    }
+
+                    override fun onTracksChanged(tracks: Tracks) {
+                        audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
                     }
 
                     override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -206,6 +222,57 @@ fun MediaPlaybackScreen(
             }
     }
 
+    LaunchedEffect(videoPath, subtitleConfigsState, playerSeed) {
+        val loadedSubs = subtitleConfigsState ?: return@LaunchedEffect
+        val uri = when {
+            videoPath.startsWith("content://") ||
+                videoPath.startsWith("http://") ||
+                videoPath.startsWith("https://") -> Uri.parse(videoPath)
+            localFile != null && localFile.exists() ->
+                FileUtil.createUriForFile(localFile) ?: Uri.fromFile(localFile)
+            else -> Uri.parse(videoPath)
+        }
+        val mediaItem = MediaItem.Builder()
+            .setUri(uri)
+            .setSubtitleConfigurations(loadedSubs)
+            .build()
+        exoPlayer.setMediaItem(mediaItem)
+        exoPlayer.setPlaybackSpeed(playbackSpeed)
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+    }
+
+    // Track PiP transitions cleanly to hide overlays while inside PiP
+    DisposableEffect(activity) {
+        val componentActivity = activity as? ComponentActivity
+        if (componentActivity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            isInPip = componentActivity.isInPictureInPictureMode
+            val listener = Consumer<PictureInPictureModeChangedInfo> { info ->
+                isInPip = info.isInPictureInPictureMode
+            }
+            componentActivity.addOnPictureInPictureModeChangedListener(listener)
+            onDispose { componentActivity.removeOnPictureInPictureModeChangedListener(listener) }
+        } else {
+            onDispose {}
+        }
+    }
+
+    // Pause playback when lifecycle leaves foreground unless active in PiP
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                val currentlyPip =
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                        activity?.isInPictureInPictureMode == true
+                if (!currentlyPip) {
+                    exoPlayer.pause()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     // Keep screen awake during active media playback
     DisposableEffect(view, isPlaying) {
         view.keepScreenOn = isPlaying
@@ -216,9 +283,13 @@ fun MediaPlaybackScreen(
     DisposableEffect(activity) {
         val window = activity?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val prevBehavior = controller?.systemBarsBehavior
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
+            if (prevBehavior != null) {
+                controller.systemBarsBehavior = prevBehavior
+            }
             controller?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
@@ -242,8 +313,8 @@ fun MediaPlaybackScreen(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     player = exoPlayer
-                    useController = true
-                    setShowSubtitleButton(subtitleConfigs.isNotEmpty())
+                    useController = !isInPip
+                    setShowSubtitleButton(true)
                     setControllerVisibilityListener(
                         PlayerView.ControllerVisibilityListener { visibility ->
                             controlsVisible = visibility == android.view.View.VISIBLE
@@ -253,6 +324,7 @@ fun MediaPlaybackScreen(
             },
             update = { playerView ->
                 playerView.resizeMode = resizeModes[resizeModeIndex].first
+                playerView.useController = !isInPip
             },
             modifier = Modifier.fillMaxSize(),
         )
@@ -266,7 +338,9 @@ fun MediaPlaybackScreen(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
             ) {
                 Column(
-                    modifier = Modifier.padding(24.dp),
+                    modifier = Modifier
+                        .padding(24.dp)
+                        .verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(
@@ -282,7 +356,10 @@ fun MediaPlaybackScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         FilledTonalButton(
                             onClick = {
                                 FileUtil.openFile(videoPath) {
@@ -305,7 +382,7 @@ fun MediaPlaybackScreen(
         }
 
         AnimatedVisibility(
-            visible = controlsVisible || playbackError != null,
+            visible = !isInPip && (controlsVisible || playbackError != null),
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter),
@@ -319,7 +396,7 @@ fun MediaPlaybackScreen(
                         )
                     )
                     .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(
@@ -335,7 +412,7 @@ fun MediaPlaybackScreen(
                     )
                 }
 
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(4.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -361,6 +438,84 @@ fun MediaPlaybackScreen(
                                 color = Color.White.copy(alpha = 0.8f),
                                 style = MaterialTheme.typography.labelSmall,
                             )
+                        }
+                    }
+                }
+
+                // Audio track selector when multiple audio streams exist
+                if (audioGroups.sumOf { it.length } > 1) {
+                    Box {
+                        IconButton(
+                            onClick = { showAudioMenu = true },
+                            colors = IconButtonDefaults.iconButtonColors(
+                                containerColor = Color.Black.copy(alpha = 0.45f),
+                                contentColor = Color.White,
+                            ),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Audiotrack,
+                                contentDescription = stringResource(R.string.audio_tracks),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showAudioMenu,
+                            onDismissRequest = { showAudioMenu = false },
+                        ) {
+                            val hasOverride =
+                                exoPlayer.trackSelectionParameters.overrides.keys.any {
+                                    it.type == C.TRACK_TYPE_AUDIO
+                                }
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.default_track),
+                                        fontWeight = if (!hasOverride) FontWeight.Bold else FontWeight.Normal,
+                                    )
+                                },
+                                onClick = {
+                                    exoPlayer.trackSelectionParameters =
+                                        exoPlayer.trackSelectionParameters
+                                            .buildUpon()
+                                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                            .build()
+                                    showAudioMenu = false
+                                },
+                            )
+                            audioGroups.forEachIndexed { gIdx, group ->
+                                for (tIdx in 0 until group.length) {
+                                    val fmt = group.getTrackFormat(tIdx)
+                                    val label =
+                                        listOfNotNull(
+                                                fmt.label?.takeIf { it.isNotBlank() },
+                                                fmt.language?.takeIf { it.isNotBlank() && it != "und" },
+                                                fmt.bitrate.takeIf { it > 0 }?.let { "${it / 1000} kbps" },
+                                            )
+                                            .joinToString(" • ")
+                                            .ifBlank { "${stringResource(R.string.audio_tracks)} ${gIdx + 1}.${tIdx + 1}" }
+                                    val selected = group.isTrackSelected(tIdx)
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = label,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                            )
+                                        },
+                                        onClick = {
+                                            exoPlayer.trackSelectionParameters =
+                                                exoPlayer.trackSelectionParameters
+                                                    .buildUpon()
+                                                    .setOverrideForType(
+                                                        TrackSelectionOverride(
+                                                            group.mediaTrackGroup,
+                                                            tIdx,
+                                                        )
+                                                    )
+                                                    .build()
+                                            showAudioMenu = false
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }

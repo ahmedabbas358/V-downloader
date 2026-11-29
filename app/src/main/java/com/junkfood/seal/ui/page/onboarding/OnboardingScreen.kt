@@ -30,6 +30,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.BuildCircle
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -44,8 +46,6 @@ import androidx.compose.material.icons.outlined.PlaylistPlay
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -150,7 +150,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                             scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
                         }
                     ) {
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(stringResource(R.string.back))
                     }
@@ -188,7 +188,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                     ) {
                         Text(stringResource(R.string.proceed))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Icon(Icons.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                 } else {
                     Spacer(modifier = Modifier.width(60.dp))
@@ -747,9 +747,15 @@ fun SmartPermissionsPage(onFinished: () -> Unit) {
                                     onClick = {
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                             val perms = PermissionManager.getRequiredStoragePermissions()
-                                            storageLauncher.launch(perms)
+                                            if (perms.isNotEmpty()) {
+                                                storageLauncher.launch(perms)
+                                            }
                                         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                            PermissionManager.openStoragePermissionSettings(context)
+                                            if (com.junkfood.seal.App.isPlayStoreBuild()) {
+                                                storageLauncher.launch(PermissionManager.getRequiredStoragePermissions())
+                                            } else {
+                                                PermissionManager.openStoragePermissionSettings(context)
+                                            }
                                         } else {
                                             val perms = PermissionManager.getRequiredStoragePermissions()
                                             storageLauncher.launch(perms)
@@ -763,7 +769,13 @@ fun SmartPermissionsPage(onFinished: () -> Unit) {
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = stringResource(R.string.setting_guide_storage_desc),
+                            text = stringResource(
+                                if (com.junkfood.seal.App.isPlayStoreBuild() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    R.string.play_storage_hint_desc
+                                } else {
+                                    R.string.setting_guide_storage_desc
+                                }
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -771,58 +783,60 @@ fun SmartPermissionsPage(onFinished: () -> Unit) {
                 }
             }
 
-            // Battery Optimization Card
-            item {
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+            // Battery Optimization Card (omitted on Google Play builds per store policy)
+            if (!com.junkfood.seal.App.isPlayStoreBuild()) {
+                item {
+                    ElevatedCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
                             Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.BatteryChargingFull,
-                                    contentDescription = null,
-                                    tint = if (batteryGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = stringResource(R.string.perm_battery_title),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                                )
-                            }
-                            if (batteryGranted) {
-                                FilterChip(
-                                    selected = true,
-                                    onClick = { PermissionManager.openBatteryOptimizationSettings(context) },
-                                    label = { Text(stringResource(R.string.permission_granted)) },
-                                    leadingIcon = { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(16.dp)) }
-                                )
-                            } else {
-                                Button(
-                                    onClick = { PermissionManager.openBatteryOptimizationSettings(context) },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(stringResource(R.string.permission_required))
+                                    Icon(
+                                        imageVector = Icons.Outlined.BatteryChargingFull,
+                                        contentDescription = null,
+                                        tint = if (batteryGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = stringResource(R.string.perm_battery_title),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                                if (batteryGranted) {
+                                    FilterChip(
+                                        selected = true,
+                                        onClick = { PermissionManager.openBatteryOptimizationSettings(context) },
+                                        label = { Text(stringResource(R.string.permission_granted)) },
+                                        leadingIcon = { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(16.dp)) }
+                                    )
+                                } else {
+                                    Button(
+                                        onClick = { PermissionManager.openBatteryOptimizationSettings(context) },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(stringResource(R.string.permission_required))
+                                    }
                                 }
                             }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(R.string.perm_battery_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(R.string.perm_battery_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }

@@ -110,17 +110,19 @@ object PermissionManager {
      */
     fun openBatteryOptimizationSettings(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            try {
-                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-                if (pm != null && !pm.isIgnoringBatteryOptimizations(context.packageName)) {
-                    val reqIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                        data = Uri.parse("package:${context.packageName}")
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            if (!com.junkfood.seal.App.isPlayStoreBuild()) {
+                try {
+                    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                    if (pm != null && !pm.isIgnoringBatteryOptimizations(context.packageName)) {
+                        val reqIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        }
+                        context.startActivity(reqIntent)
+                        return
                     }
-                    context.startActivity(reqIntent)
-                    return
-                }
-            } catch (_: Exception) {}
+                } catch (_: Exception) {}
+            }
 
             try {
                 val listIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
@@ -137,7 +139,7 @@ object PermissionManager {
      * Centralized way to open Storage Permission Settings directly for the app.
      */
     fun openStoragePermissionSettings(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if (!com.junkfood.seal.App.isPlayStoreBuild() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
                 val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
                     data = Uri.parse("package:${context.packageName}")
@@ -178,29 +180,34 @@ object PermissionManager {
      */
     fun checkStorageCapability(context: Context): CapabilityStatus {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Check All Files Access
-            if (android.os.Environment.isExternalStorageManager()) {
+            // Check All Files Access (non-Play flavors)
+            if (!com.junkfood.seal.App.isPlayStoreBuild() && android.os.Environment.isExternalStorageManager()) {
                 return CapabilityStatus.GRANTED
             }
 
+            // On Android 11+ (Play Store Scoped Storage), standard Downloads + MediaStore works cleanly
+            // unless an ungranted SAF SD-card URI or strict media permission is required.
+            if (SDCARD_DOWNLOAD.getBoolean(false)) {
+                return if (verifySafPermission(context, SDCARD_URI.getString())) {
+                    CapabilityStatus.GRANTED
+                } else {
+                    CapabilityStatus.DENIED
+                }
+            }
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                // Check Media Permissions on Android 13+
                 val hasVideo = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
                 val hasAudio = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
                 if (hasVideo && hasAudio) {
                     return CapabilityStatus.GRANTED
                 }
-            } else {
-                // Check Read Storage on Android 11-12
-                val hasRead = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-                if (hasRead) {
+                // Scoped storage Downloads access doesn't fail on Android 13+ Play builds
+                if (com.junkfood.seal.App.isPlayStoreBuild()) {
                     return CapabilityStatus.GRANTED
                 }
-            }
-
-            // Check SAF permission if user configured custom SD card
-            if (SDCARD_DOWNLOAD.getBoolean(false)) {
-                if (verifySafPermission(context, SDCARD_URI.getString())) {
+            } else {
+                val hasRead = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+                if (hasRead) {
                     return CapabilityStatus.GRANTED
                 }
             }
@@ -219,11 +226,14 @@ object PermissionManager {
     fun getRequiredStoragePermissions(): Array<String> {
         return when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
-                arrayOf(
-                    Manifest.permission.READ_MEDIA_VIDEO,
-                    Manifest.permission.READ_MEDIA_AUDIO,
-                    Manifest.permission.READ_MEDIA_IMAGES,
-                )
+                if (com.junkfood.seal.App.isPlayStoreBuild()) {
+                    emptyArray()
+                } else {
+                    arrayOf(
+                        Manifest.permission.READ_MEDIA_VIDEO,
+                        Manifest.permission.READ_MEDIA_AUDIO,
+                    )
+                }
             }
             Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q -> {
                 arrayOf(

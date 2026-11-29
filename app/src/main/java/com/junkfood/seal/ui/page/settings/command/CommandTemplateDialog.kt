@@ -71,8 +71,8 @@ fun CommandTemplateDialog(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    var templateText by remember { mutableStateOf(commandTemplate.template) }
-    var templateName by remember { mutableStateOf(commandTemplate.name) }
+    var templateText by remember(commandTemplate) { mutableStateOf(commandTemplate.template) }
+    var templateName by remember(commandTemplate) { mutableStateOf(commandTemplate.name) }
     var isError by remember { mutableStateOf(false) }
     AlertDialog(
         modifier = Modifier.widthIn(max = 560.dp),
@@ -164,11 +164,11 @@ fun OptionChipsDialog(onDismissRequest: () -> Unit = {}) {
     var text by remember { mutableStateOf("") }
     val addShortCuts = {
         scope.launch {
-            text.removeSuffix(" ").run {
-                if (shortcuts.find { it.option == this } == null)
-                    DatabaseUtil.insertShortcut(OptionShortcut(option = this))
-                text = ""
+            val trimmed = text.trim()
+            if (trimmed.isNotEmpty() && shortcuts.find { it.option == trimmed } == null) {
+                DatabaseUtil.insertShortcut(OptionShortcut(option = trimmed))
             }
+            text = ""
         }
     }
     SealDialog(
@@ -206,7 +206,7 @@ fun OptionChipsDialog(onDismissRequest: () -> Unit = {}) {
                     value = text,
                     onValueChange = { text = it },
                     trailingIcon = {
-                        AddButton(onClick = { addShortCuts() }, enabled = text.isNotEmpty())
+                        AddButton(onClick = { addShortCuts() }, enabled = text.isNotBlank())
                     },
                     keyboardActions =
                         KeyboardActions(

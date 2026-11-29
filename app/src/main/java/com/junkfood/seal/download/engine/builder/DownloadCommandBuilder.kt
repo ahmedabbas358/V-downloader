@@ -437,11 +437,13 @@ object DownloadCommandBuilder {
         if (options.embedSubs && !keepSubtitle) {
             request.addOption("--embed-subs")
             val fmt = if (isMkv) {
-                if (options.convertSubs.equals("lrc", ignoreCase = true)) "srt" else options.convertSubs.ifEmpty { "srt" }
+                if (options.convertSubs.equals("lrc", ignoreCase = true)) "srt" else options.convertSubs
             } else {
                 "srt"
             }
-            request.addOption("--convert-subs", fmt)
+            if (fmt.isNotEmpty()) {
+                request.addOption("--convert-subs", fmt)
+            }
         } else if (options.convertSubs.isNotEmpty()) {
             val fmt = if (options.embedSubs && options.convertSubs.equals("lrc", ignoreCase = true)) "srt" else options.convertSubs
             request.addOption("--convert-subs", fmt)

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="." />
+        <include domain="database" path="." />
+        <exclude domain="external" path="tmp/" />
+        <exclude domain="external" path="apk/" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="." />
+        <include domain="database" path="." />
+        <exclude domain="external" path="tmp/" />
+        <exclude domain="external" path="apk/" />
+    </device-transfer>
+</data-extraction-rules>

@@ -7,6 +7,7 @@ import com.junkfood.seal.util.DatabaseUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -40,10 +41,36 @@ class CookiesViewModel : ViewModel() {
 
     fun generateNewCookies(content: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            mutableStateFlow.update {
-                val newProfile = it.editingCookieProfile.copy(content = content)
+            val newProfile = stateFlow.value.editingCookieProfile.copy(content = content)
+            if (newProfile.id == NEW_PROFILE_ID) {
+                DatabaseUtil.insertCookieProfile(newProfile)
+                val inserted =
+                    DatabaseUtil.getCookiesFlow().firstOrNull()?.lastOrNull {
+                        it.url == newProfile.url && it.content == content
+                    } ?: newProfile
+                mutableStateFlow.update { it.copy(editingCookieProfile = inserted) }
+            } else {
                 DatabaseUtil.updateCookieProfile(newProfile)
-                it.copy(editingCookieProfile = newProfile)
+                mutableStateFlow.update { it.copy(editingCookieProfile = newProfile) }
+            }
+        }
+    }
+
+    fun prepareProfileForUrl(url: String) {
+        val targetUrl = url.trim().ifEmpty { "https://" }
+        mutableStateFlow.update {
+            it.copy(
+                editingCookieProfile =
+                    CookieProfile(id = NEW_PROFILE_ID, url = targetUrl, content = "")
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing =
+                DatabaseUtil.getCookiesFlow().firstOrNull()?.firstOrNull {
+                    it.url.equals(targetUrl, ignoreCase = true)
+                }
+            if (existing != null) {
+                mutableStateFlow.update { it.copy(editingCookieProfile = existing) }
             }
         }
     }

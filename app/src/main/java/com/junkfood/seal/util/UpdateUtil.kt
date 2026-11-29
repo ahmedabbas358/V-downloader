@@ -57,6 +57,9 @@ object UpdateUtil {
 
     suspend fun updateYtDlp(): YoutubeDL.UpdateStatus? =
         withContext(Dispatchers.IO) {
+            if (App.isPlayStoreBuild()) {
+                return@withContext YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE
+            }
             val channel =
                 when (YT_DLP_UPDATE_CHANNEL.getInt()) {
                     YT_DLP_NIGHTLY -> YoutubeDL.UpdateChannel.NIGHTLY
@@ -130,31 +133,10 @@ object UpdateUtil {
 
     fun installLatestApk(context: Context = App.context) =
         context.run {
+            if (App.isPlayStoreBuild()) return@run
             kotlin
                 .runCatching {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
-                        val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                            data = Uri.parse("package:$packageName")
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        startActivity(intent)
-                        ToastUtil.makeToast(R.string.app_update_failed)
-                        return@runCatching
-                    }
-                    val apkFile = getLatestApk()
-                    if (!apkFile.exists()) {
-                        ToastUtil.makeToast(R.string.app_update_failed)
-                        return@runCatching
-                    }
-                    val contentUri =
-                        FileProvider.getUriForFile(this, getFileProvider(), apkFile)
-                    val intent =
-                        Intent(Intent.ACTION_VIEW).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            setDataAndType(contentUri, "application/vnd.android.package-archive")
-                        }
-                    startActivity(intent)
+                    ApkInstallBridge.installApk(this, getLatestApk())
                 }
                 .onFailure { throwable: Throwable ->
                     throwable.printStackTrace()

@@ -144,15 +144,21 @@ class QuickDownloadActivity : ComponentActivity() {
 
                     LaunchedEffect(sheetValue, selectionState) {
                         if (sheetValue == DownloadDialogViewModel.SheetValue.Expanded) {
+                            preferences = DownloadUtil.DownloadPreferences.createFromPreferences()
                             showDialog = true
                         } else if (sheetValue == DownloadDialogViewModel.SheetValue.Hidden) {
-                            launch { sheetState.hide() }
-                                .invokeOnCompletion {
-                                    showDialog = false
-                                    if (selectionState == SelectionState.Idle) {
-                                        this@QuickDownloadActivity.finish()
-                                    }
+                            try {
+                                sheetState.hide()
+                            } finally {
+                                showDialog = false
+                                if (
+                                    viewModel.selectionStateFlow.value == SelectionState.Idle &&
+                                        viewModel.sheetValueFlow.value == DownloadDialogViewModel.SheetValue.Hidden &&
+                                        !isChangingConfigurations
+                                ) {
+                                    this@QuickDownloadActivity.finish()
                                 }
+                            }
                         }
                     }
 
@@ -163,6 +169,20 @@ class QuickDownloadActivity : ComponentActivity() {
                             config = Config(),
                             preferences = preferences,
                             onPreferencesUpdate = { preferences = it },
+                            onNavigateToCookieGeneratorPage = { cookieUrl ->
+                                viewModel.postAction(Action.HideSheet)
+                                startActivity(
+                                    Intent(this@QuickDownloadActivity, MainActivity::class.java).apply {
+                                        action = MainActivity.ACTION_OPEN_COOKIE_PROFILE
+                                        putExtra(MainActivity.EXTRA_COOKIE_URL, cookieUrl)
+                                        addFlags(
+                                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                                Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                        )
+                                    }
+                                )
+                                finish()
+                            },
                             onActionPost = { viewModel.postAction(it) },
                         )
                     }

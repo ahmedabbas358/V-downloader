@@ -108,15 +108,18 @@ class DownloadService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         Log.d(TAG, "onTaskRemoved called")
-        val hasBackgroundPermission = com.junkfood.seal.util.PermissionManager.checkBatteryOptimizationCapability(this) == com.junkfood.seal.util.PermissionManager.CapabilityStatus.GRANTED
+        val hasBackgroundPermission =
+            App.isPlayStoreBuild() ||
+                com.junkfood.seal.util.PermissionManager.checkBatteryOptimizationCapability(this) ==
+                    com.junkfood.seal.util.PermissionManager.CapabilityStatus.GRANTED
         
         if (!hasBackgroundPermission) {
-            Log.d(TAG, "Background permission not granted, terminating downloads on app exit.")
+            Log.d(TAG, "Background permission not granted, pausing active downloads on task removal.")
             downloader.getTaskStateMap().forEach { (task, state) ->
                 if (state.downloadState is com.junkfood.seal.download.Task.DownloadState.Running ||
                     state.downloadState is com.junkfood.seal.download.Task.DownloadState.FetchingInfo
                 ) {
-                    downloader.cancel(task)
+                    downloader.pause(task)
                 }
             }
             androidx.core.app.ServiceCompat.stopForeground(
@@ -127,9 +130,29 @@ class DownloadService : Service() {
             App.stopService()
             releaseLocks()
         } else {
-            // Background permission granted -> save state and continue background execution
+            // Save state and continue background execution cleanly
             PreferenceUtil.encodeTaskListBackup(downloader.getTaskStateMap())
         }
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "onTimeout triggered for foreground service type $fgsType; pausing tasks safely.")
+        downloader.getTaskStateMap().forEach { (task, state) ->
+            if (state.downloadState is com.junkfood.seal.download.Task.DownloadState.Running ||
+                state.downloadState is com.junkfood.seal.download.Task.DownloadState.FetchingInfo
+            ) {
+                downloader.pause(task)
+            }
+        }
+        PreferenceUtil.encodeTaskListBackup(downloader.getTaskStateMap())
+        App.isServiceRunning = false
+        App.isStartingService = false
+        androidx.core.app.ServiceCompat.stopForeground(
+            this,
+            androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE,
+        )
+        releaseLocks()
+        stopSelf()
     }
 
     override fun onDestroy() {

@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun YtdlpUpdater() {
+    if (com.junkfood.seal.App.isPlayStoreBuild()) return
 
     val downloaderState by CustomCommandRunner.downloaderState.collectAsStateWithLifecycle()
 

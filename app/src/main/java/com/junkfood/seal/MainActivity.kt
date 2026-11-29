@@ -41,6 +41,10 @@ class MainActivity : AppCompatActivity() {
             intent.removeExtra("open_playlist_sync_url")
             dialogViewModel.openPlaylistSync(syncUrl)
         }
+        intent.getStringExtra(EXTRA_COOKIE_URL)?.let { cookieUrl ->
+            intent.removeExtra(EXTRA_COOKIE_URL)
+            dialogViewModel.openCookieProfile(cookieUrl)
+        }
         intent.getSharedURL()?.let { url ->
             if (url.isNotEmpty()) {
                 val forceRedownload = intent.getBooleanExtra("force_redownload", false)
@@ -51,6 +55,12 @@ class MainActivity : AppCompatActivity() {
                         forceRedownload = forceRedownload,
                     )
                 )
+            } else if (intent.action == Intent.ACTION_SEND) {
+                android.widget.Toast.makeText(
+                    this,
+                    getString(R.string.invalid_url_skipped),
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
             }
         }
         setContent {
@@ -70,12 +80,17 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         intent.getStringExtra("open_playlist_sync_url")?.let { syncUrl ->
             intent.removeExtra("open_playlist_sync_url")
             dialogViewModel.openPlaylistSync(syncUrl)
         }
+        intent.getStringExtra(EXTRA_COOKIE_URL)?.let { cookieUrl ->
+            intent.removeExtra(EXTRA_COOKIE_URL)
+            dialogViewModel.openCookieProfile(cookieUrl)
+        }
         val url = intent.getSharedURL()
-        if (url != null) {
+        if (!url.isNullOrBlank()) {
             val forceRedownload = intent.getBooleanExtra("force_redownload", false)
             if (forceRedownload) intent.removeExtra("force_redownload")
             dialogViewModel.postAction(
@@ -84,6 +99,12 @@ class MainActivity : AppCompatActivity() {
                     forceRedownload = forceRedownload,
                 )
             )
+        } else if (intent.action == Intent.ACTION_SEND && url != null) {
+            android.widget.Toast.makeText(
+                this,
+                getString(R.string.invalid_url_skipped),
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
         }
     }
 
@@ -99,7 +120,7 @@ class MainActivity : AppCompatActivity() {
 
         return when (intent.action) {
             Intent.ACTION_VIEW -> {
-                intent.dataString
+                intent.dataString.also { intent.data = null }
             }
 
             Intent.ACTION_SEND -> {
@@ -122,5 +143,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "MainActivity"
         private var sharedUrlCached = ""
+        const val ACTION_OPEN_COOKIE_PROFILE = "com.junkfood.seal.action.OPEN_COOKIE_PROFILE"
+        const val EXTRA_COOKIE_URL = "open_cookie_profile_url"
     }
 }

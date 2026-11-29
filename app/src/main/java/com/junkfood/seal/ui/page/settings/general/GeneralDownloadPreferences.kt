@@ -136,6 +136,16 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
     var isNotificationPermissionGranted by remember {
         mutableStateOf(NotificationUtil.areNotificationsEnabled())
     }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                isNotificationPermissionGranted = NotificationUtil.areNotificationsEnabled()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val notificationPermission =
         if (Build.VERSION.SDK_INT >= 33)
@@ -214,7 +224,9 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
                                 )
                             }
                         },
+                        enabled = !App.isPlayStoreBuild(),
                         onClick = {
+                            if (App.isPlayStoreBuild()) return@PreferenceItem
                             scope.launch {
                                 runCatching {
                                         isUpdating = true
@@ -237,14 +249,16 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
                             }
                         },
                         onClickLabel = stringResource(id = R.string.update),
-                        trailingIcon = {
-                            IconButton(onClick = { showYtdlpDialog = true }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Settings,
-                                    contentDescription = stringResource(id = R.string.open_settings),
-                                )
+                        trailingIcon = if (!App.isPlayStoreBuild()) {
+                            {
+                                IconButton(onClick = { showYtdlpDialog = true }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Settings,
+                                        contentDescription = stringResource(id = R.string.open_settings),
+                                    )
+                                }
                             }
-                        },
+                        } else null,
                     )
                 }
                 item {
@@ -263,9 +277,16 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
                             else Icons.Outlined.NotificationsActive,
                         isChecked = downloadNotification && isNotificationPermissionGranted,
                         onClick = {
-                            if (notificationPermission?.status is PermissionStatus.Denied) {
-                                showNotificationDialog = true
-                            } else if (isNotificationPermissionGranted) {
+                            if (!isNotificationPermissionGranted) {
+                                if (Build.VERSION.SDK_INT >= 33 && notificationPermission?.status is PermissionStatus.Denied) {
+                                    showNotificationDialog = true
+                                } else {
+                                    val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                        putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    }
+                                    runCatching { context.startActivity(intent) }
+                                }
+                            } else {
                                 if (downloadNotification) NotificationUtil.cancelAllNotifications()
                                 downloadNotification = !downloadNotification
                                 PreferenceUtil.updateValue(NOTIFICATION, downloadNotification)
@@ -401,7 +422,9 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
                         title = stringResource(id = R.string.download_archive),
                         onClick = {
                             scope.launch(Dispatchers.IO) {
-                                archiveFileContent = context.getArchiveFile().readText()
+                                archiveFileContent =
+                                    runCatching { context.getArchiveFile().readText() }
+                                        .getOrDefault("")
                                 withContext(Dispatchers.Main) { showClearArchiveDialog = true }
                             }
                         },
@@ -478,10 +501,24 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
         NotificationPermissionDialog(
             isPermanentlyDenied = isPermanentlyDenied,
             onOpenSettings = {
-                val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                    putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                val intent =
+                    android.content.Intent(
+                            android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                        )
+                        .apply {
+                            putExtra(
+                                android.provider.Settings.EXTRA_APP_PACKAGE,
+                                context.packageName,
+                            )
+                        }
+                runCatching { context.startActivity(intent) }.onFailure {
+                    val detailsIntent =
+                        android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package", context.packageName, null),
+                        )
+                    runCatching { context.startActivity(detailsIntent) }
                 }
-                context.startActivity(intent)
                 showNotificationDialog = false
             },
             onDismissRequest = { showNotificationDialog = false },

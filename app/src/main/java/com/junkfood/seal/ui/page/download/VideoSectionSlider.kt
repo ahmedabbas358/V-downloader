@@ -89,7 +89,7 @@ fun CustomRangeSlider(
             Box(modifier = Modifier) {
                 SliderDefaults.Thumb(
                     modifier = Modifier.align(Alignment.Center),
-                    interactionSource = startInteractionSource,
+                    interactionSource = endInteractionSource,
                     colors = colors,
                     enabled = enabled,
                     thumbSize = thumbSize,
@@ -243,7 +243,7 @@ fun VideoClipDialog(
                                 onValueChange = { if (it.text.isDigitsOnly()) fromMin = it },
                                 keyboardOptions =
                                     KeyboardOptions(
-                                        keyboardType = KeyboardType.NumberPassword,
+                                        keyboardType = KeyboardType.Number,
                                         imeAction = ImeAction.Next,
                                     ),
                                 singleLine = true,
@@ -263,7 +263,7 @@ fun VideoClipDialog(
                                 onValueChange = { if (it.text.isDigitsOnly()) fromSec = it },
                                 keyboardOptions =
                                     KeyboardOptions(
-                                        keyboardType = KeyboardType.NumberPassword,
+                                        keyboardType = KeyboardType.Number,
                                         imeAction = ImeAction.Next,
                                     ),
                                 singleLine = true,
@@ -304,7 +304,7 @@ fun VideoClipDialog(
                             onValueChange = { if (it.text.isDigitsOnly()) toSec = it },
                             keyboardOptions =
                                 KeyboardOptions(
-                                    keyboardType = KeyboardType.NumberPassword,
+                                    keyboardType = KeyboardType.Number,
                                     imeAction = ImeAction.Done,
                                 ),
                             keyboardActions = KeyboardActions(onDone = { onDone() }),

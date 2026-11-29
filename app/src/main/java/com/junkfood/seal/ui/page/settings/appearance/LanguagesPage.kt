@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +61,16 @@ private const val weblate = "https://hosted.weblate.org/engage/seal/"
 @Composable
 fun LanguagePage(onNavigateBack: () -> Unit = {}) {
     var selectedLocale by remember { mutableStateOf(PreferenceUtil.getLocaleFromPreference()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                selectedLocale = PreferenceUtil.getLocaleFromPreference()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val intent =
@@ -75,7 +87,7 @@ fun LanguagePage(onNavigateBack: () -> Unit = {}) {
         val defaultLocaleListCompat = LocaleListCompat.getDefault()
         val mLocaleSet = mutableSetOf<Locale>()
 
-        for (index in 0..defaultLocaleListCompat.size()) {
+        for (index in 0 until defaultLocaleListCompat.size()) {
             val locale = defaultLocaleListCompat[index]
             if (locale != null) {
                 mLocaleSet.add(locale)
@@ -95,8 +107,8 @@ fun LanguagePage(onNavigateBack: () -> Unit = {}) {
                 val matchedLocale =
                     supportedLocales.firstOrNull { supported ->
                         LocaleListCompat.matchesLanguageAndScript(
-                            /* supported = */ desired,
-                            /* desired = */ supported,
+                            /* supported = */ supported,
+                            /* desired = */ desired,
                         )
                     }
                 if (matchedLocale != null) {

@@ -4,11 +4,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArtTrack
+import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.HighQuality
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.Sort
 import androidx.compose.material.icons.outlined.SpatialAudioOff
 import androidx.compose.material.icons.outlined.Subtitles
@@ -51,6 +53,7 @@ import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.DownloadUtil.toFormatSorter
 import com.junkfood.seal.util.EMBED_METADATA
 import com.junkfood.seal.util.EMBED_SUBTITLE
+import com.junkfood.seal.util.EMBED_THUMBNAIL
 import com.junkfood.seal.util.EXTRACT_AUDIO
 import com.junkfood.seal.util.FORMAT_SELECTION
 import com.junkfood.seal.util.FORMAT_SORTING
@@ -98,12 +101,12 @@ fun DownloadFormatPreferences(onNavigateBack: () -> Unit, navigateToSubtitlePage
     var convertFormat by AUDIO_CONVERSION_FORMAT.intState
     var sortingFields by
         remember(showFormatSorterDialog) { mutableStateOf(SORTING_FIELDS.getString()) }
-    //    val audioFormat by remember(showAudioFormatDialog) {
-    // mutableStateOf(PreferenceStrings.getAudioFormatDesc()) }
+    val audioFormatCode by com.junkfood.seal.util.AUDIO_FORMAT.intState
+    val audioFormat = PreferenceStrings.getAudioFormatDesc(audioFormatCode)
     var convertAudio by AUDIO_CONVERT.booleanState
     var isFormatSortingEnabled by FORMAT_SORTING.booleanState
-    //    val audioQuality by remember(showAudioQualityDialog) {
-    // mutableStateOf(PreferenceStrings.getAudioQualityDesc()) }
+    val audioQualityCode by com.junkfood.seal.util.AUDIO_QUALITY.intState
+    val audioQuality = PreferenceStrings.getAudioQualityDesc(audioQualityCode)
     var isVideoClipEnabled by VIDEO_CLIP.booleanState
     var isFormatSelectionEnabled by FORMAT_SELECTION.booleanState
     var mergeAudioStream by MERGE_MULTI_AUDIO_STREAM.booleanState
@@ -141,25 +144,24 @@ fun DownloadFormatPreferences(onNavigateBack: () -> Unit, navigateToSubtitlePage
                         },
                     )
                 }
-                //                item {
-                //                    PreferenceItem(title = stringResource(id =
-                // R.string.audio_format_preference),
-                //                        description = audioFormat,
-                //                        icon = Icons.Outlined.AudioFile,
-                //                        enabled = !isCustomCommandEnabled &&
-                // !isFormatSortingEnabled,
-                //                        onClick = { showAudioFormatDialog = true })
-                //                }
-                //                item {
-                //                    PreferenceItem(
-                //                        title = stringResource(id = R.string.audio_quality),
-                //                        description = audioQuality,
-                //                        icon = Icons.Outlined.HighQuality,
-                //                        onClick = { showAudioQualityDialog = true },
-                //                        enabled = !isCustomCommandEnabled &&
-                // !isFormatSortingEnabled
-                //                    )
-                //                }
+                item {
+                    PreferenceItem(
+                        title = stringResource(id = R.string.audio_format_preference),
+                        description = audioFormat,
+                        icon = Icons.Outlined.AudioFile,
+                        enabled = !isCustomCommandEnabled && !isFormatSortingEnabled,
+                        onClick = { showAudioFormatDialog = true },
+                    )
+                }
+                item {
+                    PreferenceItem(
+                        title = stringResource(id = R.string.audio_quality),
+                        description = audioQuality,
+                        icon = Icons.Outlined.HighQuality,
+                        onClick = { showAudioQualityDialog = true },
+                        enabled = !isCustomCommandEnabled && !isFormatSortingEnabled && !convertAudio,
+                    )
+                }
                 item {
                     PreferenceSwitchWithDivider(
                         title = stringResource(R.string.convert_audio_format),
@@ -219,20 +221,21 @@ fun DownloadFormatPreferences(onNavigateBack: () -> Unit, navigateToSubtitlePage
                     ) {
                         showVideoQualityDialog = true
                     }
-                } /*                item {
-                      var embedThumbnail by EMBED_THUMBNAIL.booleanState
+                }
+                item {
+                    var embedThumbnail by EMBED_THUMBNAIL.booleanState
 
-                      PreferenceSwitch(
-                          title = stringResource(id = R.string.embed_thumbnail),
-                          description = stringResource(id = R.string.embed_thumbnail_desc),
-                          icon = Icons.Outlined.Photo,
-                          isChecked = embedThumbnail,
-                          enabled = !isCustomCommandEnabled && !audioSwitch
-                      ) {
-                          embedThumbnail = !embedThumbnail
-                          EMBED_THUMBNAIL.updateBoolean(embedThumbnail)
-                      }
-                  }*/
+                    PreferenceSwitch(
+                        title = stringResource(id = R.string.embed_thumbnail),
+                        description = stringResource(id = R.string.embed_thumbnail_desc),
+                        icon = Icons.Outlined.Photo,
+                        isChecked = embedThumbnail,
+                        enabled = !isCustomCommandEnabled,
+                    ) {
+                        embedThumbnail = !embedThumbnail
+                        EMBED_THUMBNAIL.updateBoolean(embedThumbnail)
+                    }
+                }
 
                 item {
                     PreferenceSwitch(

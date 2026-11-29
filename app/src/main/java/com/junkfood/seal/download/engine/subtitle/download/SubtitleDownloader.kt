@@ -180,7 +180,6 @@ object SubtitleDownloader {
                         addOption("--no-playlist")
                         addOption("--no-mtime")
                         addOption("--force-overwrites")
-                        addOption("--no-check-certificates")
 
                         if (hasManualTrack) addOption("--write-subs")
                         if (hasAutoTrack) addOption("--write-auto-subs")
@@ -352,7 +351,7 @@ object SubtitleDownloader {
                     SUBTITLE_LANGUAGE.getString().ifBlank { "all" }
                 }
                 val subLangs = buildSubLangsOption(rawLang)
-                val targetFormatStr = SubtitleOptionBuilder.getConvertSubsValue(preferences.convertSubtitle).ifBlank { "srt" }
+                val targetFormatStr = SubtitleOptionBuilder.getConvertSubsValue(preferences.convertSubtitle)
                 val targetFormat = SubtitleOutputFormat.fromExtension(targetFormatStr)
 
                 onProgress(SubtitleProgress.Downloading(rawLang, 0.3f))
@@ -363,14 +362,15 @@ object SubtitleDownloader {
                     addOption("--no-playlist")
                     addOption("--no-mtime")
                     addOption("--force-overwrites")
-                    addOption("--no-check-certificates")
                     addOption("--write-subs")
                     if (shouldWriteAutoSubs) {
                         addOption("--write-auto-subs")
                     }
                     addOption("--sub-langs", subLangs)
                     addOption("--sub-format", "best/vtt/srt/ass/lrc/srv3/srv2/srv1")
-                    addOption("--convert-subs", targetFormatStr)
+                    if (targetFormatStr.isNotEmpty()) {
+                        addOption("--convert-subs", targetFormatStr)
+                    }
                     addOption("--add-header", "Accept-Language: " + SubtitleOptionBuilder.buildAcceptLanguageHeader(rawLang))
                     addOption("--no-abort-on-error")
                     addOption("--ignore-errors")
@@ -421,14 +421,15 @@ object SubtitleDownloader {
                         addOption("--no-playlist")
                         addOption("--no-mtime")
                         addOption("--force-overwrites")
-                        addOption("--no-check-certificates")
                         addOption("--write-subs")
                         if (shouldWriteAutoSubs) {
                             addOption("--write-auto-subs")
                         }
                         addOption("--sub-langs", "all")
                         addOption("--sub-format", "best/vtt/srt/ass/lrc/srv3/srv2/srv1")
-                        addOption("--convert-subs", targetFormatStr)
+                        if (targetFormatStr.isNotEmpty()) {
+                            addOption("--convert-subs", targetFormatStr)
+                        }
                         addOption("--add-header", "Accept-Language: " + SubtitleOptionBuilder.buildAcceptLanguageHeader(rawLang))
                         addOption("--no-abort-on-error")
                         addOption("--ignore-errors")

@@ -3,6 +3,7 @@ package com.junkfood.seal.ui.page.downloadv2
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -101,11 +102,19 @@ fun VideoCardV2(
     showSize: Boolean = true,
     showDuration: Boolean = true,
     showSource: Boolean = true,
+    showQuality: Boolean = true,
+    showDate: Boolean = true,
+    dateText: String = "",
     stateIndicator: @Composable (BoxScope.() -> Unit)? = null,
     actionButton: @Composable (BoxScope.() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     onButtonClick: () -> Unit,
 ) {
+    val qualityBadge =
+        if (!showQuality) ""
+        else viewState.videoFormats?.firstOrNull()?.height?.takeIf { it > 0 }?.let { "${it}p" }
+            ?: viewState.audioOnlyFormats?.firstOrNull()?.abr?.takeIf { it > 0.0 }?.let { "${it.toInt()}k" }
+            ?: ""
     with(viewState) {
         VideoCardV2(
             modifier = modifier,
@@ -119,6 +128,10 @@ fun VideoCardV2(
             showSize = showSize,
             showDuration = showDuration,
             showSource = showSource,
+            showQuality = showQuality,
+            qualityText = qualityBadge,
+            showDate = showDate,
+            dateText = dateText,
             stateIndicator = stateIndicator,
             actionButton = actionButton,
             onLongClick = onLongClick,
@@ -136,10 +149,18 @@ fun VideoListItem(
     showSize: Boolean = true,
     showDuration: Boolean = true,
     showSource: Boolean = true,
+    showQuality: Boolean = true,
+    showDate: Boolean = true,
+    dateText: String = "",
     stateIndicator: @Composable (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     onButtonClick: () -> Unit,
 ) {
+    val qualityBadge =
+        if (!showQuality) ""
+        else viewState.videoFormats?.firstOrNull()?.height?.takeIf { it > 0 }?.let { "${it}p" }
+            ?: viewState.audioOnlyFormats?.firstOrNull()?.abr?.takeIf { it > 0.0 }?.let { "${it.toInt()}k" }
+            ?: ""
     with(viewState) {
         VideoListItem(
             modifier = modifier,
@@ -153,6 +174,10 @@ fun VideoListItem(
             showSize = showSize,
             showDuration = showDuration,
             showSource = showSource,
+            showQuality = showQuality,
+            qualityText = qualityBadge,
+            showDate = showDate,
+            dateText = dateText,
             stateIndicator = stateIndicator,
             onLongClick = onLongClick,
             onButtonClick = onButtonClick,
@@ -174,6 +199,10 @@ fun VideoListItem(
     showSize: Boolean = true,
     showDuration: Boolean = true,
     showSource: Boolean = true,
+    showQuality: Boolean = true,
+    qualityText: String = "",
+    showDate: Boolean = true,
+    dateText: String = "",
     stateIndicator: @Composable (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     onButtonClick: () -> Unit,
@@ -194,8 +223,18 @@ fun VideoListItem(
                 durationMs = durationMs,
                 fileSizeApproxBytes = fileSizeApproxBytes,
                 showSize = showSize,
-                showDuration = showDuration
+                showDuration = showDuration,
+                showQuality = showQuality,
+                qualityText = qualityText,
             )
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.align(Alignment.TopStart).padding(4.dp).size(20.dp),
+                )
+            }
         }
         Box {
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
@@ -204,7 +243,9 @@ fun VideoListItem(
                     title = title,
                     uploader = uploader,
                     contentPadding = PaddingValues(),
-                    showSource = showSource
+                    showSource = showSource,
+                    showDate = showDate,
+                    dateText = dateText,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 stateIndicator?.invoke()
@@ -279,6 +320,10 @@ fun VideoCardV2(
     showSize: Boolean = true,
     showDuration: Boolean = true,
     showSource: Boolean = true,
+    showQuality: Boolean = true,
+    qualityText: String = "",
+    showDate: Boolean = true,
+    dateText: String = "",
     stateIndicator: @Composable (BoxScope.() -> Unit)? = null,
     actionButton: @Composable (BoxScope.() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
@@ -296,12 +341,21 @@ fun VideoCardV2(
             onLongClick = onLongClick
         ),
         shape = MaterialTheme.shapes.large,
+        border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         colors = CardDefaults.cardColors(containerColor = containerColor),
     ) {
         Column {
             Box(Modifier.fillMaxWidth()) {
                 CardImage(modifier = Modifier, thumbnailModel = thumbnailModel, isSubOnly = isSubOnly)
                 Box(Modifier.align(Alignment.TopStart)) { stateIndicator?.invoke(this) }
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(22.dp),
+                    )
+                }
                 if (!isSubOnly) {
                     Box(Modifier.align(Alignment.Center)) { actionButton?.invoke(this) }
                 }
@@ -310,11 +364,20 @@ fun VideoCardV2(
                     durationMs = durationMs,
                     fileSizeApproxBytes = fileSizeApproxBytes,
                     showSize = showSize,
-                    showDuration = showDuration
+                    showDuration = showDuration,
+                    showQuality = showQuality,
+                    qualityText = qualityText,
                 )
             }
             Row(modifier = Modifier.fillMaxWidth()) {
-                TitleText(modifier = Modifier.weight(1f), title = title, uploader = uploader, showSource = showSource)
+                TitleText(
+                    modifier = Modifier.weight(1f),
+                    title = title,
+                    uploader = uploader,
+                    showSource = showSource,
+                    showDate = showDate,
+                    dateText = dateText,
+                )
                 IconButton(onButtonClick, modifier = Modifier.align(Alignment.CenterVertically)) {
                     Icon(
                         imageVector = Icons.Outlined.MoreVert,
@@ -436,7 +499,9 @@ private fun TitleText(
     title: String,
     uploader: String,
     contentPadding: PaddingValues = PaddingValues(12.dp),
-    showSource: Boolean = true
+    showSource: Boolean = true,
+    showDate: Boolean = true,
+    dateText: String = "",
 ) {
     Column(
         modifier = modifier.padding(contentPadding),
@@ -449,10 +514,17 @@ private fun TitleText(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (showSource && uploader.isNotEmpty()) {
+        val subtitle = buildString {
+            if (showSource && uploader.isNotEmpty()) append(uploader)
+            if (showDate && dateText.isNotBlank()) {
+                if (isNotEmpty()) append(" • ")
+                append(dateText)
+            }
+        }
+        if (subtitle.isNotEmpty()) {
             Text(
                 modifier = Modifier.padding(top = 3.dp),
-                text = uploader,
+                text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -463,21 +535,26 @@ private fun TitleText(
 }
 
 @Composable
-private fun VideoInfoLabel(modifier: Modifier = Modifier, durationMs: Long?, fileSizeApproxBytes: Long, showSize: Boolean = true, showDuration: Boolean = true) {
-    if (!showSize && !showDuration) return
-    Surface(
-        modifier = modifier.padding(4.dp),
-        color = LabelContainerColor,
-        shape = MaterialTheme.shapes.extraSmall,
-    ) {
-        val fileSizeText = if (showSize && fileSizeApproxBytes > 0L) FileSizeFormatter.format(fileSizeApproxBytes) else ""
-        val durationText = if (showDuration && durationMs != null && durationMs > 0L) DurationFormatter.format(durationMs) else ""
-        val text = buildString {
-            if (fileSizeText.isNotBlank()) append(fileSizeText)
-            if (fileSizeText.isNotBlank() && durationText.isNotBlank()) append("  ")
-            if (durationText.isNotBlank()) append(durationText)
-        }
-        if (text.isNotBlank()) {
+private fun VideoInfoLabel(
+    modifier: Modifier = Modifier,
+    durationMs: Long?,
+    fileSizeApproxBytes: Long,
+    showSize: Boolean = true,
+    showDuration: Boolean = true,
+    showQuality: Boolean = true,
+    qualityText: String = "",
+) {
+    if (!showSize && !showDuration && (!showQuality || qualityText.isBlank())) return
+    val fileSizeText = if (showSize && fileSizeApproxBytes > 0L) FileSizeFormatter.format(fileSizeApproxBytes) else ""
+    val durationText = if (showDuration && durationMs != null && durationMs > 0L) DurationFormatter.format(durationMs) else ""
+    val qText = if (showQuality && qualityText.isNotBlank()) qualityText else ""
+    val text = listOf(qText, fileSizeText, durationText).filter { it.isNotBlank() }.joinToString("  ")
+    if (text.isNotBlank()) {
+        Surface(
+            modifier = modifier.padding(4.dp),
+            color = LabelContainerColor,
+            shape = MaterialTheme.shapes.extraSmall,
+        ) {
             Text(
                 modifier = Modifier.padding(horizontal = 4.dp),
                 text = text,

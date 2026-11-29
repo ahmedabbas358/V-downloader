@@ -466,7 +466,7 @@ private val IntPreferenceDefaults =
     mapOf(
         TEMPLATE_ID to 0,
         CONCURRENT to 4,
-        MAX_CONCURRENT_DOWNLOADS to 2,
+        MAX_CONCURRENT_DOWNLOADS to 3,
         LANGUAGE to SYSTEM_DEFAULT,
         PALETTE_STYLE to 0,
         DARK_THEME_VALUE to DarkThemePreference.FOLLOW_SYSTEM,
@@ -514,7 +514,27 @@ object PreferenceUtil {
 
     fun String.updateBoolean(newValue: Boolean) = kv.encode(this, newValue)
 
-    fun updateValue(key: String, b: Boolean) = key.updateBoolean(b)
+    fun updateValue(key: String, b: Boolean) {
+        key.updateBoolean(b)
+        when (key) {
+            EXTRACT_AUDIO -> {
+                if (b) {
+                    DOWNLOAD_TYPE.updateInt(DownloadType.Audio.ordinal)
+                    PLAYLIST.updateBoolean(false)
+                } else if (DOWNLOAD_TYPE.getInt() == DownloadType.Audio.ordinal) {
+                    DOWNLOAD_TYPE.updateInt(DownloadType.Video.ordinal)
+                }
+            }
+            PLAYLIST -> {
+                if (b) {
+                    DOWNLOAD_TYPE.updateInt(DownloadType.Playlist.ordinal)
+                    EXTRACT_AUDIO.updateBoolean(false)
+                } else if (DOWNLOAD_TYPE.getInt() == DownloadType.Playlist.ordinal) {
+                    DOWNLOAD_TYPE.updateInt(DownloadType.Video.ordinal)
+                }
+            }
+        }
+    }
 
     fun encodeInt(key: String, int: Int) = key.updateInt(int)
 
@@ -547,7 +567,11 @@ object PreferenceUtil {
         }
     }
 
-    fun updateDownloadType(type: DownloadType) = DOWNLOAD_TYPE.updateInt(type.ordinal)
+    fun updateDownloadType(type: DownloadType) {
+        DOWNLOAD_TYPE.updateInt(type.ordinal)
+        EXTRACT_AUDIO.updateBoolean(type == DownloadType.Audio)
+        PLAYLIST.updateBoolean(type == DownloadType.Playlist)
+    }
 
     fun isNetworkAvailableForDownload() =
         CELLULAR_DOWNLOAD.getBoolean() || !App.connectivityManager.isActiveNetworkMetered
@@ -555,6 +579,7 @@ object PreferenceUtil {
     fun isAutoUpdateEnabled(): Boolean {
         return when {
             isFDroidBuild() -> false
+            App.isPlayStoreBuild() -> false
             isDebugBuild() -> false
             else -> AUTO_UPDATE.getBoolean()
         }
@@ -589,12 +614,7 @@ object PreferenceUtil {
     }
 
     fun getConcurrentFragments(level: Int = CONCURRENT.getInt()): Float {
-        return when (level) {
-            1 -> 0f
-            8 -> 0.33f
-            16 -> 0.66f
-            else -> 1f
-        }
+        return ((level.coerceIn(1, 24) - 1f) / 23f)
     }
 
     fun getSponsorBlockCategories(): String = SPONSORBLOCK_CATEGORIES.getString()
@@ -668,7 +688,7 @@ object PreferenceUtil {
             mutableAppSettingsStateFlow.update {
                 it.copy(
                     darkTheme =
-                        AppSettingsStateFlow.value.darkTheme.copy(
+                        it.darkTheme.copy(
                             darkThemeValue = darkThemeValue,
                             isHighContrastModeEnabled = isHighContrastModeEnabled,
                         )
@@ -710,14 +730,30 @@ object PreferenceUtil {
             .onFailure { it.printStackTrace() }
             .getOrNull() ?: emptyMap()
 
-    fun getSavedLinks(): Set<String> = kv.decodeStringSet(SAVED_LINKS) ?: emptySet()
+    private const val SAVED_LINKS_ORDERED = "saved_links_ordered"
 
-    fun updateSavedLinks(links: Set<String>) = kv.encode(SAVED_LINKS, links)
+    fun getSavedLinks(): Set<String> = getOrderedSavedLinks().toSet()
+
+    fun getOrderedSavedLinks(): List<String> {
+        val ordered = kv.decodeString(SAVED_LINKS_ORDERED)
+            ?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() }
+            .orEmpty()
+        val legacySet = kv.decodeStringSet(SAVED_LINKS).orEmpty()
+        return (ordered + legacySet).filter { it.isNotBlank() }.distinct()
+    }
+
+    fun updateSavedLinks(links: Collection<String>) {
+        val cleaned = links.filter { it.isNotBlank() }.distinct()
+        kv.encode(SAVED_LINKS_ORDERED, json.encodeToString(cleaned))
+        kv.encode(SAVED_LINKS, cleaned.toSet())
+    }
 
     fun saveLink(link: String) {
-        val current = getSavedLinks().toMutableSet()
-        current.add(link)
-        updateSavedLinks(current)
+        val current = getOrderedSavedLinks().toMutableList()
+        if (!current.contains(link)) {
+            current.add(0, link)
+            updateSavedLinks(current)
+        }
     }
 
     private const val TAG = "PreferenceUtil"
@@ -840,10 +876,6 @@ object PreferenceStrings {
                     sortingFields
                 }
 
-                !useCustomAudioPreset -> {
-                    stringResource(R.string.best_quality)
-                }
-
                 convertAudio -> {
                     when (audioConvertFormat) {
                         CONVERT_MP3 -> stringResource(R.string.convert_to, "MP3")
@@ -851,6 +883,10 @@ object PreferenceStrings {
                         CONVERT_OPUS -> stringResource(R.string.convert_to, "OPUS")
                         else -> stringResource(R.string.convert_to, "M4A")
                     }
+                }
+
+                !useCustomAudioPreset -> {
+                    stringResource(R.string.best_quality)
                 }
 
                 else -> {
@@ -903,7 +939,7 @@ object PreferenceStrings {
     @Composable
     fun getSubtitlePresetText(preferences: DownloadUtil.DownloadPreferences): String {
         return with(preferences) {
-            val lang = subtitleLanguage.ifEmpty { "ar" }
+            val lang = subtitleLanguage.ifEmpty { stringResource(R.string.all_languages) }
             val formatStr = getSubtitleConversionFormat(convertSubtitle)
             stringResource(id = R.string.subtitle_language) + " ($lang) • $formatStr"
         }

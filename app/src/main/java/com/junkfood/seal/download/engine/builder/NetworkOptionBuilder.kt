@@ -93,12 +93,6 @@ object NetworkOptionBuilder {
                 )
             }
         }
-
-        // Automatically attach cookies if available in app storage
-        val cookiesFile = appContext.getCookiesFile()
-        if (cookiesFile.exists() && cookiesFile.length() > 10) {
-            addOption("--cookies", cookiesFile.absolutePath)
-        }
     }
 
     /**
@@ -145,7 +139,6 @@ object NetworkOptionBuilder {
         addOption("--fragment-retries", retries)
         addOption("--file-access-retries", "3")
         addOption("--socket-timeout", timeout)
-        addOption("--no-check-certificates")
         addOption("--geo-bypass")
 
         if (forceIpv4) {

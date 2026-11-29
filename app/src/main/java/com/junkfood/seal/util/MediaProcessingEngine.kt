@@ -78,19 +78,14 @@ object MediaProcessingEngine {
             )
 
             Log.d(TAG, "Executing lossless trim: ${cmd.joinToString(" ")}")
-            val process = ProcessBuilder(cmd)
-                .redirectErrorStream(true)
-                .start()
+            val result = FFmpegManager.executeCommand(cmd, context)
 
-            val output = process.inputStream.bufferedReader().readText()
-            val exitCode = process.waitFor()
-
-            if (exitCode == 0 && uniqueOutput.exists() && uniqueOutput.length() > 0) {
+            if (result.isSuccess && uniqueOutput.exists() && uniqueOutput.length() > 0) {
                 Log.d(TAG, "Lossless trim completed successfully: ${uniqueOutput.absolutePath}")
                 uniqueOutput
             } else {
                 uniqueOutput.delete()
-                throw IllegalStateException("FFmpeg trim failed (code $exitCode):\n$output")
+                throw IllegalStateException("FFmpeg trim failed (code ${result.exitCode}):\n${result.output}")
             }
         }
     }
@@ -121,17 +116,13 @@ object MediaProcessingEngine {
                 outputFile.absolutePath
             )
 
-            val process = ProcessBuilder(cmd)
-                .redirectErrorStream(true)
-                .start()
+            val result = FFmpegManager.executeCommand(cmd, context)
 
-            val output = process.inputStream.bufferedReader().readText()
-            val exitCode = process.waitFor()
-
-            if (exitCode == 0 && outputFile.exists() && outputFile.length() > 0) {
+            if (result.isSuccess && outputFile.exists() && outputFile.length() > 0) {
                 outputFile
             } else {
-                throw IllegalStateException("Lyrics embedding failed (code $exitCode):\n$output")
+                outputFile.delete()
+                throw IllegalStateException("Lyrics embedding failed (code ${result.exitCode}):\n${result.output}")
             }
         }
     }
@@ -213,18 +204,14 @@ object MediaProcessingEngine {
             cmd.add(outputFile.absolutePath)
 
             Log.d(TAG, "Executing subtitle embedding: ${cmd.joinToString(" ")}")
-            val process = ProcessBuilder(cmd)
-                .redirectErrorStream(true)
-                .start()
+            val result = FFmpegManager.executeCommand(cmd, context)
 
-            val output = process.inputStream.bufferedReader().readText()
-            val exitCode = process.waitFor()
-
-            if (exitCode == 0 && outputFile.exists() && outputFile.length() > 0) {
+            if (result.isSuccess && outputFile.exists() && outputFile.length() > 0) {
                 Log.d(TAG, "Subtitle embedding completed successfully: ${outputFile.absolutePath}")
                 outputFile
             } else {
-                throw IllegalStateException("FFmpeg subtitle embedding failed (code $exitCode):\n$output")
+                outputFile.delete()
+                throw IllegalStateException("FFmpeg subtitle embedding failed (code ${result.exitCode}):\n${result.output}")
             }
         }
     }

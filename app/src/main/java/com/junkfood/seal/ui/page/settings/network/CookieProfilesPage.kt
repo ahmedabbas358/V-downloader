@@ -132,14 +132,18 @@ fun CookieProfilePage(
     var showEditDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
-    DisposableEffect(shouldUpdateCookies) {
-        scope.launch(Dispatchers.IO) {
-            DownloadUtil.getCookieListFromDatabase().getOrNull()?.let {
-                cookieList = it
-                FileUtil.writeContentToFile(it.toCookiesFileContent(), context.getCookiesFile())
+    androidx.compose.runtime.LaunchedEffect(shouldUpdateCookies) {
+        if (shouldUpdateCookies || cookieList.isEmpty()) {
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                DownloadUtil.getCookieListFromDatabase().getOrNull()?.let { list ->
+                    FileUtil.writeContentToFile(list.toCookiesFileContent(), context.getCookiesFile())
+                    list
+                }
+            }?.let { updated ->
+                cookieList = updated
             }
+            shouldUpdateCookies = false
         }
-        onDispose { shouldUpdateCookies = false }
     }
 
     val exportLauncher =
@@ -245,7 +249,7 @@ fun CookieProfilePage(
                     },
                 )
             }
-            itemsIndexed(cookies) { _, item ->
+            itemsIndexed(cookies, key = { _, item -> item.id }) { _, item ->
                 PreferenceItemVariant(
                     modifier = Modifier.padding(vertical = 4.dp),
                     title = item.url,
@@ -289,6 +293,7 @@ fun CookieProfilePage(
         CookieGeneratorDialog(
             cookiesViewModel = cookiesViewModel,
             navigateToCookieGeneratorPage = {
+                showEditDialog = false
                 cookiesViewModel.updateCookieProfile()
                 navigateToCookieGeneratorPage()
             },
@@ -339,7 +344,7 @@ fun CookieGeneratorDialog(
                 OutlinedTextField(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     value = url,
-                    label = { Text("URL") },
+                    label = { Text(stringResource(R.string.cookie_profile_url_label)) },
                     onValueChange = { cookiesViewModel.updateUrl(it) },
                     trailingIcon = {
                         PasteFromClipBoardButton {

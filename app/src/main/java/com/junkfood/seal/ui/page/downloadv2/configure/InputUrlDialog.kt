@@ -66,6 +66,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.text.style.TextDirection
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.component.ClearButton
 import com.junkfood.seal.ui.component.FilledButtonWithIcon
@@ -74,6 +76,8 @@ import com.junkfood.seal.ui.component.OutlinedDismissButton
 import com.junkfood.seal.ui.component.SealDialog
 import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel.Action
 import com.junkfood.seal.ui.theme.ErrorTonalPalettes
+import com.junkfood.seal.util.PreferenceUtil
+import com.junkfood.seal.util.ToastUtil
 import com.junkfood.seal.util.findURLsFromString
 
 @Composable
@@ -83,27 +87,33 @@ fun InputUrlPage(
     onConfigUpdate: (Config) -> Unit,
     onActionPost: (Action) -> Unit,
 ) {
-    // Fix: استخدام toList() لضمان ترتيب ثابت لأن Set غير مضمون الترتيب
-    val savedLinks = remember(config.savedLinks.toList()) {
-        mutableStateListOf<String>().apply { addAll(config.savedLinks) }
+    val orderedSaved = remember(config.savedLinks) {
+        PreferenceUtil.getOrderedSavedLinks()
+            .ifEmpty { config.savedLinks.toList() }
+    }
+    val savedLinks = remember(orderedSaved) {
+        mutableStateListOf<String>().apply { addAll(orderedSaved) }
     }
 
     InputUrlPageImpl(
         modifier = modifier,
         savedLinks = savedLinks,
-        onSaveLink = {
-            if (!savedLinks.contains(it)) {
-                savedLinks.add(it)
+        onSaveLink = { link ->
+            val extracted = findURLsFromString(link).firstOrNull()
+            if (extracted != null && !savedLinks.contains(extracted)) {
+                savedLinks.add(0, extracted)
+                PreferenceUtil.updateSavedLinks(savedLinks)
+                onConfigUpdate(config.copy(savedLinks = savedLinks.toSet()))
             }
         },
-        onRemoveSavedLink = { savedLinks.remove(it) },
+        onRemoveSavedLink = { link ->
+            if (savedLinks.remove(link)) {
+                PreferenceUtil.updateSavedLinks(savedLinks)
+                onConfigUpdate(config.copy(savedLinks = savedLinks.toSet()))
+            }
+        },
         onActionPost = onActionPost,
     )
-
-    // Fix: استخدام size بدلاً من toList() لتجنب التحديث المتكرر عند إعادة التركيب
-    LaunchedEffect(savedLinks.size) {
-        onConfigUpdate(config.copy(savedLinks = savedLinks.toSet()))
-    }
 }
 
 @Preview
@@ -129,8 +139,12 @@ private fun InputUrlPageImpl(
 ) {
 
     var url by remember { mutableStateOf("") }
+    var isUrlError by remember { mutableStateOf(false) }
     var showSavedUrlDialog by remember { mutableStateOf(false) }
     val clipboardManager = LocalClipboardManager.current
+    val extractedValidUrls by remember {
+        derivedStateOf { findURLsFromString(url) }
+    }
 
     // Fix: imePadding على الـ Column كله يسبب قفزات واختفاء أزرار
     // ننقله إلى TextField فقط
@@ -150,7 +164,10 @@ private fun InputUrlPageImpl(
 
         OutlinedTextField(
             value = url,
-            onValueChange = { url = it },
+            onValueChange = {
+                url = it
+                isUrlError = false
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp)
@@ -158,19 +175,33 @@ private fun InputUrlPageImpl(
                 // Fix: imePadding هنا فقط لتجنب قفزات الواجهة
                 .imePadding(),
             label = { Text(stringResource(R.string.video_url)) },
+            textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
+            isError = isUrlError,
+            supportingText = if (isUrlError) {
+                { Text(stringResource(R.string.url_validation_error)) }
+            } else null,
             maxLines = 5,
             trailingIcon = {
                 if (url.isNotEmpty()) {
-                    ClearButton { url = "" }
+                    ClearButton {
+                        url = ""
+                        isUrlError = false
+                    }
                 } else {
                     IconButton(onClick = {
-                        clipboardManager.getText()?.text?.let { text ->
-                            // Fix: استخراج الروابط فقط من الحافظة
-                            val urls = findURLsFromString(text)
+                        val clipText = clipboardManager.getText()?.text
+                        val urls = clipText?.let { findURLsFromString(it) }.orEmpty()
+                        if (urls.isNotEmpty()) {
                             url = urls.joinToString("\n")
+                            isUrlError = false
+                        } else {
+                            ToastUtil.makeToast(R.string.clipboard_empty_or_invalid)
                         }
                     }) {
-                        Icon(Icons.Outlined.ContentPaste, contentDescription = "Paste")
+                        Icon(
+                            Icons.Outlined.ContentPaste,
+                            contentDescription = stringResource(R.string.paste),
+                        )
                     }
                 }
             },
@@ -183,36 +214,41 @@ private fun InputUrlPageImpl(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(horizontal = 32.dp),
         ) {
-            item(key = "saved urls") {
-                val addToSavedLinks by remember {
-                    derivedStateOf { url.isNotBlank() && !savedLinks.contains(url) }
-                }
-                if (addToSavedLinks || savedLinks.isNotEmpty()) {
+            val primaryValidUrl = extractedValidUrls.firstOrNull()
+            if (primaryValidUrl != null && !savedLinks.contains(primaryValidUrl)) {
+                item(key = "add_saved_url") {
                     SuggestionChip(
                         modifier = Modifier.animateItem(),
-                        onClick = {
-                            if (addToSavedLinks) onSaveLink(url)
-                            else {
-                                showSavedUrlDialog = true
-                            }
-                        },
+                        onClick = { onSaveLink(primaryValidUrl) },
                         label = {
-                            Row(modifier = Modifier.animateContentSize()) {
-                                if (addToSavedLinks) {
-                                    Text(
-                                        stringResource(
-                                            R.string.add_to,
-                                            stringResource(R.string.saved_urls),
-                                        )
-                                    )
-                                } else {
-                                    Text(stringResource(R.string.saved_urls))
-                                }
-                            }
+                            Text(
+                                stringResource(
+                                    R.string.add_to,
+                                    stringResource(R.string.saved_urls),
+                                )
+                            )
                         },
                         icon = {
                             Icon(
                                 imageVector = Icons.Outlined.AddLink,
+                                contentDescription = null,
+                                modifier = Modifier.size(SuggestionChipDefaults.IconSize),
+                            )
+                        },
+                    )
+                }
+            }
+            if (savedLinks.isNotEmpty()) {
+                item(key = "open_saved_urls") {
+                    SuggestionChip(
+                        modifier = Modifier.animateItem(),
+                        onClick = { showSavedUrlDialog = true },
+                        label = {
+                            Text("${stringResource(R.string.saved_urls)} (${savedLinks.size})")
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Outlined.Link,
                                 contentDescription = null,
                                 modifier = Modifier.size(SuggestionChipDefaults.IconSize),
                             )
@@ -240,10 +276,11 @@ private fun InputUrlPageImpl(
                 text = stringResource(R.string.proceed),
                 enabled = url.isNotBlank(),
             ) {
-                // Fix: استخراج كل الروابط من النص المدخل (يدعم رابط واحد أو عدة روابط)
                 val urls = findURLsFromString(url)
                 if (urls.isNotEmpty()) {
                     onActionPost(Action.ProceedWithURLs(urls))
+                } else {
+                    isUrlError = true
                 }
             }
         }
@@ -292,7 +329,7 @@ private fun DialogCheckBoxItemVariant(
                 .fillMaxWidth()
                 .padding(vertical = 16.dp),
             text = text,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -331,7 +368,7 @@ private fun DialogSingleChoiceItemVariant(
                 .fillMaxWidth()
                 .padding(vertical = 16.dp),
             text = text,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -368,7 +405,7 @@ private fun SavedUrlDialogImpl(
         }
     }
 
-    var selectedUrl: String? by remember(urls.size) { mutableStateOf(null) }
+    var selectedUrl: String? by remember(urls) { mutableStateOf(null) }
     val hapticFeedback = LocalHapticFeedback.current
 
     SealDialog(
@@ -384,6 +421,7 @@ private fun SavedUrlDialogImpl(
                 enabled = selectedUrl != null,
             ) {
                 selectedUrl?.let { url ->
+                    onDismissRequest()
                     onActionPost(Action.ProceedWithURLs(listOf(url)))
                 }
             }
@@ -396,7 +434,7 @@ private fun SavedUrlDialogImpl(
                 LazyColumn(modifier = Modifier.heightIn(max = 600.dp)) {
                     itemsIndexed(
                         items = urls,
-                        key = { index, url -> "$index:$url" }
+                        key = { _, url -> url }
                     ) { _, url ->
                         val dismissState = rememberSwipeToDismissBoxState()
                         LaunchedEffect(dismissState.currentValue) {
@@ -440,11 +478,31 @@ private fun SavedUrlDialogImpl(
                             },
                         ) {
                             Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                                DialogSingleChoiceItemVariant(
-                                    text = url,
-                                    selected = selectedUrl == url,
-                                    onSelect = { selectedUrl = url },
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        DialogSingleChoiceItemVariant(
+                                            text = url,
+                                            selected = selectedUrl == url,
+                                            onSelect = { selectedUrl = url },
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                            onRemoveLink(url)
+                                        },
+                                        modifier = Modifier.padding(end = 4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Delete,
+                                            contentDescription = stringResource(R.string.delete),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
