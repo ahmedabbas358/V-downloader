@@ -21,8 +21,13 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -152,6 +158,7 @@ fun SocialHubPage(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
                 title = {
@@ -197,6 +204,8 @@ private fun UniversalExtractorView(
     var searchQuery by remember { mutableStateOf("") }
 
     val focusRequester = remember { FocusRequester() }
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
     val filteredPlatforms = remember(selectedCategory, searchQuery) {
         socialPlatforms.filter { platform ->
             (selectedCategory == "All" || platform.category.equals(selectedCategory, ignoreCase = true)) &&
@@ -204,7 +213,25 @@ private fun UniversalExtractorView(
         }
     }
 
+    val submitUrls: () -> Unit = {
+        val trimmedUrl = urlInput.trim()
+        val detectedUrls = com.junkfood.seal.util.SocialMediaUrlNormalizer.extractAndNormalizeUrls(trimmedUrl, firstMatchOnly = false)
+        val normalizedFallback = com.junkfood.seal.util.SocialMediaUrlNormalizer.normalizeUrl(trimmedUrl)
+        val targetList = when {
+            detectedUrls.isNotEmpty() -> detectedUrls
+            normalizedFallback.isNotBlank() && (Patterns.WEB_URL.matcher(normalizedFallback).matches() || normalizedFallback.startsWith("http://") || normalizedFallback.startsWith("https://")) -> listOf(normalizedFallback)
+            else -> emptyList()
+        }
+        if (targetList.isNotEmpty()) {
+            dialogViewModel.postAction(DownloadDialogViewModel.Action.ShowSheet(targetList))
+            urlInput = ""
+        } else {
+            context.makeToast(context.getString(R.string.valid_url_prompt))
+        }
+    }
+
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Adaptive(100.dp),
         modifier = Modifier.fillMaxSize().imePadding(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -217,8 +244,8 @@ private fun UniversalExtractorView(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 2.dp
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 1.dp,
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -255,6 +282,8 @@ private fun UniversalExtractorView(
                             modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                             placeholder = { Text("https://example.com/video") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { submitUrls() }),
                             shape = RoundedCornerShape(12.dp),
                             trailingIcon = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -286,17 +315,7 @@ private fun UniversalExtractorView(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Button(
-                            onClick = {
-                                val trimmedUrl = urlInput.trim()
-                                val detectedUrls = com.junkfood.seal.util.SocialMediaUrlNormalizer.extractAndNormalizeUrls(trimmedUrl, firstMatchOnly = true)
-                                val targetUrl = detectedUrls.firstOrNull() ?: com.junkfood.seal.util.SocialMediaUrlNormalizer.normalizeUrl(trimmedUrl)
-                                if (targetUrl.isNotBlank() && (Patterns.WEB_URL.matcher(targetUrl).matches() || targetUrl.startsWith("http://") || targetUrl.startsWith("https://"))) {
-                                    dialogViewModel.postAction(DownloadDialogViewModel.Action.ShowSheet(listOf(targetUrl)))
-                                    urlInput = ""
-                                } else {
-                                    context.makeToast(context.getString(R.string.valid_url_prompt))
-                                }
-                            },
+                            onClick = submitUrls,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(50.dp),
@@ -366,15 +385,17 @@ private fun UniversalExtractorView(
                             ?: clip
                         if (detected.isNotBlank() && Patterns.WEB_URL.matcher(detected).matches()) {
                             urlInput = detected
-                            focusRequester.requestFocus()
                             context.makeToast(context.getString(R.string.pasted_from_clipboard, detected))
                         } else {
-                            focusRequester.requestFocus()
                             context.makeToast(context.getString(R.string.paste_platform_prompt, platform.name))
+                        }
+                        scope.launch {
+                            gridState.animateScrollToItem(0)
+                            runCatching { focusRequester.requestFocus() }
                         }
                     },
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 tonalElevation = 1.dp
             ) {
                 Column(

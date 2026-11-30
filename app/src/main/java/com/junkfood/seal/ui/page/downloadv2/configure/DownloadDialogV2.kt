@@ -40,6 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.ModalBottomSheetValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.MusicNote
@@ -287,7 +288,10 @@ fun DownloadDialog(
             onSave = {
                 SUBTITLE_LANGUAGE.updateString(lang)
                 CONVERT_SUBTITLE.updateInt(format)
-                onPreferencesUpdate(DownloadUtil.DownloadPreferences.createFromPreferences())
+                val updated = DownloadUtil.DownloadPreferences.createFromPreferences()
+                onPreferencesUpdate(
+                    if (preferences.forceRedownload) updated.copy(forceRedownload = true) else updated
+                )
             },
             onDismissRequest = { showSubtitlePresetDialog = false },
         )
@@ -306,7 +310,10 @@ fun DownloadDialog(
             onSave = {
                 VIDEO_FORMAT.updateInt(format)
                 VIDEO_QUALITY.updateInt(res)
-                onPreferencesUpdate(DownloadUtil.DownloadPreferences.createFromPreferences())
+                val updated = DownloadUtil.DownloadPreferences.createFromPreferences()
+                onPreferencesUpdate(
+                    if (preferences.forceRedownload) updated.copy(forceRedownload = true) else updated
+                )
             },
         )
     }
@@ -340,7 +347,10 @@ fun DownloadDialog(
                 AUDIO_CONVERSION_FORMAT.updateInt(conversionFmt)
                 AUDIO_CONVERT.updateBoolean(convertAudio)
                 AUDIO_FORMAT.updateInt(preferredFormat)
-                onPreferencesUpdate(DownloadUtil.DownloadPreferences.createFromPreferences())
+                val updated = DownloadUtil.DownloadPreferences.createFromPreferences()
+                onPreferencesUpdate(
+                    if (preferences.forceRedownload) updated.copy(forceRedownload = true) else updated
+                )
             },
         )
     }
@@ -361,43 +371,88 @@ private fun ErrorPage(modifier: Modifier = Modifier, state: Error, onActionPost:
                 else -> ""
             }
         }
+    var showDetails by remember { mutableStateOf(false) }
+    val rawMessage = state.throwable.message?.trim().orEmpty().ifEmpty { state.throwable.javaClass.simpleName }
+
     Column(
-        modifier = modifier.fillMaxWidth().heightIn(max = 520.dp).padding(bottom = 16.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .heightIn(max = 540.dp)
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
             imageVector = Icons.Outlined.ErrorOutline,
             contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
             modifier = Modifier.size(40.dp),
         )
         Text(
             text = stringResource(R.string.fetch_info_error_msg),
             style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 12.dp),
         )
-        Text(
-            text = state.throwable.message.toString(),
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier =
-                Modifier.weight(1f, fill = false)
-                    .padding(vertical = 16.dp, horizontal = 20.dp)
+        TextButton(
+            onClick = { showDetails = !showDetails },
+            modifier = Modifier.padding(top = 4.dp),
+        ) {
+            Text(stringResource(R.string.technical_details))
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                imageVector = if (showDetails) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        AnimatedVisibility(visible = showDetails) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-            overflow = TextOverflow.Clip,
-        )
+                    .heightIn(max = 180.dp)
+                    .padding(bottom = 12.dp),
+            ) {
+                Text(
+                    text = rawMessage,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                        .verticalScroll(rememberScrollState()),
+                    overflow = TextOverflow.Clip,
+                )
+            }
+        }
 
-        Row(modifier = Modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButtonWithIcon(
+                onClick = {
+                    if (url.isNotBlank()) {
+                        onActionPost(Action.ShowSheet(listOf(url)))
+                    } else {
+                        onActionPost(Action.ShowSheet(null))
+                    }
+                },
+                icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                text = stringResource(R.string.back),
+            )
             FilledTonalButton(onClick = { onActionPost(state.action) }) {
                 Text(stringResource(R.string.retry))
             }
-            Spacer(Modifier.width(8.dp))
             Button(
                 onClick = {
                     view.longPressHapticFeedback()
                     clipboardManager.setText(
                         AnnotatedString(
-                            App.getVersionReport() + "\nURL: ${url}\n${state.throwable.message}"
+                            App.getVersionReport() + "\nURL: ${url}\n$rawMessage"
                         )
                     )
                     ToastUtil.makeToast(R.string.error_copied)
@@ -454,8 +509,15 @@ private fun DownloadDialogContent(
                     ConfigurePagePlaylistVariant(
                         initialDownloadType = playlistInitialType,
                         initialUseFormatSelection = config.useFormatSelection,
+                        batchCount = state.urlList.size,
                         preferences = preferences,
-                        onPreferencesUpdate = onPreferencesUpdate,
+                        onPreferencesUpdate = { updated ->
+                            onPreferencesUpdate(
+                                if (state.forceRedownload && !updated.forceRedownload) {
+                                    updated.copy(forceRedownload = true)
+                                } else updated
+                            )
+                        },
                         onPresetEdit = onPresetEdit,
                         onNavigateToCookieGeneratorPage = onNavigateToCookieGeneratorPage,
                         onDismissRequest = { onActionPost(Action.HideSheet) },
@@ -483,7 +545,7 @@ private fun DownloadDialogContent(
                                 val listId = state.urlList.firstNotNullOfOrNull { u ->
                                     Regex("""[?&]list=([a-zA-Z0-9_-]+)""").find(u)?.groupValues?.get(1)
                                 }
-                                val fallbackTitle = if (!listId.isNullOrBlank()) "Playlist_$listId" else "Playlist"
+                                val fallbackTitle = if (!listId.isNullOrBlank()) "Playlist_$listId" else ""
                                 val batchTasks = state.urlList.mapIndexed { index, itemUrl ->
                                     val task = com.junkfood.seal.download.Task(
                                         url = itemUrl,
@@ -550,9 +612,25 @@ private fun DownloadDialogContent(
             }
 
             is Loading -> {
-                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 120.dp)) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp, vertical = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    CircularProgressIndicator()
+                    Text(
+                        text = stringResource(R.string.fetching_video_details),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                    )
+                    OutlinedButtonWithIcon(
+                        onClick = { onActionPost(Action.Cancel) },
+                        icon = Icons.Outlined.Cancel,
+                        text = stringResource(R.string.cancel),
                     )
                 }
             }
@@ -731,6 +809,35 @@ private fun ConfigurePage(
                 .verticalScroll(rememberScrollState())
         ) {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { onActionPost(Action.ShowSheet(null)) }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = stringResource(R.string.back),
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    val hostLabel = remember(url) {
+                        runCatching { java.net.URI(url).host?.removePrefix("www.") }.getOrNull().orEmpty()
+                    }
+                    if (hostLabel.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(50),
+                        ) {
+                            Text(
+                                text = hostLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
                 Header(
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                     title = stringResource(R.string.settings_before_download),
@@ -792,19 +899,32 @@ private fun ConfigurePage(
                     selectedType = selectedType,
                     onSelect = { selectedType = it },
                 )
+                if (selectedType == null) {
+                    Text(
+                        text = stringResource(R.string.select_download_type),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+                    )
+                }
                 Column(modifier = Modifier.animateContentSize()) {
                     if (selectedType != Command) {
                         DrawerSheetSubtitle(
                             text = stringResource(id = R.string.format_selection),
                             modifier = Modifier,
                         )
+                        val showPresetEdit =
+                            !useFormatSelection &&
+                                (selectedType == Video ||
+                                    selectedType == Audio ||
+                                    selectedType == DownloadType.Subtitle)
                         Preset(
                             modifier = Modifier,
                             preference = preferences,
                             selected = !useFormatSelection,
                             downloadType = selectedType,
                             onClick = { useFormatSelection = false },
-                            showEditIcon = !useFormatSelection,
+                            showEditIcon = showPresetEdit,
                             onEdit = { onPresetEdit(selectedType) },
                         )
                         Custom(
@@ -866,10 +986,25 @@ private fun ConfigurePage(
                 }
             }
             val isPlaylistUrl = selectedType == Playlist ||
-                url.contains("/playlist", ignoreCase = true) ||
-                url.contains("list=", ignoreCase = true)
+                ((url.contains("/playlist", ignoreCase = true) || url.contains("list=", ignoreCase = true)) && selectedType != Command)
+            val optionSummary = remember(preferences, selectedType) {
+                buildList {
+                    if (selectedType != Audio && (preferences.downloadSubtitle || selectedType == DownloadType.Subtitle)) {
+                        add(
+                            preferences.subtitleLanguage.takeIf { it.isNotBlank() && !it.equals("all", ignoreCase = true) }
+                                ?: "all"
+                        )
+                    }
+                    if (preferences.cookies) add("Cookies")
+                    if (preferences.forceRedownload) add("Redownload")
+                }.joinToString(" • ")
+            }
             var expanded by remember { mutableStateOf(false) }
-            ExpandableTitle(expanded = expanded, onClick = { expanded = !expanded }) {
+            ExpandableTitle(
+                expanded = expanded,
+                summary = optionSummary,
+                onClick = { expanded = !expanded },
+            ) {
                 AdditionalSettings(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     isQuickDownload = false,
@@ -879,8 +1014,11 @@ private fun ConfigurePage(
                     useFormatSelection = useFormatSelection,
                     onNavigateToCookieGeneratorPage = onNavigateToCookieGeneratorPage,
                     onPreferenceUpdate = {
+                        val updated = DownloadUtil.DownloadPreferences.createFromPreferences()
                         onPreferencesUpdate(
-                            DownloadUtil.DownloadPreferences.createFromPreferences()
+                            if (initialForceRedownload && !updated.forceRedownload) {
+                                updated.copy(forceRedownload = true)
+                            } else updated
                         )
                     },
                 )
@@ -888,6 +1026,10 @@ private fun ConfigurePage(
         }
 
         Spacer(Modifier.height(8.dp))
+        val effectivePlaylistSelected = selectedType == Playlist ||
+            (url.contains("/playlist", ignoreCase = true) &&
+                !url.contains("watch?v=", ignoreCase = true) &&
+                !url.contains("youtu.be/", ignoreCase = true))
         ActionButtons(
             modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp),
             canProceed = canProceed,
@@ -901,12 +1043,11 @@ private fun ConfigurePage(
                         downloadType = selectedType,
                     )
                 )
-                val isPlaylist = selectedType == Playlist || (preferences.downloadPlaylist && (url.contains("list=", ignoreCase = true) || url.contains("/playlist", ignoreCase = true))) || (url.contains("/playlist", ignoreCase = true) && !url.contains("watch?v=", ignoreCase = true) && !url.contains("youtu.be/", ignoreCase = true))
                 onActionPost(
                     Action.DownloadWithPreset(
                         urlList = listOf(url),
                         preferences = preferences.copy(
-                            downloadPlaylist = isPlaylist,
+                            downloadPlaylist = effectivePlaylistSelected,
                             extractAudio = selectedType == Audio,
                             skipDownload = selectedType == DownloadType.Subtitle,
                             downloadSubtitle = if (selectedType == DownloadType.Subtitle) true else preferences.downloadSubtitle,
@@ -923,23 +1064,20 @@ private fun ConfigurePage(
                         downloadType = selectedType,
                     )
                 )
-                val isPlaylist = selectedType == Playlist || (preferences.downloadPlaylist && (url.contains("list=", ignoreCase = true) || url.contains("/playlist", ignoreCase = true))) || (url.contains("/playlist", ignoreCase = true) && !url.contains("watch?v=", ignoreCase = true) && !url.contains("youtu.be/", ignoreCase = true))
                 val updatedPrefs = preferences.copy(
-                    downloadPlaylist = isPlaylist,
+                    downloadPlaylist = effectivePlaylistSelected,
                     extractAudio = selectedType == Audio,
                     skipDownload = selectedType == DownloadType.Subtitle,
                     downloadSubtitle = if (selectedType == DownloadType.Subtitle) true else preferences.downloadSubtitle,
                     autoSubtitle = preferences.autoSubtitle,
                     autoTranslatedSubtitles = preferences.autoTranslatedSubtitles,
                 )
-                if (isPlaylist) {
-                    onActionPost(Action.FetchPlaylist(url = url, preferences = updatedPrefs))
-                } else if (selectedType == DownloadType.Subtitle) {
+                if (effectivePlaylistSelected) {
                     onActionPost(
-                        Action.FetchFormats(
+                        Action.FetchPlaylist(
                             url = url,
-                            audioOnly = false,
                             preferences = updatedPrefs,
+                            downloadType = selectedType,
                         )
                     )
                 } else {
@@ -972,6 +1110,7 @@ fun ConfigurePagePlaylistVariant(
     modifier: Modifier = Modifier,
     initialDownloadType: DownloadType?,
     initialUseFormatSelection: Boolean = false,
+    batchCount: Int = 0,
     preferences: DownloadUtil.DownloadPreferences,
     onPreferencesUpdate: (DownloadUtil.DownloadPreferences) -> Unit,
     onPresetEdit: (DownloadType?) -> Unit = {},
@@ -1003,12 +1142,34 @@ fun ConfigurePagePlaylistVariant(
                     title = stringResource(R.string.settings_before_download),
                     icon = Icons.Outlined.DoneAll,
                 )
+                if (batchCount > 1) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.batch_links_count, batchCount),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                    }
+                }
                 DrawerSheetSubtitle(text = stringResource(id = R.string.download_type))
                 DownloadTypeSelectionGroup(
                     typeEntries = listOf(Video, Audio, DownloadType.Subtitle),
                     selectedType = selectedType,
                     onSelect = { selectedType = it },
                 )
+                if (selectedType == null) {
+                    Text(
+                        text = stringResource(R.string.select_download_type),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+                    )
+                }
                 DrawerSheetSubtitle(
                     text = stringResource(id = R.string.format_selection),
                     modifier = Modifier,
@@ -1019,7 +1180,7 @@ fun ConfigurePagePlaylistVariant(
                     selected = !useFormatSelection,
                     downloadType = selectedType,
                     onClick = { useFormatSelection = false },
-                    showEditIcon = !useFormatSelection,
+                    showEditIcon = !useFormatSelection && selectedType != null,
                     onEdit = { onPresetEdit(selectedType) },
                 )
                 Custom(
@@ -1029,8 +1190,24 @@ fun ConfigurePagePlaylistVariant(
                     onClick = { useFormatSelection = true },
                 )
             }
+            val optionSummary = remember(preferences, selectedType) {
+                buildList {
+                    if (selectedType != Audio && (preferences.downloadSubtitle || selectedType == DownloadType.Subtitle)) {
+                        add(
+                            preferences.subtitleLanguage.takeIf { it.isNotBlank() && !it.equals("all", ignoreCase = true) }
+                                ?: "all"
+                        )
+                    }
+                    if (preferences.cookies) add("Cookies")
+                    if (preferences.forceRedownload) add("Redownload")
+                }.joinToString(" • ")
+            }
             var expanded by remember { mutableStateOf(false) }
-            ExpandableTitle(expanded = expanded, onClick = { expanded = !expanded }) {
+            ExpandableTitle(
+                expanded = expanded,
+                summary = optionSummary,
+                onClick = { expanded = !expanded },
+            ) {
                 AdditionalSettings(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     isQuickDownload = false,
@@ -1040,7 +1217,12 @@ fun ConfigurePagePlaylistVariant(
                     useFormatSelection = useFormatSelection,
                     onNavigateToCookieGeneratorPage = onNavigateToCookieGeneratorPage,
                     onPreferenceUpdate = {
-                        onPreferencesUpdate(DownloadUtil.DownloadPreferences.createFromPreferences())
+                        val updated = DownloadUtil.DownloadPreferences.createFromPreferences()
+                        onPreferencesUpdate(
+                            if (preferences.forceRedownload && !updated.forceRedownload) {
+                                updated.copy(forceRedownload = true)
+                            } else updated
+                        )
                     },
                 )
             }
@@ -1181,7 +1363,7 @@ private fun AdditionalSettings(
                 }
 
                 // Playlist numbering & folder options — shown for playlists across Video, Audio, and Subtitle modes
-                if (isPlaylist || selectedType == Playlist) {
+                if ((isPlaylist || selectedType == Playlist) && selectedType != Command) {
                     VideoFilterChip(
                         selected = playlistNumbering,
                         enabled = true,
@@ -1217,8 +1399,7 @@ private fun AdditionalSettings(
             }
 
             // Subtitle format selection (SRT, VTT, ASS, LRC) & Language Selector
-            // Only show in Preset mode (when not useFormatSelection) and when subtitle mode is active
-            val showSubtitleDetails = !useFormatSelection && when (selectedType) {
+            val showSubtitleDetails = when (selectedType) {
                 DownloadType.Subtitle -> true
                 Video, Playlist -> downloadSubtitle
                 else -> false
@@ -1291,6 +1472,7 @@ private fun AdditionalSettings(
 fun ExpandableTitle(
     modifier: Modifier = Modifier,
     expanded: Boolean = false,
+    summary: String = "",
     onClick: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
@@ -1315,7 +1497,18 @@ fun ExpandableTitle(
                     text = stringResource(R.string.additional_settings),
                     style = MaterialTheme.typography.labelLarge,
                 )
-                Spacer(modifier = Modifier.weight(1f))
+                if (!expanded && summary.isNotBlank()) {
+                    Text(
+                        text = " • $summary",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                    )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
                 Icon(
                     imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                     contentDescription = null,
@@ -1642,7 +1835,9 @@ private fun SubtitleLanguageSelector(
 ) {
     var showDialog by remember { mutableStateOf(false) }
 
-    val currentLang = preference.subtitleLanguage.ifEmpty { stringResource(R.string.all_languages) }
+    val currentLang = com.junkfood.seal.util.PreferenceStrings.getSubtitleLanguageDesc(
+        preference.subtitleLanguage
+    )
 
     SingleChoiceItem(
         modifier = modifier,
@@ -1762,18 +1957,24 @@ fun SubtitleLanguagePickerDialog(
                             "en" to "English",
                             "fr" to "Français",
                             "es" to "Español",
-                            "" to stringResource(R.string.all_languages_option),
+                            "all" to stringResource(R.string.all_languages),
                         )
                         presets.forEach { (code, label) ->
-                            val isSelected = if (code.isEmpty()) selectedCodes.isEmpty() else selectedCodes.contains(code)
+                            val isAllPreset = code == "all"
+                            val isSelected = if (isAllPreset) {
+                                selectedCodes.contains("all") || selectedCodes.isEmpty()
+                            } else {
+                                selectedCodes.contains(code)
+                            }
                             FilterChip(
                                 selected = isSelected,
                                 onClick = {
-                                    if (code.isEmpty()) {
-                                        selectedCodes = emptySet()
-                                        customText = ""
+                                    if (isAllPreset) {
+                                        selectedCodes = setOf("all")
+                                        customText = "all"
                                     } else {
-                                        selectedCodes = if (isSelected) selectedCodes - code else selectedCodes + code
+                                        val cleaned = selectedCodes.filterNot { it.equals("all", ignoreCase = true) }.toSet()
+                                        selectedCodes = if (isSelected) cleaned - code else cleaned + code
                                         customText = selectedCodes.joinToString(",")
                                     }
                                 },
@@ -1798,7 +1999,9 @@ fun SubtitleLanguagePickerDialog(
         },
         confirmButton = {
             TextButton(onClick = {
-                val finalLang = customText.trim()
+                val finalLang = customText.trim().ifEmpty {
+                    if (selectedCodes.contains("all")) "all" else ""
+                }
                 onConfirm(finalLang)
             }) {
                 Text(stringResource(android.R.string.ok))

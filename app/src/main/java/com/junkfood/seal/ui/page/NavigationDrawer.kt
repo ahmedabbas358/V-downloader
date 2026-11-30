@@ -99,10 +99,11 @@ fun NavigationDrawer(
                 gesturesEnabled = gesturesEnabled,
                 drawerState = drawerState,
                 drawerContent = {
-                    ModalDrawerSheet(drawerState = drawerState, modifier = modifier.width(360.dp)) {
+                    ModalDrawerSheet(drawerState = drawerState, modifier = modifier.width(312.dp)) {
                         NavigationDrawerSheetContent(
                             modifier = Modifier,
                             currentRoute = currentRoute,
+                            currentTopDestination = currentTopDestination,
                             showQuickSettings = showQuickSettings,
                             onNavigateToRoute = onNavigateToRoute,
                             onDismissRequest = onDismissRequest,
@@ -118,10 +119,11 @@ fun NavigationDrawer(
                 gesturesEnabled = drawerState.isOpen,
                 drawerState = drawerState,
                 drawerContent = {
-                    ModalDrawerSheet(drawerState = drawerState, modifier = modifier.width(360.dp)) {
+                    ModalDrawerSheet(drawerState = drawerState, modifier = modifier.width(312.dp)) {
                         NavigationDrawerSheetContent(
                             modifier = Modifier,
                             currentRoute = currentRoute,
+                            currentTopDestination = currentTopDestination,
                             showQuickSettings = showQuickSettings,
                             onNavigateToRoute = onNavigateToRoute,
                             onDismissRequest = onDismissRequest,
@@ -167,6 +169,7 @@ fun NavigationDrawer(
 fun NavigationDrawerSheetContent(
     modifier: Modifier = Modifier,
     currentRoute: String? = null,
+    currentTopDestination: String? = null,
     showQuickSettings: Boolean = true,
     onNavigateToRoute: (String) -> Unit,
     onDismissRequest: suspend () -> Unit,
@@ -266,7 +269,7 @@ fun NavigationDrawerSheetContent(
                         .launch { onDismissRequest() }
                         .invokeOnCompletion { onNavigateToRoute(Route.HOME) }
                 },
-                selected = currentRoute == Route.HOME,
+                selected = currentRoute == Route.HOME || currentTopDestination == Route.HOME,
                 colors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
                     unselectedTextColor = MaterialTheme.colorScheme.onSurface,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -286,7 +289,7 @@ fun NavigationDrawerSheetContent(
                         .launch { onDismissRequest() }
                         .invokeOnCompletion { onNavigateToRoute(Route.SOCIAL_HUB) }
                 },
-                selected = currentRoute == Route.SOCIAL_HUB,
+                selected = currentRoute == Route.SOCIAL_HUB || currentTopDestination == Route.SOCIAL_HUB,
                 colors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
                     unselectedTextColor = MaterialTheme.colorScheme.onSurface,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -306,7 +309,7 @@ fun NavigationDrawerSheetContent(
                         .launch { onDismissRequest() }
                         .invokeOnCompletion { onNavigateToRoute(Route.DOWNLOADS) }
                 },
-                selected = currentRoute == Route.DOWNLOADS,
+                selected = currentRoute == Route.DOWNLOADS || currentTopDestination == Route.DOWNLOADS,
                 colors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
                     unselectedTextColor = MaterialTheme.colorScheme.onSurface,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -326,7 +329,7 @@ fun NavigationDrawerSheetContent(
                         .launch { onDismissRequest() }
                         .invokeOnCompletion { onNavigateToRoute(Route.TASK_LIST) }
                 },
-                selected = currentRoute == Route.TASK_LIST,
+                selected = currentRoute == Route.TASK_LIST || currentTopDestination == Route.TASK_LIST,
                 colors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
                     unselectedTextColor = MaterialTheme.colorScheme.onSurface,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -346,7 +349,7 @@ fun NavigationDrawerSheetContent(
                         .launch { onDismissRequest() }
                         .invokeOnCompletion { onNavigateToRoute(Route.SETTINGS) }
                 },
-                selected = currentRoute == Route.SETTINGS_PAGE || currentRoute == Route.SETTINGS,
+                selected = currentRoute == Route.SETTINGS_PAGE || currentRoute == Route.SETTINGS || currentTopDestination == Route.SETTINGS_PAGE || currentTopDestination == Route.SETTINGS,
                 colors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
                     unselectedTextColor = MaterialTheme.colorScheme.onSurface,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -367,7 +370,7 @@ fun NavigationDrawerSheetContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        stringResource(R.string.settings),
+                        stringResource(R.string.quick_settings),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                             letterSpacing = 0.5.sp

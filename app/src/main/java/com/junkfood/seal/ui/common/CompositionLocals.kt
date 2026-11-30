@@ -27,6 +27,8 @@ val LocalSeedColor = compositionLocalOf { DEFAULT_SEED_COLOR }
 val LocalWindowWidthState = staticCompositionLocalOf { WindowWidthSizeClass.Compact }
 val LocalDynamicColorSwitch = compositionLocalOf { false }
 val LocalPaletteStyleIndex = compositionLocalOf { 0 }
+val LocalYouTubeTheme = compositionLocalOf { false }
+val LocalAmbientLighting = compositionLocalOf { true }
 val LocalFixedColorRoles = staticCompositionLocalOf {
     FixedColorRoles.fromColorSchemes(
         lightColors = lightColorScheme(),
@@ -54,6 +56,8 @@ fun SettingsProvider(windowWidthSizeClass: WindowWidthSizeClass, content: @Compo
             LocalTonalPalettes provides tonalPalettes,
             LocalWindowWidthState provides windowWidthSizeClass,
             LocalDynamicColorSwitch provides isDynamicColorEnabled,
+            LocalYouTubeTheme provides isYouTubeThemeEnabled,
+            LocalAmbientLighting provides isAmbientLightingEnabled,
             content = content,
         )
     }

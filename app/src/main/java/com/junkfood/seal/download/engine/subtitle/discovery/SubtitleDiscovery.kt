@@ -104,7 +104,12 @@ object SubtitleDiscovery {
 
     private fun isAutoTranslatedTrack(langCode: String, formats: List<SubtitleFormat>): Boolean {
         val name = formats.firstOrNull()?.name?.lowercase() ?: ""
-        return name.contains("auto-translated") ||
+        val hasTranslatedUrlParam = formats.any { fmt ->
+            val u = fmt.url
+            u.contains("tlang=", ignoreCase = true)
+        }
+        return hasTranslatedUrlParam ||
+                name.contains("auto-translated") ||
                 name.contains("translated") ||
                 name.contains("مترجمة تلقائيًا") ||
                 langCode.contains("trans")

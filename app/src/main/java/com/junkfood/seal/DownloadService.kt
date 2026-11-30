@@ -117,11 +117,14 @@ class DownloadService : Service() {
             Log.d(TAG, "Background permission not granted, pausing active downloads on task removal.")
             downloader.getTaskStateMap().forEach { (task, state) ->
                 if (state.downloadState is com.junkfood.seal.download.Task.DownloadState.Running ||
-                    state.downloadState is com.junkfood.seal.download.Task.DownloadState.FetchingInfo
+                    state.downloadState is com.junkfood.seal.download.Task.DownloadState.FetchingInfo ||
+                    state.downloadState is com.junkfood.seal.download.Task.DownloadState.Idle ||
+                    state.downloadState is com.junkfood.seal.download.Task.DownloadState.ReadyWithInfo
                 ) {
                     downloader.pause(task)
                 }
             }
+            downloader.flushBackup()
             androidx.core.app.ServiceCompat.stopForeground(
                 this,
                 androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE,
@@ -131,7 +134,7 @@ class DownloadService : Service() {
             releaseLocks()
         } else {
             // Save state and continue background execution cleanly
-            PreferenceUtil.encodeTaskListBackup(downloader.getTaskStateMap())
+            downloader.flushBackup()
         }
     }
 
@@ -139,12 +142,14 @@ class DownloadService : Service() {
         Log.w(TAG, "onTimeout triggered for foreground service type $fgsType; pausing tasks safely.")
         downloader.getTaskStateMap().forEach { (task, state) ->
             if (state.downloadState is com.junkfood.seal.download.Task.DownloadState.Running ||
-                state.downloadState is com.junkfood.seal.download.Task.DownloadState.FetchingInfo
+                state.downloadState is com.junkfood.seal.download.Task.DownloadState.FetchingInfo ||
+                state.downloadState is com.junkfood.seal.download.Task.DownloadState.Idle ||
+                state.downloadState is com.junkfood.seal.download.Task.DownloadState.ReadyWithInfo
             ) {
                 downloader.pause(task)
             }
         }
-        PreferenceUtil.encodeTaskListBackup(downloader.getTaskStateMap())
+        downloader.flushBackup()
         App.isServiceRunning = false
         App.isStartingService = false
         androidx.core.app.ServiceCompat.stopForeground(

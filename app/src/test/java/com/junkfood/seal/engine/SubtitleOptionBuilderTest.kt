@@ -2,11 +2,14 @@ package com.junkfood.seal.engine
 
 import com.junkfood.seal.download.engine.builder.SubtitleOptionBuilder
 import com.junkfood.seal.download.engine.subtitle.PlaylistSubtitleIndexer
+import com.junkfood.seal.download.engine.subtitle.discovery.LanguageMatcher
+import com.junkfood.seal.download.engine.subtitle.download.SubtitleDownloader
 import com.junkfood.seal.util.CONVERT_ASS
 import com.junkfood.seal.util.CONVERT_LRC
 import com.junkfood.seal.util.CONVERT_SRT
 import com.junkfood.seal.util.CONVERT_VTT
 import com.junkfood.seal.util.NOT_CONVERT
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -20,13 +23,20 @@ class SubtitleOptionBuilderTest {
         assertEquals("all", SubtitleOptionBuilder.buildSubLangsOption(""))
         assertEquals("all", SubtitleOptionBuilder.buildSubLangsOption("all"))
 
-        // Single bare language (e.g. "ar")
+        // Single bare language (e.g. "ar") expands strictly to exact + hyphenated subtags, never "ar.*"
         val expandedAr = SubtitleOptionBuilder.buildSubLangsOption("ar")
-        assertTrue("Expanded Arabic pattern must include variants", expandedAr.contains("ar") && expandedAr.contains("ar.*"))
+        val arTokens = expandedAr.split(",")
+        assertTrue("Expanded Arabic pattern must include ar and ar-.* / ar-orig", arTokens.contains("ar") && arTokens.contains("ar-.*") && arTokens.contains("ar-orig"))
+        assertFalse("Must never emit unanchored ar.* that matches arn/arc", arTokens.contains("ar.*"))
+
+        // Specific script/region tag (e.g. "zh-Hant") must not expand into sibling "zh" / "zh-Hans"
+        val expandedZhHant = SubtitleOptionBuilder.buildSubLangsOption("zh-Hant").split(",")
+        assertTrue(expandedZhHant.contains("zh-Hant"))
+        assertFalse("Specific subtag zh-Hant must not expand to bare zh", expandedZhHant.contains("zh") || expandedZhHant.contains("zh-.*"))
 
         // Arabic text alias normalization (e.g. "العربية")
         val expandedArabicName = SubtitleOptionBuilder.buildSubLangsOption("العربية")
-        assertTrue("Arabic name must be normalized to ar code", expandedArabicName.contains("ar"))
+        assertTrue("Arabic name must be normalized to ar code", expandedArabicName.split(",").contains("ar"))
 
         // Multiple languages
         val multi = SubtitleOptionBuilder.buildSubLangsOption("ar,en")
@@ -98,6 +108,12 @@ class SubtitleOptionBuilderTest {
     }
 
     @Test
+    fun testLanguageMatcherStrictTags() {
+        assertTrue(LanguageMatcher.matchesAnyLanguageTag("ar-SA", "ar"))
+        assertFalse(LanguageMatcher.matchesAnyLanguageTag("arn", "ar"))
+    }
+
+    @Test
     fun testRateLimitErrorDetection() {
         val err429 = RuntimeException("HTTP Error 429: Too Many Requests")
         val errBot = RuntimeException("Sign in to confirm you're not a bot")
@@ -106,5 +122,80 @@ class SubtitleOptionBuilderTest {
         assertTrue(com.junkfood.seal.download.engine.subtitle.SubtitleManager.isRateLimitOrBotError(err429))
         assertTrue(com.junkfood.seal.download.engine.subtitle.SubtitleManager.isRateLimitOrBotError(errBot))
         assertFalse(com.junkfood.seal.download.engine.subtitle.SubtitleManager.isRateLimitOrBotError(errNormal))
+    }
+
+    @Test
+    fun testStrictLanguageFilteringRejectsWrongLanguages() {
+        val dir = Files.createTempDirectory("sub-filter-reject").toFile()
+        try {
+            val az = dir.resolve("002 - Personnel Management.az.srt").apply { writeText("1\n00:00:01,000 --> 00:00:02,000\nSalam\n") }
+            val en = dir.resolve("002 - Personnel Management.en.srt").apply { writeText("1\n00:00:01,000 --> 00:00:02,000\nHello\n") }
+            val `is` = dir.resolve("002 - Personnel Management.is.srt").apply { writeText("1\n00:00:01,000 --> 00:00:02,000\nHallo\n") }
+            val zh = dir.resolve("002 - Personnel Management.zh-Hant.srt").apply { writeText("1\n00:00:01,000 --> 00:00:02,000\n你好\n") }
+            val arn = dir.resolve("002 - Personnel Management.arn.srt").apply { writeText("1\n00:00:01,000 --> 00:00:02,000\nMari\n") }
+
+            val selected = SubtitleDownloader.selectBestMatchingSubtitleFiles(
+                tempFiles = listOf(az, en, `is`, zh, arn),
+                requestedLangQuery = "ar",
+            )
+            assertTrue("Must return empty instead of saving az/en/is/zh-Hant/arn when ar requested", selected.isEmpty())
+            assertFalse(az.exists())
+            assertFalse(en.exists())
+            assertFalse(zh.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testDeduplicatesMultipleVariantsPerSelectedLanguage() {
+        val dir = Files.createTempDirectory("sub-filter-dedupe").toFile()
+        try {
+            val arOrig = dir.resolve("Lesson.ar-orig.srt").apply { writeText("orig") }
+            val arSa = dir.resolve("Lesson.ar-SA.srt").apply { writeText("sa") }
+            val arExact = dir.resolve("Lesson.ar.srt").apply { writeText("exact") }
+            val en = dir.resolve("Lesson.en.srt").apply { writeText("en") }
+
+            val arOnly = SubtitleDownloader.selectBestMatchingSubtitleFiles(
+                tempFiles = listOf(arOrig, arSa, arExact, en),
+                requestedLangQuery = "ar",
+            )
+            assertEquals(listOf("Lesson.ar.srt"), arOnly.map { it.name })
+
+            val multi = SubtitleDownloader.selectBestMatchingSubtitleFiles(
+                tempFiles = listOf(arOrig, arSa, arExact, en),
+                requestedLangQuery = "ar,en",
+            )
+            assertEquals(listOf("Lesson.ar.srt", "Lesson.en.srt"), multi.map { it.name })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testSubtagSpecificSelectionAndAllDeduplication() {
+        assertTrue(LanguageMatcher.matchesLanguageTag("zh-Hant", "zh-Hant"))
+        assertFalse(LanguageMatcher.matchesLanguageTag("zh-Hans", "zh-Hant"))
+        assertFalse(LanguageMatcher.matchesLanguageTag("zh", "zh-Hant"))
+
+        val dir = Files.createTempDirectory("sub-filter-all").toFile()
+        try {
+            val zhHans = dir.resolve("Lesson.zh-Hans.srt").apply { writeText("hans") }
+            val zhHant = dir.resolve("Lesson.zh-Hant.srt").apply { writeText("hant") }
+            val enOrig = dir.resolve("Lesson.en-orig.srt").apply { writeText("enorig") }
+            val enExact = dir.resolve("Lesson.en.srt").apply { writeText("en") }
+
+            val allDeduped = SubtitleDownloader.selectBestMatchingSubtitleFiles(
+                tempFiles = listOf(zhHans, zhHant, enOrig, enExact),
+                requestedLangQuery = "all",
+            )
+            val names = allDeduped.map { it.name }.toSet()
+            assertTrue(names.contains("Lesson.zh-Hans.srt"))
+            assertTrue(names.contains("Lesson.zh-Hant.srt"))
+            assertTrue(names.contains("Lesson.en.srt"))
+            assertFalse(names.contains("Lesson.en-orig.srt"))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

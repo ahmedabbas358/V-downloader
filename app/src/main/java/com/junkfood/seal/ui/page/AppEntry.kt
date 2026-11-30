@@ -1,7 +1,6 @@
 package com.junkfood.seal.ui.page
 
 import android.webkit.CookieManager
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -188,8 +187,13 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        NavigationDrawer(
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            NavigationDrawer(
             windowWidth = windowWidth,
             drawerState = drawerState,
             currentRoute = currentRoute,
@@ -220,7 +224,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "v$versionReport",
+                            text = if (versionReport.startsWith("v", ignoreCase = true)) versionReport else "v$versionReport",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -386,6 +390,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 )
             }
             DownloadDialogViewModel.SelectionState.Idle -> {}
+        }
         }
     }
 }

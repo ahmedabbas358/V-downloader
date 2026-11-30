@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.EnergySavingsLeaf
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
@@ -72,13 +73,18 @@ fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
                 !pm.isIgnoringBatteryOptimizations(context.packageName)
         )
     }
+    var extractAudioEnabled by remember { mutableStateOf(EXTRACT_AUDIO.getBoolean()) }
+    var isMeteredNetwork by remember {
+        mutableStateOf(runCatching { App.connectivityManager.isActiveNetworkMetered }.getOrDefault(false))
+    }
     DisposableEffect(lifecycleOwner, isPlayStoreBuild) {
         val observer = LifecycleEventObserver { _, event ->
-            if (!isPlayStoreBuild &&
-                event == Lifecycle.Event.ON_RESUME &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-            ) {
-                showBatteryHint = !pm.isIgnoringBatteryOptimizations(context.packageName)
+            if (event == Lifecycle.Event.ON_RESUME) {
+                extractAudioEnabled = EXTRACT_AUDIO.getBoolean()
+                isMeteredNetwork = runCatching { App.connectivityManager.isActiveNetworkMetered }.getOrDefault(false)
+                if (!isPlayStoreBuild && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    showBatteryHint = !pm.isIgnoringBatteryOptimizations(context.packageName)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -114,22 +120,14 @@ fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
         }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    val typography = MaterialTheme.typography
-
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            val overrideTypography =
-                remember(typography) { typography.copy(headlineMedium = typography.displaySmall) }
-
-            MaterialTheme(typography = overrideTypography) {
-                LargeTopAppBar(
-                    title = { Text(text = stringResource(id = R.string.settings)) },
-                    navigationIcon = { BackButton(onNavigateBack) },
-                    scrollBehavior = scrollBehavior,
-                    expandedHeight = TopAppBarDefaults.LargeAppBarExpandedHeight + 24.dp,
-                )
-            }
+            LargeTopAppBar(
+                title = { Text(text = stringResource(id = R.string.settings)) },
+                navigationIcon = { BackButton(onNavigateBack) },
+                scrollBehavior = scrollBehavior,
+            )
         },
     ) {
         LazyColumn(modifier = Modifier, contentPadding = it) {
@@ -174,7 +172,7 @@ fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
                     title = stringResource(id = R.string.format),
                     description = stringResource(id = R.string.format_settings_desc),
                     icon =
-                        if (EXTRACT_AUDIO.getBoolean()) Icons.Rounded.AudioFile
+                        if (extractAudioEnabled) Icons.Rounded.AudioFile
                         else Icons.Rounded.VideoFile,
                 ) {
                     onNavigateTo(Route.DOWNLOAD_FORMAT)
@@ -185,11 +183,20 @@ fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
                     title = stringResource(id = R.string.network),
                     description = stringResource(id = R.string.network_settings_desc),
                     icon =
-                        if (App.connectivityManager.isActiveNetworkMetered)
+                        if (isMeteredNetwork)
                             Icons.Rounded.SignalCellular4Bar
                         else Icons.Rounded.SignalWifi4Bar,
                 ) {
                     onNavigateTo(Route.NETWORK_PREFERENCES)
+                }
+            }
+            item {
+                SettingItem(
+                    title = stringResource(id = R.string.cookies),
+                    description = stringResource(id = R.string.cookies_desc),
+                    icon = Icons.Rounded.Cookie,
+                ) {
+                    onNavigateTo(Route.COOKIE_PROFILE)
                 }
             }
             item {
@@ -213,7 +220,7 @@ fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
             item {
                 SettingItem(
                     title = stringResource(id = R.string.interface_and_interaction),
-                    description = stringResource(id = R.string.settings_before_download),
+                    description = "${stringResource(id = R.string.settings_before_download)} · ${stringResource(id = R.string.player_section)}",
                     icon = Icons.Rounded.ViewComfy,
                 ) {
                     onNavigateTo(Route.INTERACTION)

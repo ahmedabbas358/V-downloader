@@ -75,4 +75,7 @@ class DownloadEngine(
 
     fun allowCellularOnceAndProcessQueue() =
         queueManager.allowCellularOnceAndProcessQueue()
+
+    fun flushBackup() =
+        queueManager.flushBackupNow()
 }

@@ -3,6 +3,7 @@ package com.junkfood.seal.ui.page.settings.format
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -35,6 +36,7 @@ import androidx.compose.material3.ElevatedAssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
@@ -966,6 +968,7 @@ fun VideoQualityPreferenceChip(
 ) {
     ElevatedAssistChip(
         modifier = modifier,
+        enabled = enabled,
         onClick = onClick,
         label = { Text(text = PreferenceStrings.getVideoFormatLabel(videoQualityPreference)) },
         leadingIcon = {
@@ -988,6 +991,7 @@ fun VideoResolutionChip(
 ) {
     ElevatedAssistChip(
         modifier = modifier,
+        enabled = enabled,
         onClick = onClick,
         label = { Text(text = PreferenceStrings.getVideoResolutionDesc(videoResolution)) },
         leadingIcon = {
@@ -1052,6 +1056,36 @@ fun SubtitleQuickSettingsDialog(
                             placeholder = { Text(stringResource(R.string.all_languages)) },
                             label = { Text(stringResource(R.string.subtitle_language)) }
                         )
+                    }
+                    item {
+                        val quickLangs = listOf(
+                            "" to stringResource(R.string.all_languages),
+                            "en.*,.*-orig" to "Auto / Orig",
+                            "ar" to "العربية",
+                            "en" to "English",
+                            "fr" to "Français",
+                            "es" to "Español",
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            quickLangs.forEach { (code, chipLabel) ->
+                                val isSelected = if (code.isEmpty()) {
+                                    language.isBlank() || language.equals("all", ignoreCase = true)
+                                } else {
+                                    language.trim().equals(code, ignoreCase = true)
+                                }
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { language = code },
+                                    label = { Text(chipLabel) },
+                                )
+                            }
+                        }
                     }
                     item { DialogSubtitle(text = stringResource(R.string.convert_subtitle)) }
                     for ((code, title, desc) in formatOptions) {

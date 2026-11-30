@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.TextSnippet
@@ -83,12 +84,14 @@ import com.junkfood.seal.ui.component.ActionSheetItem
 import com.junkfood.seal.ui.component.ActionSheetPrimaryButton
 import com.junkfood.seal.ui.component.SealModalBottomSheet
 import com.junkfood.seal.ui.page.downloadv2.configure.PreferencesMock
+import com.junkfood.seal.ui.theme.AmbientGlowBox
 import com.junkfood.seal.ui.theme.ErrorTonalPalettes
 import com.junkfood.seal.ui.theme.SealTheme
 import com.junkfood.seal.util.FileUtil
 import com.junkfood.seal.util.Format
 import com.junkfood.seal.util.toBitrateText
 import com.junkfood.seal.util.toFileSizeText
+import com.junkfood.seal.util.toHttpsUrl
 import com.junkfood.seal.util.toLocalizedString
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -306,37 +309,53 @@ private fun OpenFolderButton(modifier: Modifier = Modifier, onClick: () -> Unit)
 
 @Composable
 fun Title(imageModel: Any?, title: String, author: String, downloadState: DownloadState) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val modelStr = imageModel?.toString().orEmpty().toHttpsUrl()
+    AmbientGlowBox(
+        model = modelStr.takeIf { it.isNotBlank() },
+        intensity = 1.05f,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .clip(RoundedCornerShape(16.dp)),
     ) {
-        val modelStr = imageModel?.toString().orEmpty()
-        if (modelStr.isNotBlank()) {
-            AsyncImageImpl(
-                modifier =
-                    Modifier.width(88.dp)
-                        .aspectRatio(16f / 9f)
-                        .clip(MaterialTheme.shapes.small),
-                model = imageModel,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-            )
-            Spacer(Modifier.width(12.dp))
-        }
-        Column(modifier = Modifier.weight(1f).height(IntrinsicSize.Min)) {
-            Column {
-                Text(text = title, style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = author,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (modelStr.isNotBlank()) {
+                AsyncImageImpl(
+                    modifier =
+                        Modifier.width(96.dp)
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(10.dp)),
+                    model = modelStr,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
                 )
+                Spacer(Modifier.width(12.dp))
             }
-            Spacer(modifier = Modifier.weight(1f))
-            Spacer(Modifier.height(8.dp))
+            Column(modifier = Modifier.weight(1f).height(IntrinsicSize.Min)) {
+                Column {
+                    Text(
+                        text = title.ifBlank { stringResource(R.string.fetching_video_details) },
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 2,
+                    )
+                    if (author.isNotBlank() && author != "null" && author != "playlist") {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = author,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                Spacer(Modifier.height(8.dp))
 
-            ListItemStateText(downloadState = downloadState)
+                ListItemStateText(downloadState = downloadState)
+            }
         }
     }
 }
@@ -393,22 +412,31 @@ fun LazyListScope.ActionButtons(
                     onDismissRequest()
                 }
             }
-        }
-        is Completed -> {
-            item(key = "PlayButton") {
-                PlayButton(modifier = Modifier.animateItem()) {
-                    onActionPost(task, UiAction.OpenFile(downloadState.filePath))
+            item(key = "RedownloadButton") {
+                RedownloadButton(modifier = Modifier.animateItem()) {
+                    onActionPost(task, UiAction.Redownload)
                     onDismissRequest()
                 }
             }
+        }
+        is Completed -> {
             val path = downloadState.filePath
-            val isLocalFile = !path.isNullOrBlank() && !path.startsWith("content://") && File(path).exists()
+            val isPlayableUri = !path.isNullOrBlank()
+            val isLocalFile = isPlayableUri && !path!!.startsWith("content://") && File(path).exists()
             val isSubtitleFile = path != null && (
                 path.endsWith(".srt", ignoreCase = true) ||
                     path.endsWith(".vtt", ignoreCase = true) ||
                     path.endsWith(".ass", ignoreCase = true) ||
                     path.endsWith(".lrc", ignoreCase = true)
             )
+            if (isPlayableUri && (path!!.startsWith("content://") || File(path).exists())) {
+                item(key = "PlayButton") {
+                    PlayButton(modifier = Modifier.animateItem()) {
+                        onActionPost(task, UiAction.OpenFile(path))
+                        onDismissRequest()
+                    }
+                }
+            }
             if (isLocalFile) {
                 item(key = "OpenFolderButton") {
                     OpenFolderButton(modifier = Modifier.animateItem()) {
@@ -426,9 +454,11 @@ fun LazyListScope.ActionButtons(
                     }
                 }
             }
-            item(key = "ShareButton") {
-                ShareButton(modifier = Modifier.animateItem()) {
-                    onActionPost(task, UiAction.ShareFile(downloadState.filePath))
+            if (isPlayableUri) {
+                item(key = "ShareButton") {
+                    ShareButton(modifier = Modifier.animateItem()) {
+                        onActionPost(task, UiAction.ShareFile(path))
+                    }
                 }
             }
             if (isLocalFile && (FileUtil.isVideoFile(path!!) || FileUtil.isAudioFile(path))) {
@@ -439,7 +469,7 @@ fun LazyListScope.ActionButtons(
                     }
                 }
             }
-            if (isLocalFile && (path!!.endsWith(".srt", ignoreCase = true) || path.endsWith(".vtt", ignoreCase = true) || viewState.isSubOnly)) {
+            if (isLocalFile && (path!!.endsWith(".srt", ignoreCase = true) || path.endsWith(".vtt", ignoreCase = true))) {
                 item(key = "AdjustSubtitleButton") {
                     AdjustSubtitleButton(modifier = Modifier.animateItem()) {
                         onActionPost(task, UiAction.AdjustSubtitle(path))
@@ -461,6 +491,12 @@ fun LazyListScope.ActionButtons(
                     onDismissRequest()
                 }
             }
+            item(key = "RedownloadButton") {
+                RedownloadButton(modifier = Modifier.animateItem()) {
+                    onActionPost(task, UiAction.Redownload)
+                    onDismissRequest()
+                }
+            }
             item(key = "ErrorReportButton") {
                 ErrorReportButton(modifier = Modifier.animateItem()) {
                     onActionPost(task, UiAction.CopyErrorReport(downloadState.throwable))
@@ -477,10 +513,12 @@ fun LazyListScope.ActionButtons(
                     onDismissRequest()
                 }
             }
-            item(key = "PrioritizeButton") {
-                PrioritizeButton(modifier = Modifier.animateItem()) {
-                    onActionPost(task, UiAction.Prioritize)
-                    onDismissRequest()
+            if (downloadState !is Running) {
+                item(key = "PrioritizeButton") {
+                    PrioritizeButton(modifier = Modifier.animateItem()) {
+                        onActionPost(task, UiAction.Prioritize)
+                        onDismissRequest()
+                    }
                 }
             }
             item(key = "CancelButton") {
@@ -491,23 +529,28 @@ fun LazyListScope.ActionButtons(
             }
         }
     }
+    val effectiveUrl = viewState.url.ifBlank { task.url }
     item(key = "DeleteButton") {
         DeleteButton(modifier = Modifier.animateItem()) {
             onActionPost(task, UiAction.Delete)
             onDismissRequest()
         }
     }
-    item(key = "CopyURLButton") {
-        CopyURLButton(modifier = Modifier.animateItem()) {
-            onActionPost(task, UiAction.CopyVideoURL)
+    if (effectiveUrl.isNotBlank()) {
+        item(key = "CopyURLButton") {
+            CopyURLButton(modifier = Modifier.animateItem()) {
+                onActionPost(task, UiAction.CopyVideoURL)
+            }
         }
     }
-    item(key = "OpenVideoURLButton") {
-        OpenVideoURLButton(modifier = Modifier.animateItem()) {
-            onActionPost(task, UiAction.OpenVideoURL(viewState.url))
+    if (effectiveUrl.startsWith("http", ignoreCase = true)) {
+        item(key = "OpenVideoURLButton") {
+            OpenVideoURLButton(modifier = Modifier.animateItem()) {
+                onActionPost(task, UiAction.OpenVideoURL(effectiveUrl))
+            }
         }
     }
-    if (!viewState.thumbnailUrl.isNullOrEmpty()) {
+    if (!viewState.thumbnailUrl.isNullOrEmpty() && viewState.thumbnailUrl.startsWith("http", ignoreCase = true)) {
         item(key = "OpenThumbnailURLButton") {
             OpenThumbnailURLButton(modifier = Modifier.animateItem()) {
                 onActionPost(task, UiAction.OpenThumbnailURL(viewState.thumbnailUrl))
@@ -607,13 +650,15 @@ fun ActionSheetInfo(modifier: Modifier = Modifier, task: Task, viewState: ViewSt
                         task.timeCreated.toLocalizedString(),
                         style = MaterialTheme.typography.titleSmall,
                     )
-                    val durationStr = durationMs?.let { DurationFormatter.format(it) } ?: ""
-                    val sizeStr = FileSizeFormatter.format(fileSizeApproxBytes)
-                    val separator = if (durationStr.isNotBlank() && sizeStr.isNotBlank()) " · " else ""
-                    Text(
-                        "$durationStr$separator$sizeStr",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    val durationStr = durationMs?.takeIf { it > 0L }?.let { DurationFormatter.format(it) } ?: ""
+                    val sizeStr = if (fileSizeApproxBytes > 0L) FileSizeFormatter.format(fileSizeApproxBytes) else ""
+                    val details = listOf(durationStr, sizeStr).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (details.isNotBlank()) {
+                        Text(
+                            details,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 },
                 leadingIcon = {
                     Icon(imageVector = Icons.Outlined.FileDownload, contentDescription = null)
@@ -684,13 +729,23 @@ fun ActionSheetInfo(modifier: Modifier = Modifier, task: Task, viewState: ViewSt
                 )
             }
 
-            ActionSheetItem(
-                text = {
-                    Text(text = "Source · $extractorKey", style = MaterialTheme.typography.titleSmall)
-                    Text(text = url, style = MaterialTheme.typography.bodySmall)
-                },
-                leadingIcon = { Icon(imageVector = Icons.Outlined.Link, contentDescription = null) },
-            )
+            val safeUrl = url.ifBlank { task.url }
+            val safeSource = extractorKey.takeIf { it.isNotBlank() && it != "null" }
+            if (safeSource != null || safeUrl.isNotBlank()) {
+                ActionSheetItem(
+                    text = {
+                        Text(
+                            text = if (safeSource != null) stringResource(R.string.source_label, safeSource)
+                            else stringResource(R.string.video_url),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        if (safeUrl.isNotBlank()) {
+                            Text(text = safeUrl, style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    leadingIcon = { Icon(imageVector = Icons.Outlined.Link, contentDescription = null) },
+                )
+            }
         }
     }
 }

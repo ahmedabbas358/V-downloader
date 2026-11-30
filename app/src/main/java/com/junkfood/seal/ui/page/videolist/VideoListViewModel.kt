@@ -11,6 +11,12 @@ import com.junkfood.seal.database.backup.BackupUtil.decodeToBackup
 import com.junkfood.seal.database.objects.DownloadedVideoInfo
 import com.junkfood.seal.util.DatabaseUtil
 import com.junkfood.seal.util.FileUtil.getFileSize
+import com.junkfood.seal.util.LIBRARY_GRID_VIEW
+import com.junkfood.seal.util.LIBRARY_SORT_OPTION
+import com.junkfood.seal.util.PreferenceUtil.getBoolean
+import com.junkfood.seal.util.PreferenceUtil.getInt
+import com.junkfood.seal.util.PreferenceUtil.updateBoolean
+import com.junkfood.seal.util.PreferenceUtil.updateInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -96,6 +102,34 @@ class VideoListViewModel : ViewModel() {
         }
     }
 
+    fun updateSortOption(option: Int) {
+        LIBRARY_SORT_OPTION.updateInt(option)
+        mutableStateFlow.update { it.copy(sortOption = option) }
+    }
+
+    fun toggleGridView() {
+        val next = !viewState.isGridView
+        LIBRARY_GRID_VIEW.updateBoolean(next)
+        mutableStateFlow.update { it.copy(isGridView = next) }
+    }
+
+    fun cleanMissingEntries(
+        infoList: List<DownloadedVideoInfo>,
+        fileSizeMap: Map<Int, Long>,
+        onComplete: (Int) -> Unit,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val missing = infoList.filter { info ->
+                val recordedSize = fileSizeMap[info.id]
+                if (recordedSize != null) recordedSize <= 0L else info.videoPath.getFileSize() <= 0L
+            }
+            if (missing.isNotEmpty()) {
+                DatabaseUtil.deleteInfoList(infoList = missing, deleteFile = false)
+            }
+            withContext(Dispatchers.Main) { onComplete(missing.size) }
+        }
+    }
+
     fun importBackupFromUri(context: Context, uri: Uri, onComplete: suspend (Int) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             var res = 0
@@ -146,5 +180,7 @@ class VideoListViewModel : ViewModel() {
         val audioFilter: Boolean = false,
         val isSearching: Boolean = false,
         val searchText: String = "",
+        val sortOption: Int = LIBRARY_SORT_OPTION.getInt(),
+        val isGridView: Boolean = LIBRARY_GRID_VIEW.getBoolean(),
     )
 }

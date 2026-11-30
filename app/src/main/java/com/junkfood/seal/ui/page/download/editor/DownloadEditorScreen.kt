@@ -165,7 +165,13 @@ private fun SubtitleLanguageSection(
     var expanded by remember { mutableStateOf(false) }
     val allLanguagesLabel = stringResource(R.string.all_languages)
     val selected = config.subtitleLanguage.orEmpty()
-    val languages = listOf("", "ar", "en", "fr", "es", "de", "tr", "ja")
+    val displayValue =
+        if (selected.isBlank() || selected.equals("all", ignoreCase = true)) {
+            allLanguagesLabel
+        } else {
+            selected
+        }
+    val languages = listOf("", "en.*,.*-orig", "ar", "en", "fr", "es", "de", "tr", "ja")
 
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
@@ -184,8 +190,13 @@ private fun SubtitleLanguageSection(
                 onExpandedChange = { expanded = it },
             ) {
                 OutlinedTextField(
-                    value = selected,
-                    onValueChange = { onConfigChange(config.copy(subtitleLanguage = it)) },
+                    value = displayValue,
+                    onValueChange = { input ->
+                        val normalized =
+                            if (input == allLanguagesLabel || input.equals("all", ignoreCase = true)) ""
+                            else input
+                        onConfigChange(config.copy(subtitleLanguage = normalized))
+                    },
                     placeholder = { Text(allLanguagesLabel) },
                     label = { Text(stringResource(R.string.select_language)) },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },

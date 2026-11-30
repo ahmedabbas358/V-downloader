@@ -122,7 +122,7 @@ fun SubtitlePreference(onNavigateBack: () -> Unit) {
                     PreferenceItem(
                         title = stringResource(id = R.string.subtitle_language),
                         icon = Icons.Outlined.Language,
-                        description = subtitleLang.ifBlank { stringResource(R.string.all_languages) },
+                        description = com.junkfood.seal.util.PreferenceStrings.getSubtitleLanguageDesc(subtitleLang),
                         onClick = { showLanguageDialog = true },
                     )
                 }

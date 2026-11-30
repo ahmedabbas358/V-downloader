@@ -77,6 +77,7 @@ fun FormatVideoPreview(
     isClippingVideo: Boolean,
     isClippingAvailable: Boolean = false,
     isSplitByChapterAvailable: Boolean = false,
+    isRenamingAvailable: Boolean = true,
     onRename: () -> Unit = {},
     onOpenThumbnail: () -> Unit = {},
     onClippingToggled: () -> Unit = {},
@@ -147,22 +148,26 @@ fun FormatVideoPreview(
                 onDismissRequest = { expanded = false },
                 scrollState = rememberScrollState(),
             ) {
-                DropdownMenuItem(
-                    leadingIcon = { Icon(imageVector = Icons.Outlined.Edit, null) },
-                    text = { Text(text = stringResource(id = R.string.rename)) },
-                    onClick = {
-                        onRename()
-                        expanded = false
-                    },
-                )
-                DropdownMenuItem(
-                    leadingIcon = { Icon(imageVector = Icons.Outlined.Image, null) },
-                    text = { Text(text = stringResource(id = R.string.thumbnail)) },
-                    onClick = {
-                        onOpenThumbnail()
-                        expanded = false
-                    },
-                )
+                if (isRenamingAvailable) {
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(imageVector = Icons.Outlined.Edit, null) },
+                        text = { Text(text = stringResource(id = R.string.rename)) },
+                        onClick = {
+                            onRename()
+                            expanded = false
+                        },
+                    )
+                }
+                if (thumbnailUrl.isNotBlank()) {
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(imageVector = Icons.Outlined.Image, null) },
+                        text = { Text(text = stringResource(id = R.string.thumbnail)) },
+                        onClick = {
+                            onOpenThumbnail()
+                            expanded = false
+                        },
+                    )
+                }
                 if (isClippingAvailable && !isClippingVideo && !isSplittingVideo) {
                     DropdownMenuItem(
                         leadingIcon = { Icon(Icons.Outlined.ContentCut, null) },

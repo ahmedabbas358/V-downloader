@@ -45,4 +45,10 @@ class SocialMediaUrlNormalizerTest {
         val normalized = SocialMediaUrlNormalizer.normalizeUrl(input)
         assertEquals("https://music.youtube.com/watch?v=abc123", normalized)
     }
+
+    @Test
+    fun `silent shared text matching returns empty without toasting for ordinary copied text`() {
+        val result = matchUrlFromSharedText("هذا نص عربي منسوخ من تطبيق آخر بدون أي روابط 12345")
+        assertEquals("", result)
+    }
 }

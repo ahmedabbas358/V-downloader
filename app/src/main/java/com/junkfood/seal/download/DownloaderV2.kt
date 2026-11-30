@@ -50,6 +50,8 @@ interface DownloaderV2 {
     fun isMeteredNetworkBlocked(): Boolean = false
 
     fun allowCellularOnceAndProcessQueue() = Unit
+
+    fun flushBackup() = Unit
 }
 
 internal object FakeDownloaderV2 : DownloaderV2 {
@@ -116,4 +118,7 @@ class DownloaderV2Impl(
 
     override fun allowCellularOnceAndProcessQueue() =
         engine.allowCellularOnceAndProcessQueue()
+
+    override fun flushBackup() =
+        engine.flushBackup()
 }

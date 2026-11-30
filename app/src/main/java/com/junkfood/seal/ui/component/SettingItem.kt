@@ -32,7 +32,7 @@ fun SettingTitle(text: String) {
 fun SettingItem(title: String, description: String, icon: ImageVector?, onClick: () -> Unit) {
     Surface(modifier = Modifier.clickable { onClick() }) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             icon?.let {
@@ -49,7 +49,7 @@ fun SettingItem(title: String, description: String, icon: ImageVector?, onClick:
                 Text(
                     text = title,
                     maxLines = 1,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     overflow = TextOverflow.Ellipsis,
                 )

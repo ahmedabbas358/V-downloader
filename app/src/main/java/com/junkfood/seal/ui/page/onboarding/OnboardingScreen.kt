@@ -752,7 +752,10 @@ fun SmartPermissionsPage(onFinished: () -> Unit) {
                                             }
                                         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                             if (com.junkfood.seal.App.isPlayStoreBuild()) {
-                                                storageLauncher.launch(PermissionManager.getRequiredStoragePermissions())
+                                                val perms = PermissionManager.getRequiredStoragePermissions()
+                                                if (perms.isNotEmpty()) {
+                                                    storageLauncher.launch(perms)
+                                                }
                                             } else {
                                                 PermissionManager.openStoragePermissionSettings(context)
                                             }

@@ -86,6 +86,17 @@ fun InteractionPreferencePage(modifier: Modifier = Modifier, onBack: () -> Unit)
                     com.junkfood.seal.util.ENABLE_EXPERIMENTAL_FEATURES.updateBoolean(builtInPlayer)
                 }
             }
+
+            item {
+                val isAmbientLighting = com.junkfood.seal.ui.common.LocalAmbientLighting.current
+                com.junkfood.seal.ui.component.PreferenceSwitch(
+                    title = stringResource(id = R.string.ambient_lighting),
+                    description = stringResource(id = R.string.ambient_lighting_desc),
+                    isChecked = isAmbientLighting,
+                ) {
+                    com.junkfood.seal.util.PreferenceUtil.switchAmbientLighting()
+                }
+            }
         }
     }
 

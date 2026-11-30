@@ -1,0 +1,88 @@
+package com.junkfood.seal.ui.theme
+
+import androidx.compose.ui.graphics.Color
+import io.material.hct.Hct
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class YouTubeThemeAndAmbientTest {
+
+    @Test
+    fun buildYouTubeColorScheme_lightModeUsesPureWhiteSurfacesAndDarkInk() {
+        val scheme = buildYouTubeColorScheme(isDarkTheme = false, isHighContrast = false)
+        assertEquals(Color(0xFFFFFFFF), scheme.background)
+        assertEquals(Color(0xFFFFFFFF), scheme.surface)
+        assertEquals(Color(0xFF0F0F0F), scheme.onBackground)
+        assertEquals(Color(0xFF0F0F0F), scheme.onSurface)
+        assertEquals(Color(0xFFF2F2F2), scheme.surfaceContainer)
+    }
+
+    @Test
+    fun buildYouTubeColorScheme_darkAndHighContrastUseCharcoalAndOledBlack() {
+        val standardDark = buildYouTubeColorScheme(isDarkTheme = true, isHighContrast = false)
+        assertEquals(Color(0xFF0F0F0F), standardDark.background)
+        assertEquals(Color(0xFF0F0F0F), standardDark.surface)
+        assertEquals(Color(0xFF212121), standardDark.surfaceContainer)
+        assertEquals(Color(0xFFF1F1F1), standardDark.onBackground)
+
+        val oledDark = buildYouTubeColorScheme(isDarkTheme = true, isHighContrast = true)
+        assertEquals(Color(0xFF000000), oledDark.background)
+        assertEquals(Color(0xFF000000), oledDark.surface)
+        assertEquals(Color(0xFF1A1A1A), oledDark.surfaceContainer)
+        assertEquals(Color(0xFFF1F1F1), oledDark.onBackground)
+    }
+
+    @Test
+    fun extractDominantAmbientPairFromPixels_emptyAndNeutralFallbackSafely() {
+        val fallback = 0xFF336699.toInt()
+        assertEquals(
+            fallback to fallback,
+            AmbientColorExtractor.extractDominantAmbientPairFromPixels(
+                pixels = intArrayOf(),
+                isDarkTheme = true,
+                fallbackColorArgb = fallback,
+            ),
+        )
+
+        val greyPixels = IntArray(64) { 0xFF808080.toInt() }
+        assertEquals(
+            fallback to fallback,
+            AmbientColorExtractor.extractDominantAmbientPairFromPixels(
+                pixels = greyPixels,
+                isDarkTheme = false,
+                fallbackColorArgb = fallback,
+            ),
+        )
+    }
+
+    @Test
+    fun extractDominantAmbientPairFromPixels_vibrantPixelsYieldThemeAppropriateHctGlow() {
+        val redBluePixels = IntArray(100) { idx ->
+            if (idx < 75) 0xFFFF2222.toInt() else 0xFF1E88E5.toInt()
+        }
+        val fallback = 0xFF444444.toInt()
+
+        val (darkPrimary, darkSecondary) =
+            AmbientColorExtractor.extractDominantAmbientPairFromPixels(
+                pixels = redBluePixels,
+                isDarkTheme = true,
+                fallbackColorArgb = fallback,
+            )
+        assertNotEquals(fallback, darkPrimary)
+        val darkHct = Hct.fromInt(darkPrimary)
+        assertTrue("Dark ambient primary tone should stay rich & subdued", darkHct.tone in 35.0..65.0)
+        assertTrue("Dark ambient chroma should be saturated", darkHct.chroma >= 30.0)
+        assertNotEquals(darkPrimary, darkSecondary)
+
+        val (lightPrimary, _) =
+            AmbientColorExtractor.extractDominantAmbientPairFromPixels(
+                pixels = redBluePixels,
+                isDarkTheme = false,
+                fallbackColorArgb = fallback,
+            )
+        val lightHct = Hct.fromInt(lightPrimary)
+        assertTrue("Light ambient tone should be bright/airy", lightHct.tone >= 65.0)
+    }
+}

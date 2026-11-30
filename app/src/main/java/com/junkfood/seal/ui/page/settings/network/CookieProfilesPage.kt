@@ -120,7 +120,7 @@ fun CookieProfilePage(
     val clipboardManager = LocalClipboardManager.current
     val state by cookiesViewModel.stateFlow.collectAsStateWithLifecycle()
     var showClearCookieDialog by remember { mutableStateOf(false) }
-    var isCookieEnabled by remember { mutableStateOf(COOKIES.getBoolean()) }
+    var isCookieEnabled by COOKIES.booleanState
     val cookieManager = CookieManager.getInstance()
     var showHelpDialog by remember { mutableStateOf(false) }
     val view = LocalView.current

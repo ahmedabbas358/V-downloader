@@ -23,6 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.junkfood.seal.R
@@ -33,9 +37,11 @@ fun SealSearchBar(
     modifier: Modifier = Modifier,
     text: String,
     placeholderText: String,
+    autoFocus: Boolean = true,
     onValueChange: (String) -> Unit,
 ) {
     val view = LocalView.current
+    val focusManager = LocalFocusManager.current
 
     Surface(
         modifier = modifier.widthIn(360.dp, 720.dp),
@@ -49,30 +55,45 @@ fun SealSearchBar(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            SealAutoFocusTextField(
-                value = text,
-                onValueChange = onValueChange,
-                placeholder = { Text(text = placeholderText) },
-                modifier = Modifier.weight(1f),
-                contentDescription = stringResource(id = R.string.search),
-                trailingIcon = {
-                    if (text.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                onValueChange("")
-                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            }
-                        ) {
-                            Icon(
-                                modifier = Modifier.size(24.dp),
-                                imageVector = Icons.Outlined.Clear,
-                                contentDescription = stringResource(id = R.string.clear),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+            val trailing: @Composable () -> Unit = {
+                if (text.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            onValueChange("")
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         }
+                    ) {
+                        Icon(
+                            modifier = Modifier.size(24.dp),
+                            imageVector = Icons.Outlined.Clear,
+                            contentDescription = stringResource(id = R.string.clear),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                },
-            )
+                }
+            }
+            if (autoFocus) {
+                SealAutoFocusTextField(
+                    value = text,
+                    onValueChange = onValueChange,
+                    placeholder = { Text(text = placeholderText) },
+                    modifier = Modifier.weight(1f),
+                    contentDescription = stringResource(id = R.string.search),
+                    trailingIcon = trailing,
+                )
+            } else {
+                SealTextField(
+                    value = text,
+                    onValueChange = onValueChange,
+                    placeholder = { Text(text = placeholderText) },
+                    modifier = Modifier.weight(1f),
+                    contentDescription = stringResource(id = R.string.search),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                    trailingIcon = trailing,
+                )
+            }
         }
     }
 }

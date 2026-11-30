@@ -197,7 +197,7 @@ fun VideoClipDialog(
         )
     }
 
-    var error by remember(fromMin.text, toMin, fromSec, toSec) { mutableStateOf(false) }
+    var error by remember(fromMin.text, toMin.text, fromSec.text, toSec.text) { mutableStateOf(false) }
     val valueIntRange = valueRange.toIntRange()
 
     val start = stringResource(id = R.string.clip_start)
@@ -286,7 +286,7 @@ fun VideoClipDialog(
                             onValueChange = { if (it.text.isDigitsOnly()) toMin = it },
                             keyboardOptions =
                                 KeyboardOptions(
-                                    keyboardType = KeyboardType.NumberPassword,
+                                    keyboardType = KeyboardType.Number,
                                     imeAction = ImeAction.Next,
                                 ),
                             singleLine = true,
@@ -312,6 +312,14 @@ fun VideoClipDialog(
                             isError = error,
                         )
                     }
+                }
+                if (error) {
+                    Text(
+                        text = stringResource(R.string.invalid_clip_time_range),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
             }
         },
@@ -357,7 +365,7 @@ fun SliderPreview() {
 }
 
 private fun convertToSecs(min: String, sec: String): Int {
-    return if (sec.isNumberInRange(0, 60)) {
+    return if (sec.isNumberInRange(0, 59)) {
         if (min.isNumberInRange(0, Int.MAX_VALUE)) {
             min.toInt() * 60 + sec.toInt()
         } else -1

@@ -12,11 +12,16 @@ import com.junkfood.seal.download.engine.postprocess.PostDownloadCoordinator
 
 import com.junkfood.seal.download.engine.subtitle.SubtitleManager
 import com.junkfood.seal.util.DownloadUtil
+import com.junkfood.seal.util.FileUtil.getSdcardTempDir
 import com.junkfood.seal.util.VideoInfo
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLResponse
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -124,8 +129,10 @@ object DownloadTaskExecutor {
         var result: Result<VideoInfo>? = null
 
         while (retryCount <= maxRetries) {
+            currentCoroutineContext().ensureActive()
             if (retryCount > 0) {
                 delay((1000L * retryCount).coerceAtMost(3000L))
+                currentCoroutineContext().ensureActive()
             }
 
             val executionRes = DownloadUtil.fetchVideoInfoFromUrl(
@@ -136,12 +143,13 @@ object DownloadTaskExecutor {
             )
 
             if (executionRes.isSuccess) {
+                currentCoroutineContext().ensureActive()
                 result = executionRes
                 break
             } else {
                 val th = executionRes.exceptionOrNull()
-                if (th is YoutubeDL.CanceledException) {
-                    result = executionRes
+                if (th is YoutubeDL.CanceledException || th is CancellationException || !currentCoroutineContext().isActive) {
+                    result = Result.failure(th ?: YoutubeDL.CanceledException())
                     break
                 }
                 if (retryCount == maxRetries) {
@@ -194,13 +202,18 @@ object DownloadTaskExecutor {
                 videoInfo = videoInfo,
                 taskUrl = sourcePlaylistUrl.ifBlank { task.url }
             )
-            targetDir.mkdirs()
+            val destinationDir = if (task.preferences.sdcard) {
+                appContext.getSdcardTempDir(videoInfo.id)
+            } else {
+                targetDir
+            }
+            destinationDir.mkdirs()
 
             val subtitleRes = SubtitleManager.downloadSubtitles(
                 url = videoInfo.originalUrl ?: videoInfo.webpageUrl ?: task.url,
                 videoInfo = videoInfo,
                 preferences = task.preferences,
-                destinationDir = targetDir,
+                destinationDir = destinationDir,
                 playlistIndex = playlistItem,
                 onProgress = { progress ->
                     onProgressUpdate(progress.progress, progress.statusMessage)
@@ -213,7 +226,7 @@ object DownloadTaskExecutor {
                     PostDownloadCoordinator.handleDownloadCompletion(
                         preferences = task.preferences,
                         videoInfo = videoInfo,
-                        downloadPath = targetDir.absolutePath,
+                        downloadPath = destinationDir.absolutePath,
                         sdcardUri = task.preferences.sdcardUri,
                         playlistItem = playlistItem,
                         fallbackPlaylistTitle = fallbackPlaylistTitle,
@@ -281,8 +294,8 @@ object DownloadTaskExecutor {
 
         if (downloadExecResult.isFailure) {
             val error = downloadExecResult.exceptionOrNull()
-            if (error is YoutubeDL.CanceledException) {
-                return@withContext Result.failure(error)
+            if (error is YoutubeDL.CanceledException || error is CancellationException || !currentCoroutineContext().isActive) {
+                return@withContext Result.failure(error ?: YoutubeDL.CanceledException())
             }
 
             // SponsorBlock post-processor error — media was already saved, continue
@@ -338,8 +351,12 @@ object DownloadTaskExecutor {
                     )
                 }
                 if (retryResult.isFailure) {
+                    val retryErr = retryResult.exceptionOrNull()
+                    if (retryErr is YoutubeDL.CanceledException || retryErr is CancellationException || !currentCoroutineContext().isActive) {
+                        return@withContext Result.failure(retryErr ?: YoutubeDL.CanceledException())
+                    }
                     return@withContext Result.failure(
-                        retryResult.exceptionOrNull() ?: IllegalStateException(appContext.getString(com.junkfood.seal.R.string.download_failed_generic))
+                        retryErr ?: IllegalStateException(appContext.getString(com.junkfood.seal.R.string.download_failed_generic))
                     )
                 }
             } else if (error?.message?.contains("Video is private", ignoreCase = true) == true ||
@@ -382,8 +399,12 @@ object DownloadTaskExecutor {
                     )
                 }
                 if (retryClientResult.isFailure) {
+                    val clientErr = retryClientResult.exceptionOrNull()
+                    if (clientErr is YoutubeDL.CanceledException || clientErr is CancellationException || !currentCoroutineContext().isActive) {
+                        return@withContext Result.failure(clientErr ?: YoutubeDL.CanceledException())
+                    }
                     return@withContext Result.failure(
-                        retryClientResult.exceptionOrNull() ?: error
+                        clientErr ?: error
                     )
                 }
             } else {
@@ -391,6 +412,7 @@ object DownloadTaskExecutor {
             }
         }
 
+        currentCoroutineContext().ensureActive()
         Log.d(TAG, "Download completed. Discovered ${discoveredPaths.size} path(s): $discoveredPaths")
 
         // Post-Download Processing Pipeline

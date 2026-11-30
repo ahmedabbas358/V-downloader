@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Pause
@@ -43,11 +44,13 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -208,57 +211,61 @@ fun VideoListItem(
     onButtonClick: () -> Unit,
 ) {
     val backgroundColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    val contentColor = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
 
-    Row(
-        modifier = modifier.height(IntrinsicSize.Min).background(backgroundColor).combinedClickable(
-            onClick = onButtonClick,
-            onLongClick = onLongClick
-        ),
-        verticalAlignment = Alignment.Top
-    ) {
-        Box(modifier = Modifier) {
-            ListItemImage(modifier = Modifier, thumbnailModel = thumbnailModel, isSubOnly = isSubOnly)
-            VideoInfoLabel(
-                modifier = Modifier.align(Alignment.BottomEnd),
-                durationMs = durationMs,
-                fileSizeApproxBytes = fileSizeApproxBytes,
-                showSize = showSize,
-                showDuration = showDuration,
-                showQuality = showQuality,
-                qualityText = qualityText,
-            )
-            if (isSelected) {
-                Icon(
-                    imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.align(Alignment.TopStart).padding(4.dp).size(20.dp),
+    CompositionLocalProvider(LocalContentColor provides contentColor) {
+        Row(
+            modifier = modifier.height(IntrinsicSize.Min).background(backgroundColor).combinedClickable(
+                onClick = onButtonClick,
+                onLongClick = onLongClick
+            ),
+            verticalAlignment = Alignment.Top
+        ) {
+            Box(modifier = Modifier) {
+                ListItemImage(modifier = Modifier, thumbnailModel = thumbnailModel, isSubOnly = isSubOnly)
+                VideoInfoLabel(
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                    durationMs = durationMs,
+                    fileSizeApproxBytes = fileSizeApproxBytes,
+                    showSize = showSize,
+                    showDuration = showDuration,
+                    showQuality = showQuality,
+                    qualityText = qualityText,
                 )
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.align(Alignment.TopStart).padding(4.dp).size(20.dp),
+                    )
+                }
             }
-        }
-        Box {
-            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-                TitleText(
-                    modifier = Modifier,
-                    title = title,
-                    uploader = uploader,
-                    contentPadding = PaddingValues(),
-                    showSource = showSource,
-                    showDate = showDate,
-                    dateText = dateText,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                stateIndicator?.invoke()
-            }
-            IconButton(
-                onButtonClick,
-                modifier = Modifier.align(Alignment.BottomEnd),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.MoreVert,
-                    contentDescription = stringResource(R.string.show_more_actions),
-                    modifier = Modifier.size(20.dp),
-                )
+            Box {
+                Column(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+                    TitleText(
+                        modifier = Modifier,
+                        title = title,
+                        uploader = uploader,
+                        contentPadding = PaddingValues(),
+                        showSource = showSource,
+                        showDate = showDate,
+                        dateText = dateText,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    stateIndicator?.invoke()
+                }
+                IconButton(
+                    onButtonClick,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MoreVert,
+                        contentDescription = stringResource(R.string.show_more_actions),
+                        tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }
@@ -329,11 +336,15 @@ fun VideoCardV2(
     onLongClick: (() -> Unit)? = null,
     onButtonClick: () -> Unit,
 ) {
+    val isDark = LocalDarkTheme.current.isDarkTheme()
     val containerColor =
         if (isSelected) MaterialTheme.colorScheme.secondaryContainer
         else MaterialTheme.colorScheme.run {
-            if (LocalDarkTheme.current.isDarkTheme()) surfaceContainer else surfaceContainerLowest
+            if (isDark) surfaceContainer else surfaceContainerLowest
         }
+    val contentColor =
+        if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer
+        else MaterialTheme.colorScheme.onSurface
 
     Card(
         modifier = modifier.fillMaxWidth().combinedClickable(
@@ -341,8 +352,12 @@ fun VideoCardV2(
             onLongClick = onLongClick
         ),
         shape = MaterialTheme.shapes.large,
-        border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = when {
+            isSelected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+            !isDark -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            else -> null
+        },
+        colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = contentColor),
     ) {
         Column {
             Box(Modifier.fillMaxWidth()) {
@@ -382,6 +397,7 @@ fun VideoCardV2(
                     Icon(
                         imageVector = Icons.Outlined.MoreVert,
                         contentDescription = stringResource(R.string.show_more_actions),
+                        tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -410,6 +426,7 @@ fun VideoCardV2Preview() {
 
 @Composable
 private fun CardImage(modifier: Modifier = Modifier, thumbnailModel: Any? = null, isSubOnly: Boolean = false) {
+    val hasThumbnail = thumbnailModel?.toString()?.isNotBlank() == true
     if (isSubOnly) {
         Surface(
             modifier =
@@ -428,17 +445,28 @@ private fun CardImage(modifier: Modifier = Modifier, thumbnailModel: Any? = null
                 )
             }
         }
-    } else if (thumbnailModel != null) {
-        AsyncImageImpl(
+    } else if (hasThumbnail) {
+        Box(
             modifier =
                 modifier
-                    .padding()
                     .fillMaxWidth()
-                    .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true),
-            model = thumbnailModel,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-        )
+                    .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.VideoLibrary,
+                contentDescription = null,
+                modifier = Modifier.size(IconSize),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+            )
+            AsyncImageImpl(
+                modifier = Modifier.fillMaxSize(),
+                model = thumbnailModel,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+            )
+        }
     } else {
         Surface(
             modifier =
@@ -447,12 +475,22 @@ private fun CardImage(modifier: Modifier = Modifier, thumbnailModel: Any? = null
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true),
             color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        ) {}
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.VideoLibrary,
+                    contentDescription = null,
+                    modifier = Modifier.size(IconSize),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun ListItemImage(modifier: Modifier = Modifier, thumbnailModel: Any? = null, isSubOnly: Boolean = false) {
+    val hasThumbnail = thumbnailModel?.toString()?.isNotBlank() == true
     if (isSubOnly) {
         Box(
             modifier =
@@ -470,16 +508,29 @@ private fun ListItemImage(modifier: Modifier = Modifier, thumbnailModel: Any? = 
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-    } else if (thumbnailModel != null) {
-        AsyncImageImpl(
-            model = thumbnailModel,
+    } else if (hasThumbnail) {
+        Box(
             modifier =
-                Modifier.width(160.dp)
+                modifier
+                    .width(160.dp)
                     .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
-                    .clip(MaterialTheme.shapes.small),
-            contentScale = ContentScale.Crop,
-            contentDescription = null,
-        )
+                    .clip(MaterialTheme.shapes.small)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.VideoLibrary,
+                contentDescription = null,
+                modifier = Modifier.size(IconSize),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+            )
+            AsyncImageImpl(
+                model = thumbnailModel,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                contentDescription = null,
+            )
+        }
     } else {
         Box(
             modifier =
@@ -489,7 +540,14 @@ private fun ListItemImage(modifier: Modifier = Modifier, thumbnailModel: Any? = 
                     .clip(MaterialTheme.shapes.small)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center
-        ) {}
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.VideoLibrary,
+                contentDescription = null,
+                modifier = Modifier.size(IconSize),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+            )
+        }
     }
 }
 
@@ -511,6 +569,7 @@ private fun TitleText(
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
+            color = LocalContentColor.current,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -854,17 +913,17 @@ fun RestartButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
 private fun PlayVideoButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
     FilledIconButton(
         onClick = onClick,
-        modifier = modifier.size(IconButtonSize),
+        modifier = modifier.size(44.dp),
         colors =
             IconButtonDefaults.filledIconButtonColors(
-                containerColor = ActionButtonContainerColor,
-                contentColor = ActionButtonContentColor,
+                containerColor = Color.Black.copy(alpha = 0.62f),
+                contentColor = Color.White,
             ),
     ) {
         Icon(
             imageVector = Icons.Rounded.PlayArrow,
             contentDescription = stringResource(R.string.open_file),
-            modifier = Modifier.size(IconSize),
+            modifier = Modifier.size(24.dp),
         )
     }
 }
@@ -873,17 +932,17 @@ private fun PlayVideoButton(modifier: Modifier = Modifier, onClick: () -> Unit) 
 private fun SubtitleFileButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
     FilledIconButton(
         onClick = onClick,
-        modifier = modifier.size(IconButtonSize),
+        modifier = modifier.size(44.dp),
         colors =
             IconButtonDefaults.filledIconButtonColors(
-                containerColor = ActionButtonContainerColor,
-                contentColor = ActionButtonContentColor,
+                containerColor = Color.Black.copy(alpha = 0.62f),
+                contentColor = Color.White,
             ),
     ) {
         Icon(
             imageVector = Icons.Outlined.Subtitles,
             contentDescription = stringResource(R.string.open_file),
-            modifier = Modifier.size(IconSize),
+            modifier = Modifier.size(22.dp),
         )
     }
 }

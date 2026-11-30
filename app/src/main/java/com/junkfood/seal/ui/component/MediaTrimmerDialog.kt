@@ -254,10 +254,11 @@ fun MediaTrimmerDialog(
                     scope.launch {
                         isProcessing = true
                         val ext = file.extension
-                        val trimmedName =
-                            if (ext.isNotEmpty()) "${file.nameWithoutExtension}_trimmed.$ext"
-                            else "${file.nameWithoutExtension}_trimmed"
-                        val targetOutput = File(file.parentFile, trimmedName)
+                        val targetOutput = FileUtil.resolveUniqueSiblingFile(
+                            file.parentFile,
+                            "${file.nameWithoutExtension}_trimmed",
+                            ext,
+                        )
                         val result = MediaProcessingEngine.trimMediaLossless(
                             inputFile = file,
                             startFormatted = startTime.trim(),

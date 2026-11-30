@@ -40,6 +40,9 @@ interface VideoInfoDao {
     @Query("SELECT COUNT(*) FROM DownloadedVideoInfo WHERE videoUrl = :url OR videoUrl = :normalizedUrl")
     suspend fun countByUrl(url: String, normalizedUrl: String = url): Int
 
+    @Query("SELECT * FROM DownloadedVideoInfo WHERE videoUrl = :url OR videoUrl = :normalizedUrl ORDER BY id DESC LIMIT 10")
+    suspend fun getDownloadedInfoByUrl(url: String, normalizedUrl: String = url): List<DownloadedVideoInfo>
+
     @Transaction
     suspend fun insertInfoDistinctByPath(
         videoInfo: DownloadedVideoInfo,
@@ -100,6 +103,15 @@ interface VideoInfoDao {
 
     @Query("SELECT * FROM download_operation ORDER BY timestamp DESC")
     fun getDownloadOperationsFlow(): Flow<List<DownloadOperation>>
+
+    @Query(
+        "SELECT * FROM download_operation WHERE status = 'Completed' AND filePath IS NOT NULL AND (url = :url OR url = :normalizedUrl) AND timestamp >= :minTimestamp ORDER BY timestamp DESC LIMIT 1"
+    )
+    suspend fun getRecentCompletedOperationByUrl(
+        url: String,
+        normalizedUrl: String,
+        minTimestamp: Long,
+    ): DownloadOperation?
 
     @Query("DELETE FROM download_operation")
     suspend fun clearDownloadOperations()

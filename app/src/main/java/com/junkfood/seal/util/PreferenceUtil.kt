@@ -93,6 +93,12 @@ const val CELLULAR_DOWNLOAD = "cellular_download"
 const val RATE_LIMIT = "rate_limit"
 const val MAX_RATE = "max_rate"
 private const val HIGH_CONTRAST = "high_contrast"
+private const val YOUTUBE_THEME = "youtube_theme"
+private const val AMBIENT_LIGHTING = "ambient_lighting"
+const val QUEUE_VIEW_OPTIONS = "queue_view_options"
+const val QUEUE_SORT_OPTION = "queue_sort_option"
+const val LIBRARY_GRID_VIEW = "library_grid_view"
+const val LIBRARY_SORT_OPTION = "library_sort_option"
 const val DISABLE_PREVIEW = "disable_preview"
 const val PRIVATE_DIRECTORY = "private_directory"
 const val CROP_ARTWORK = "crop_artwork"
@@ -460,6 +466,8 @@ private val BooleanPreferenceDefaults =
         ENABLE_EXPERIMENTAL_FEATURES to false,
         AUTO_PLAYLIST_SYNC to false,
         ALLOW_REDOWNLOAD to false,
+        AMBIENT_LIGHTING to true,
+        YOUTUBE_THEME to false,
     )
 
 private val IntPreferenceDefaults =
@@ -659,6 +667,8 @@ object PreferenceUtil {
         val isDynamicColorEnabled: Boolean = false,
         val seedColor: Int = DEFAULT_SEED_COLOR,
         val paletteStyleIndex: Int = 0,
+        val isYouTubeThemeEnabled: Boolean = false,
+        val isAmbientLightingEnabled: Boolean = true,
     )
 
     fun getMaxDownloadRate(): String = MAX_RATE.getString()
@@ -675,6 +685,8 @@ object PreferenceUtil {
                     kv.decodeBool(DYNAMIC_COLOR, DynamicColors.isDynamicColorAvailable()),
                 seedColor = kv.decodeInt(THEME_COLOR, DEFAULT_SEED_COLOR),
                 paletteStyleIndex = kv.decodeInt(PALETTE_STYLE, 0),
+                isYouTubeThemeEnabled = kv.decodeBool(YOUTUBE_THEME, false),
+                isAmbientLightingEnabled = kv.decodeBool(AMBIENT_LIGHTING, true),
             )
         )
     val AppSettingsStateFlow = mutableAppSettingsStateFlow.asStateFlow()
@@ -713,8 +725,38 @@ object PreferenceUtil {
         enabled: Boolean = !mutableAppSettingsStateFlow.value.isDynamicColorEnabled
     ) {
         applicationScope.launch(Dispatchers.IO) {
-            mutableAppSettingsStateFlow.update { it.copy(isDynamicColorEnabled = enabled) }
+            mutableAppSettingsStateFlow.update {
+                it.copy(
+                    isDynamicColorEnabled = enabled,
+                    isYouTubeThemeEnabled = if (enabled) false else it.isYouTubeThemeEnabled,
+                )
+            }
             kv.encode(DYNAMIC_COLOR, enabled)
+            if (enabled) kv.encode(YOUTUBE_THEME, false)
+        }
+    }
+
+    fun switchYouTubeTheme(
+        enabled: Boolean = !mutableAppSettingsStateFlow.value.isYouTubeThemeEnabled
+    ) {
+        applicationScope.launch(Dispatchers.IO) {
+            mutableAppSettingsStateFlow.update {
+                it.copy(
+                    isYouTubeThemeEnabled = enabled,
+                    isDynamicColorEnabled = if (enabled) false else it.isDynamicColorEnabled,
+                )
+            }
+            kv.encode(YOUTUBE_THEME, enabled)
+            if (enabled) kv.encode(DYNAMIC_COLOR, false)
+        }
+    }
+
+    fun switchAmbientLighting(
+        enabled: Boolean = !mutableAppSettingsStateFlow.value.isAmbientLightingEnabled
+    ) {
+        applicationScope.launch(Dispatchers.IO) {
+            mutableAppSettingsStateFlow.update { it.copy(isAmbientLightingEnabled = enabled) }
+            kv.encode(AMBIENT_LIGHTING, enabled)
         }
     }
 
@@ -936,10 +978,23 @@ object PreferenceStrings {
         }
     }
 
+    fun isAllSubtitleLanguages(raw: String): Boolean =
+        raw.isBlank() || raw.equals("all", ignoreCase = true)
+
+    fun formatSubtitleLanguage(raw: String, allLanguagesLabel: String): String =
+        if (isAllSubtitleLanguages(raw)) allLanguagesLabel else raw
+
+    fun formatSubtitleLanguage(raw: String, appContext: Context): String =
+        formatSubtitleLanguage(raw, appContext.getString(R.string.all_languages))
+
+    @Composable
+    fun getSubtitleLanguageDesc(raw: String): String =
+        formatSubtitleLanguage(raw, stringResource(R.string.all_languages))
+
     @Composable
     fun getSubtitlePresetText(preferences: DownloadUtil.DownloadPreferences): String {
         return with(preferences) {
-            val lang = subtitleLanguage.ifEmpty { stringResource(R.string.all_languages) }
+            val lang = getSubtitleLanguageDesc(subtitleLanguage)
             val formatStr = getSubtitleConversionFormat(convertSubtitle)
             stringResource(id = R.string.subtitle_language) + " ($lang) • $formatStr"
         }

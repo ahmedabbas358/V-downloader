@@ -93,10 +93,9 @@ fun matchUrlFromClipboard(string: String, isMatchingMultiLink: Boolean = false):
     }
 }
 
-fun matchUrlFromSharedText(s: String): String {
+fun matchUrlFromSharedText(s: String, showToastOnFailure: Boolean = false): String {
     findURLsFromString(s, true).joinToString(separator = "\n").run {
-        if (isEmpty()) ToastUtil.makeToast(R.string.share_fail_msg)
-        //            else makeToast(R.string.share_success_msg)
+        if (isEmpty() && showToastOnFailure) ToastUtil.makeToast(R.string.share_fail_msg)
         return this
     }
 }

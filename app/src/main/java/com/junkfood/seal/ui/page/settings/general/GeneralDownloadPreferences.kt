@@ -125,14 +125,14 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
     val downloadSubtitle by SUBTITLE.booleanState
 
     var displayErrorReport by DEBUG.booleanState
-    var downloadPlaylist by remember { mutableStateOf(PLAYLIST.getBoolean()) }
-    var playlistNumbering by remember { mutableStateOf(PLAYLIST_NUMBERING.getBoolean()) }
-    var isSponsorBlockEnabled by remember { mutableStateOf(SPONSORBLOCK.getBoolean()) }
-    var downloadNotification by remember { mutableStateOf(NOTIFICATION.getBoolean()) }
+    var downloadPlaylist by PLAYLIST.booleanState
+    var playlistNumbering by PLAYLIST_NUMBERING.booleanState
+    var isSponsorBlockEnabled by SPONSORBLOCK.booleanState
+    var downloadNotification by NOTIFICATION.booleanState
 
-    var isPrivateModeEnabled by remember { mutableStateOf(PRIVATE_MODE.getBoolean()) }
+    var isPrivateModeEnabled by PRIVATE_MODE.booleanState
 
-    var isPreviewDisabled by remember { mutableStateOf(DISABLE_PREVIEW.getBoolean()) }
+    var isPreviewDisabled by DISABLE_PREVIEW.booleanState
     var isNotificationPermissionGranted by remember {
         mutableStateOf(NotificationUtil.areNotificationsEnabled())
     }
@@ -181,7 +181,7 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
             )
         },
         content = {
-            val isCustomCommandEnabled by remember { mutableStateOf(CUSTOM_COMMAND.getBoolean()) }
+            val isCustomCommandEnabled by CUSTOM_COMMAND.booleanState
             LazyColumn(modifier = Modifier, contentPadding = it) {
                 //                item {
                 //                    SettingTitle(text = stringResource(id =
@@ -312,7 +312,7 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
                 }
 
                 item {
-                    var thumbnailSwitch by remember { mutableStateOf(THUMBNAIL.getBoolean()) }
+                    var thumbnailSwitch by THUMBNAIL.booleanState
                     PreferenceSwitch(
                         title = stringResource(id = R.string.create_thumbnail),
                         description = stringResource(id = R.string.create_thumbnail_summary),

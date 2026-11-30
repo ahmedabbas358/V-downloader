@@ -57,6 +57,7 @@ object DownloadUtil {
     fun getPlaylistOrVideoInfo(
         playlistURL: String,
         downloadPreferences: DownloadPreferences = DownloadPreferences.createFromPreferences(),
+        taskKey: String = playlistURL,
     ): Result<YoutubeDLInfo> =
         YoutubeDL.runCatching {
             ToastUtil.makeToastSuspend(context.getString(R.string.fetching_playlist_info))
@@ -66,7 +67,7 @@ object DownloadUtil {
                 playlistIndex = null,
                 isFlatPlaylist = true,
             )
-            execute(request, playlistURL).out.run {
+            execute(request, taskKey).out.run {
                 val playlistInfo = jsonFormat.decodeFromString<PlaylistResult>(this)
                 if (playlistInfo.type != "playlist") {
                     jsonFormat.decodeFromString<VideoInfo>(this)
@@ -150,6 +151,7 @@ object DownloadUtil {
         if (result.isFailure) {
             val th = result.exceptionOrNull()
             if (th !is YoutubeDL.CanceledException &&
+                th !is kotlinx.coroutines.CancellationException &&
                 (th?.message?.contains("Video is private", ignoreCase = true) == true ||
                  th?.message?.contains("Private video", ignoreCase = true) == true ||
                  th?.message?.contains("Sign in", ignoreCase = true) == true)) {
@@ -311,8 +313,9 @@ object DownloadUtil {
             fun createFromPreferences(): DownloadPreferences {
                 val downloadSubtitle = SUBTITLE.getBoolean()
                 val embedSubtitle = EMBED_SUBTITLE.getBoolean()
+                val isSubtitleMode = PreferenceUtil.getDownloadType() == DownloadType.Subtitle
                 return DownloadPreferences(
-                    skipDownload = false,
+                    skipDownload = isSubtitleMode,
                     extractAudio = EXTRACT_AUDIO.getBoolean(),
                     createThumbnail = THUMBNAIL.getBoolean(),
                     downloadPlaylist = PLAYLIST.getBoolean(),

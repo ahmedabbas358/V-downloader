@@ -73,19 +73,6 @@ private fun formatPreviewTimestamp(ms: Long, separator: String): String {
 private fun String.parseLocaleDouble(): Double? =
     trim().replace(',', '.').toDoubleOrNull()
 
-private fun resolveUniqueSiblingFile(dir: File?, baseName: String, ext: String): File {
-    val cleanExt = ext.trimStart('.')
-    val first = File(dir, "$baseName.$cleanExt")
-    if (!first.exists()) return first
-    var idx = 1
-    while (idx < 10_000) {
-        val candidate = File(dir, "${baseName}_$idx.$cleanExt")
-        if (!candidate.exists()) return candidate
-        idx++
-    }
-    return File(dir, "${baseName}_${System.currentTimeMillis()}.$cleanExt")
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SubtitleAdjustDialog(
@@ -317,7 +304,7 @@ fun SubtitleAdjustDialog(
                         onClick = {
                             scope.launch {
                                 isProcessing = true
-                                val vttFile = resolveUniqueSiblingFile(
+                                val vttFile = FileUtil.resolveUniqueSiblingFile(
                                     file.parentFile,
                                     file.nameWithoutExtension,
                                     "vtt",
@@ -346,7 +333,7 @@ fun SubtitleAdjustDialog(
                         onClick = {
                             scope.launch {
                                 isProcessing = true
-                                val srtFile = resolveUniqueSiblingFile(
+                                val srtFile = FileUtil.resolveUniqueSiblingFile(
                                     file.parentFile,
                                     file.nameWithoutExtension,
                                     "srt",
@@ -383,7 +370,7 @@ fun SubtitleAdjustDialog(
                     }
                     val ms = (sec * 1000).toLong()
                     val outputTarget = if (saveAsCopy) {
-                        resolveUniqueSiblingFile(
+                        FileUtil.resolveUniqueSiblingFile(
                             file.parentFile,
                             "${file.nameWithoutExtension}_synced",
                             file.extension,

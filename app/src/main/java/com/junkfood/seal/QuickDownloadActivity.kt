@@ -49,7 +49,7 @@ class QuickDownloadActivity : ComponentActivity() {
                 as? android.content.ClipboardManager ?: return null
         if (!clipboardManager.hasPrimaryClip()) return null
         val text = clipboardManager.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
-        return matchUrlFromSharedText(text).takeIf { it.isNotBlank() }
+        return matchUrlFromSharedText(text, showToastOnFailure = false).takeIf { it.isNotBlank() }
     }
 
     private fun Intent.getSharedURL(): String? {
@@ -87,9 +87,12 @@ class QuickDownloadActivity : ComponentActivity() {
 
         val launchedFromQuickTile = intent?.action == "com.junkfood.seal.action.QUICK_DOWNLOAD"
         if (sharedUrlCached.isEmpty() && !launchedFromQuickTile) {
+            val failMsg =
+                if (intent?.action == Intent.ACTION_SEND) R.string.share_fail_msg
+                else R.string.paste_fail_msg
             android.widget.Toast.makeText(
                 this,
-                getString(R.string.paste_fail_msg),
+                getString(failMsg),
                 android.widget.Toast.LENGTH_SHORT,
             ).show()
             finish()

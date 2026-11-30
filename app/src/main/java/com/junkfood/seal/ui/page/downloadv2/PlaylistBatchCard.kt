@@ -168,7 +168,8 @@ fun PlaylistBatchCard(
             )
             .animateContentSize(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
@@ -216,6 +217,7 @@ fun PlaylistBatchCard(
                             text = cleanPlaylistTitle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -445,6 +447,7 @@ fun PlaylistBatchCard(
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -670,6 +673,7 @@ fun PlaylistBatchCard(
                                 isItemError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
                                 else -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.6f)
                             },
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {

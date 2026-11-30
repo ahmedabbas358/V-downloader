@@ -114,6 +114,67 @@ data class FixedColorRoles(
             )
 
         @Stable
+        internal fun forTheme(
+            colorScheme: ColorScheme,
+            palettes: TonalPalettes,
+            isDarkTheme: Boolean,
+            isYouTubeTheme: Boolean,
+        ): FixedColorRoles {
+            if (isYouTubeTheme) {
+                return if (isDarkTheme) {
+                    FixedColorRoles(
+                        primaryFixed = colorScheme.primaryContainer,
+                        primaryFixedDim = colorScheme.primary,
+                        onPrimaryFixed = colorScheme.onPrimaryContainer,
+                        onPrimaryFixedVariant = colorScheme.onPrimaryContainer,
+                        secondaryFixed = colorScheme.surfaceContainerHigh,
+                        secondaryFixedDim = colorScheme.surfaceContainerHighest,
+                        onSecondaryFixed = Color(0xFF0F0F0F),
+                        onSecondaryFixedVariant = colorScheme.onSurface,
+                        tertiaryFixed = Color(0xFF2B2B2B),
+                        tertiaryFixedDim = Color(0xFF3A3A3A),
+                        onTertiaryFixed = Color(0xFFF1F1F1),
+                        onTertiaryFixedVariant = colorScheme.onSurface,
+                    )
+                } else {
+                    FixedColorRoles(
+                        primaryFixed = colorScheme.primaryContainer,
+                        primaryFixedDim = colorScheme.primary,
+                        onPrimaryFixed = colorScheme.onPrimaryContainer,
+                        onPrimaryFixedVariant = colorScheme.onPrimaryContainer,
+                        secondaryFixed = colorScheme.surfaceContainer,
+                        secondaryFixedDim = colorScheme.surfaceContainerHigh,
+                        onSecondaryFixed = Color(0xFF0F0F0F),
+                        onSecondaryFixedVariant = colorScheme.onSurface,
+                        tertiaryFixed = Color(0xFF0F0F0F),
+                        tertiaryFixedDim = Color(0xFF272727),
+                        onTertiaryFixed = Color(0xFFFFFFFF),
+                        onTertiaryFixedVariant = Color(0xFFFFFFFF),
+                    )
+                }
+            }
+            if (isDarkTheme) {
+                return with(palettes) {
+                    FixedColorRoles(
+                        primaryFixed = accent1(30.0),
+                        primaryFixedDim = accent1(40.0),
+                        onPrimaryFixed = accent1(90.0),
+                        onPrimaryFixedVariant = accent1(90.0),
+                        secondaryFixed = colorScheme.surfaceContainerHigh,
+                        secondaryFixedDim = colorScheme.surfaceContainerHighest,
+                        onSecondaryFixed = Color(0xFF0F0F0F),
+                        onSecondaryFixedVariant = colorScheme.onSurface,
+                        tertiaryFixed = accent3(30.0),
+                        tertiaryFixedDim = accent3(40.0),
+                        onTertiaryFixed = accent3(90.0),
+                        onTertiaryFixedVariant = accent3(90.0),
+                    )
+                }
+            }
+            return fromTonalPalettes(palettes)
+        }
+
+        @Stable
         internal fun fromTonalPalettes(palettes: TonalPalettes): FixedColorRoles {
             return with(palettes) {
                 FixedColorRoles(

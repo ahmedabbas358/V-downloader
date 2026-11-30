@@ -20,8 +20,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Colorize
+import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LightMode
@@ -54,11 +56,14 @@ import com.google.accompanist.pager.HorizontalPagerIndicator
 import com.google.android.material.color.DynamicColors
 import com.junkfood.seal.R
 import com.junkfood.seal.download.Task
+import com.junkfood.seal.ui.common.LocalAmbientLighting
 import com.junkfood.seal.ui.common.LocalDarkTheme
 import com.junkfood.seal.ui.common.LocalDynamicColorSwitch
 import com.junkfood.seal.ui.common.LocalPaletteStyleIndex
 import com.junkfood.seal.ui.common.LocalSeedColor
+import com.junkfood.seal.ui.common.LocalYouTubeTheme
 import com.junkfood.seal.ui.common.Route
+import com.junkfood.seal.ui.theme.AmbientGlowBox
 import com.junkfood.seal.ui.component.BackButton
 import com.junkfood.seal.ui.component.PreferenceItem
 import com.junkfood.seal.ui.component.PreferenceSwitch
@@ -117,24 +122,30 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
         content = {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(it)) {
                 val downloadState = Task.DownloadState.Running(Job(), "", 0.8f)
-                VideoCardV2(
-                    modifier = Modifier.padding(18.dp).clearAndSetSemantics {},
-                    title = stringResource(R.string.video_title_sample_text),
-                    uploader = stringResource(R.string.video_creator_sample_text),
-                    thumbnailModel = image,
-                    stateIndicator = {
-                        CardStateIndicator(modifier = Modifier, downloadState = downloadState)
-                    },
-                    actionButton = {
-                        ActionButton(modifier = Modifier, downloadState = downloadState) {}
-                    },
-                ) {}
+                AmbientGlowBox(
+                    model = image,
+                    modifier = Modifier.fillMaxWidth(),
+                    intensity = 1.0f,
+                ) {
+                    VideoCardV2(
+                        modifier = Modifier.padding(18.dp).clearAndSetSemantics {},
+                        title = stringResource(R.string.video_title_sample_text),
+                        uploader = stringResource(R.string.video_creator_sample_text),
+                        thumbnailModel = image,
+                        stateIndicator = {
+                            CardStateIndicator(modifier = Modifier, downloadState = downloadState)
+                        },
+                        actionButton = {
+                            ActionButton(modifier = Modifier, downloadState = downloadState) {}
+                        },
+                    ) {}
+                }
                 val pageCount = ColorList.size + 1
 
                 val pagerState =
                     rememberPagerState(
                         initialPage =
-                            (if (LocalPaletteStyleIndex.current == STYLE_MONOCHROME) pageCount - 1
+                            (if (LocalYouTubeTheme.current || LocalPaletteStyleIndex.current == STYLE_MONOCHROME) pageCount - 1
                             else
                                 ColorList.indexOf(Color(LocalSeedColor.current)).run {
                                     if (this == -1) 0 else this
@@ -156,10 +167,11 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                             ColorButtons(ColorList[page])
                         }
                     } else {
-                        // ColorButton for Monochrome theme
+                        // ColorButton for Monochrome / YouTube theme
                         val isSelected =
-                            LocalPaletteStyleIndex.current == STYLE_MONOCHROME &&
-                                !LocalDynamicColorSwitch.current
+                            LocalYouTubeTheme.current ||
+                                (LocalPaletteStyleIndex.current == STYLE_MONOCHROME &&
+                                    !LocalDynamicColorSwitch.current)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.Center,
@@ -175,6 +187,7 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                                         Color.Black.toArgb(),
                                         STYLE_MONOCHROME,
                                     )
+                                    PreferenceUtil.switchYouTubeTheme(enabled = true)
                                 },
                             )
                         }
@@ -192,6 +205,22 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                     inactiveColor = MaterialTheme.colorScheme.outlineVariant,
                     indicatorHeight = 6.dp,
                     indicatorWidth = 6.dp,
+                )
+                val isYouTubeTheme = LocalYouTubeTheme.current
+                PreferenceSwitch(
+                    title = stringResource(id = R.string.youtube_theme_title),
+                    description = stringResource(id = R.string.youtube_theme_desc),
+                    icon = Icons.Outlined.Contrast,
+                    isChecked = isYouTubeTheme,
+                    onClick = { PreferenceUtil.switchYouTubeTheme() },
+                )
+                val isAmbientLighting = LocalAmbientLighting.current
+                PreferenceSwitch(
+                    title = stringResource(id = R.string.ambient_lighting),
+                    description = stringResource(id = R.string.ambient_lighting_desc),
+                    icon = Icons.Outlined.AutoAwesome,
+                    isChecked = isAmbientLighting,
+                    onClick = { PreferenceUtil.switchAmbientLighting() },
                 )
                 if (DynamicColors.isDynamicColorAvailable()) {
                     PreferenceSwitch(
@@ -244,9 +273,11 @@ fun RowScope.ColorButton(
     val tonalPalettes = remember(color, tonalStyle) { color.toTonalPalettes(tonalStyle) }
     val isSelect =
         !LocalDynamicColorSwitch.current &&
+            !LocalYouTubeTheme.current &&
             LocalSeedColor.current == color.toArgb() &&
             LocalPaletteStyleIndex.current == index
     ColorButtonImpl(modifier = modifier, tonalPalettes = tonalPalettes, isSelected = { isSelect }) {
+        PreferenceUtil.switchYouTubeTheme(enabled = false)
         PreferenceUtil.switchDynamicColor(enabled = false)
         PreferenceUtil.modifyThemeSeedColor(color.toArgb(), index)
     }

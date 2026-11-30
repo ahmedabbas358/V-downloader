@@ -355,7 +355,7 @@ fun PlaylistSyncDialog(
                                     1 -> PreferenceStrings.getAudioPresetText(currentPrefs)
                                     else -> stringResource(
                                         R.string.subtitle_preset_summary,
-                                        currentPrefs.subtitleLanguage.ifBlank { stringResource(R.string.all_languages_option) },
+                                        PreferenceStrings.getSubtitleLanguageDesc(currentPrefs.subtitleLanguage),
                                         PreferenceStrings.getSubtitleConversionFormat(currentPrefs.convertSubtitle)
                                     )
                                 },

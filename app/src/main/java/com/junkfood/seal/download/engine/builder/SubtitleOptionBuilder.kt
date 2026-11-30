@@ -34,6 +34,7 @@ object SubtitleOptionBuilder {
      */
     fun buildSubLangsOption(rawLang: String): String {
         val trimmed = rawLang.trim()
+        if (trimmed.equals("none", ignoreCase = true)) return ""
         val effectiveLang = when {
             trimmed.isEmpty() -> {
                 val pref = runCatching { com.junkfood.seal.util.SUBTITLE_LANGUAGE.getString().trim() }.getOrDefault("")
@@ -50,23 +51,35 @@ object SubtitleOptionBuilder {
         val langs = effectiveLang.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         if (langs.isEmpty()) return "all"
 
-        val expanded = mutableSetOf<String>()
+        val expanded = linkedSetOf<String>()
         for (raw in langs) {
             val lang = LanguageMatcher.normalizeLangCode(raw)
             if (lang.equals("all", ignoreCase = true)) {
                 return "all"
             }
-            expanded.add(lang)
-            val base = LanguageMatcher.getBaseLanguageCode(lang)
-            if (base.isNotEmpty()) {
-                expanded.add(base)
-                expanded.add("$base.*")
-                expanded.add("$base-*")
-                expanded.add("$base-orig")
+
+            // Preserve explicit wildcard / regex patterns directly
+            if (raw.contains('*') || raw.contains(".*") || raw.startsWith("^")) {
+                expanded.add(raw)
+                continue
             }
-            if (!lang.contains(".*") && !lang.contains("-") && !lang.contains("*")) {
-                expanded.add("$lang.*")
-                expanded.add("$lang-*")
+
+            if (lang.contains('-')) {
+                // Specific regional/script subtag (e.g. "zh-Hant", "ar-EG", "en-US"):
+                // Keep canonical casing + lowercase so case-sensitive extractors match without pulling sibling subtags (e.g. "zh-Hans").
+                val canonical = LanguageMatcher.canonicalizeBcp47Case(lang)
+                expanded.add(raw.replace('_', '-'))
+                expanded.add(canonical)
+                expanded.add(lang)
+                if (!lang.endsWith("-orig")) {
+                    expanded.add("$canonical-orig")
+                    expanded.add("$lang-orig")
+                }
+            } else {
+                // Bare language code (e.g. "ar", "en"): match exact code, original tag, and hyphenated subtags ONLY (never "ar.*" which hits "arn"/"arc")
+                expanded.add(lang)
+                expanded.add("$lang-orig")
+                expanded.add("$lang-.*")
             }
         }
 

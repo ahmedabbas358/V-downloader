@@ -550,6 +550,20 @@ object FileUtil {
         }
     }
 
+    fun resolveUniqueSiblingFile(dir: File?, baseName: String, ext: String): File {
+        val cleanExt = ext.trimStart('.')
+        val suffix = if (cleanExt.isEmpty()) "" else ".$cleanExt"
+        val first = File(dir, "$baseName$suffix")
+        if (!first.exists()) return first
+        var idx = 1
+        while (idx < 10_000) {
+            val candidate = File(dir, "${baseName}_$idx$suffix")
+            if (!candidate.exists()) return candidate
+            idx++
+        }
+        return File(dir, "${baseName}_${System.currentTimeMillis()}$suffix")
+    }
+
     fun scanFileToMediaLibrary(file: File) {
         try {
             MediaScannerConnection.scanFile(

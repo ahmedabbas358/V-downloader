@@ -37,13 +37,15 @@ fun PlaylistSelectionDialog(
     onConfirm: (IntRange) -> Unit = {},
 ) {
     val playlistCount = playlistInfo.entries?.size ?: 0
-    var from by remember { mutableStateOf(1.toString()) }
+    var from by remember { mutableStateOf(if (playlistCount > 0) "1" else "0") }
     var to by remember { mutableStateOf(playlistCount.toString()) }
     var error by remember { mutableStateOf(false) }
     val (item1, item2) = remember { FocusRequester.createRefs() }
     val onDone: () -> Unit = {
         error =
-            !from.isNumberInRange(1, playlistCount) or !to.isNumberInRange(1, playlistCount) ||
+            playlistCount <= 0 ||
+                !from.isNumberInRange(1, playlistCount) ||
+                !to.isNumberInRange(1, playlistCount) ||
                 from.toInt() > to.toInt()
         if (error) ToastUtil.makeToast(R.string.invalid_index_range)
         else {

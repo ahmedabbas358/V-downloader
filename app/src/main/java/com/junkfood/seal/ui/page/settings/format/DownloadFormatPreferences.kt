@@ -81,8 +81,8 @@ fun DownloadFormatPreferences(onNavigateBack: () -> Unit, navigateToSubtitlePage
             canScroll = { true },
         )
 
-    var audioSwitch by remember { mutableStateOf(EXTRACT_AUDIO.getBoolean()) }
-    var isArtworkCroppingEnabled by remember { mutableStateOf(CROP_ARTWORK.getBoolean()) }
+    var audioSwitch by EXTRACT_AUDIO.booleanState
+    var isArtworkCroppingEnabled by CROP_ARTWORK.booleanState
     val downloadSubtitle by SUBTITLE.booleanState
     val embedSubtitle by EMBED_SUBTITLE.booleanState
     var remuxToMkv by MERGE_OUTPUT_MKV.booleanState
@@ -122,7 +122,7 @@ fun DownloadFormatPreferences(onNavigateBack: () -> Unit, navigateToSubtitlePage
             )
         },
         content = {
-            val isCustomCommandEnabled by remember { mutableStateOf(CUSTOM_COMMAND.getBoolean()) }
+            val isCustomCommandEnabled by CUSTOM_COMMAND.booleanState
             LazyColumn(contentPadding = it) {
                 if (isCustomCommandEnabled)
                     item {

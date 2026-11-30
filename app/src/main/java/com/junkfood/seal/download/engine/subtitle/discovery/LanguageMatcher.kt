@@ -88,43 +88,88 @@ object LanguageMatcher {
     }
 
     /**
+     * Converts a normalized BCP-47 tag into canonical case for case-sensitive extractors:
+     * - 2/3-letter language subtag: lowercase ("zh", "ar")
+     * - 4-letter script subtag: TitleCase ("Hant", "Hans", "Latn")
+     * - 2-letter region subtag (after first segment): UPPERCASE ("EG", "SA", "US", "BR")
+     * - "orig" / numeric / other subtags: lowercase
+     */
+    fun canonicalizeBcp47Case(code: String): String {
+        val parts = normalizeLangCode(code).split('-').filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return ""
+        return parts.mapIndexed { index, part ->
+            when {
+                index == 0 -> part.lowercase(Locale.US)
+                part.equals("orig", ignoreCase = true) -> "orig"
+                part.length == 4 && part.all { it.isLetter() } ->
+                    part.lowercase(Locale.US).replaceFirstChar { it.uppercase(Locale.US) }
+                part.length == 2 && part.all { it.isLetter() } -> part.uppercase(Locale.US)
+                else -> part
+            }
+        }.joinToString("-")
+    }
+
+    /**
+     * Strict tag matcher respecting aliases, exact subtags (e.g. "zh-Hant" != "zh-Hans"),
+     * bare-code regional variants (e.g. "ar" -> "ar", "ar-SA", "ar-orig"), and explicit wildcards.
+     */
+    fun matchesLanguageTag(candidateCode: String, query: String): Boolean {
+        val trimmedCandidate = candidateCode.trim()
+        val trimmedQuery = query.trim()
+        if (trimmedCandidate.isEmpty() || trimmedQuery.isEmpty()) return false
+
+        val normCandidate = normalizeLangCode(trimmedCandidate)
+        val normQuery = normalizeLangCode(trimmedQuery)
+        if (normQuery == "all") return true
+
+        if (trimmedQuery.contains('*') || trimmedQuery.contains('.') || trimmedQuery.startsWith('^')) {
+            val regexPattern =
+                if (trimmedQuery.contains('*') && !trimmedQuery.contains(".*")) {
+                    trimmedQuery.replace("*", ".*")
+                } else {
+                    trimmedQuery
+                }
+            val cleanPattern = regexPattern.removePrefix("^").removeSuffix("$")
+            val regex = runCatching { Regex("(?i)^$cleanPattern$") }.getOrNull()
+            if (regex != null) {
+                return regex.matches(trimmedCandidate) || regex.matches(normCandidate)
+            }
+        }
+
+        if (normCandidate == normQuery || trimmedCandidate.equals(trimmedQuery, ignoreCase = true)) {
+            return true
+        }
+
+        return if (normQuery.contains('-')) {
+            // Specific subtag requested: allow "-orig" variant of that exact subtag, not unrelated subtags
+            !normQuery.endsWith("-orig") && normCandidate == "$normQuery-orig"
+        } else {
+            // Bare language code requested: match hyphenated subtags/regions (e.g. "ar-SA", "ar-orig"), never "arn"/"arc"
+            normCandidate.startsWith("$normQuery-")
+        }
+    }
+
+    fun matchesAnyLanguageTag(candidateCode: String, requestedLangs: String): Boolean {
+        val trimmed = requestedLangs.trim()
+        if (trimmed.isEmpty() || trimmed.equals("all", ignoreCase = true)) return true
+        return trimmed.split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .any { query -> matchesLanguageTag(candidateCode, query) }
+    }
+
+    /**
      * Matches raw subtitle codes (e.g. from VideoInfo.subtitles.keys or automaticCaptions.keys)
      * against a user language pattern (e.g. "ar.*,en.*,.*-orig", "ar,en", "العربية").
      */
     fun matchLanguageCodes(availableCodes: Collection<String>, query: String): Set<String> {
         if (availableCodes.isEmpty() || query.isBlank()) return emptySet()
         val queries = query.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        val matched = mutableSetOf<String>()
+        val matched = linkedSetOf<String>()
 
         for (rawCode in availableCodes) {
-            val normCode = normalizeLangCode(rawCode)
-            val baseCode = getBaseLanguageCode(rawCode)
-
-            for (q in queries) {
-                val normQ = normalizeLangCode(q)
-                val baseQ = getBaseLanguageCode(normQ)
-
-                // 1. Direct equality or base match
-                if (normCode == normQ || baseCode == baseQ || rawCode.equals(q, ignoreCase = true)) {
-                    matched.add(rawCode)
-                    break
-                }
-
-                // 2. Prefix match (e.g. "ar" matches "ar-SA", "ar-EG", "ar-ar", "ar-orig")
-                if (rawCode.startsWith("$normQ-", ignoreCase = true) || rawCode.startsWith("$baseQ-", ignoreCase = true)) {
-                    matched.add(rawCode)
-                    break
-                }
-
-                // 3. Regex / wildcard match
-                if (q.contains('*') || q.contains('.')) {
-                    val regexPattern = if (q.contains('*') && !q.contains(".*")) q.replace("*", ".*") else q
-                    val regex = runCatching { Regex("(?i)^$regexPattern$") }.getOrNull()
-                    if (regex != null && (regex.matches(rawCode) || regex.matches(normCode))) {
-                        matched.add(rawCode)
-                        break
-                    }
-                }
+            if (queries.any { q -> matchesLanguageTag(rawCode, q) }) {
+                matched.add(rawCode)
             }
         }
         return matched
@@ -202,6 +247,11 @@ object LanguageMatcher {
             }
         }
 
+        val hasSubtag = normQuery.contains('-')
+        val variantMatches: (SubtitleTrack) -> Boolean = { track ->
+            matchesLanguageTag(track.languageCode, query)
+        }
+
         if (policy != SubtitleTypePolicy.ANY) {
             // Specific policy filtering
             val exactMatches = candidateTracks.filter { normalizeLangCode(it.languageCode) == normQuery }
@@ -210,9 +260,9 @@ object LanguageMatcher {
                 if (filtered.isNotEmpty()) return filtered
             }
 
-            val baseMatches = candidateTracks.filter { getBaseLanguageCode(it.languageCode) == baseQuery }
-            if (baseMatches.isNotEmpty()) {
-                val filtered = filterByPolicy(baseMatches, policy)
+            val strictVariants = candidateTracks.filter(variantMatches)
+            if (strictVariants.isNotEmpty()) {
+                val filtered = filterByPolicy(strictVariants, policy)
                 if (filtered.isNotEmpty()) return filtered
             }
 
@@ -226,9 +276,9 @@ object LanguageMatcher {
         }
         if (exactManual.isNotEmpty()) return exactManual.take(1)
 
-        // Tier 2: Manual Variant (e.g. ar-SA, ar-EG for ar query)
+        // Tier 2: Manual Variant (e.g. ar-SA, ar-EG for bare ar query; only exact subtag-orig when subtag specified)
         val manualVariant = candidateTracks.filter {
-            getBaseLanguageCode(it.languageCode) == baseQuery && it.source == SubtitleSource.MANUAL
+            variantMatches(it) && it.source == SubtitleSource.MANUAL
         }
         if (manualVariant.isNotEmpty()) {
             return listOf(manualVariant.minByOrNull { it.languageCode.length }!!)
@@ -242,7 +292,7 @@ object LanguageMatcher {
 
         // Tier 4: Automatic Variant
         val autoVariant = candidateTracks.filter {
-            getBaseLanguageCode(it.languageCode) == baseQuery && it.source == SubtitleSource.AUTO_GENERATED
+            variantMatches(it) && it.source == SubtitleSource.AUTO_GENERATED
         }
         if (autoVariant.isNotEmpty()) {
             return listOf(autoVariant.minByOrNull { it.languageCode.length }!!)
@@ -250,15 +300,14 @@ object LanguageMatcher {
 
         // Tier 5: Translated subtitle (if allowed in candidateTracks)
         val translated = candidateTracks.filter {
-            (normalizeLangCode(it.languageCode) == normQuery || getBaseLanguageCode(it.languageCode) == baseQuery) &&
-                it.source == SubtitleSource.TRANSLATED
+            variantMatches(it) && it.source == SubtitleSource.TRANSLATED
         }
         if (translated.isNotEmpty()) {
             return listOf(translated.minByOrNull { it.languageCode.length }!!)
         }
 
-        // Tier 6: Regional fallback if user requested "ar-SA" but only "ar" exists
-        if (normQuery.contains("-")) {
+        // Tier 6: Regional fallback if user requested "ar-SA" (not script tag like zh-Hans/zh-Hant) and only bare "ar" exists
+        if (hasSubtag && !normQuery.startsWith("zh-")) {
             val fallbackMatches = candidateTracks.filter {
                 normalizeLangCode(it.languageCode) == baseQuery
             }

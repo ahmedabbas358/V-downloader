@@ -55,7 +55,7 @@ fun NetworkPreferences(navigateToCookieProfilePage: () -> Unit = {}, onNavigateB
     var showConcurrentDownloadDialog by remember { mutableStateOf(false) }
     var showRateLimitDialog by remember { mutableStateOf(false) }
     var showProxyDialog by remember { mutableStateOf(false) }
-    var aria2c by remember { mutableStateOf(ARIA2C.getBoolean()) }
+    var aria2c by ARIA2C.booleanState
     var proxy by PROXY.booleanState
     var forceIpv4 by FORCE_IPV4.booleanState
 
@@ -80,7 +80,7 @@ fun NetworkPreferences(navigateToCookieProfilePage: () -> Unit = {}, onNavigateB
                     }
                 item { PreferenceSubtitle(text = stringResource(R.string.general_settings)) }
                 item {
-                    var isRateLimitEnabled by remember { mutableStateOf(RATE_LIMIT.getBoolean()) }
+                    var isRateLimitEnabled by RATE_LIMIT.booleanState
 
                     PreferenceSwitchWithDivider(
                         title = stringResource(R.string.rate_limit),
@@ -96,9 +96,7 @@ fun NetworkPreferences(navigateToCookieProfilePage: () -> Unit = {}, onNavigateB
                     )
                 }
                 item {
-                    var isDownloadWithCellularEnabled by remember {
-                        mutableStateOf(CELLULAR_DOWNLOAD.getBoolean())
-                    }
+                    var isDownloadWithCellularEnabled by CELLULAR_DOWNLOAD.booleanState
                     PreferenceSwitch(
                         title = stringResource(R.string.download_with_cellular),
                         description = stringResource(R.string.download_with_cellular_desc),

@@ -146,12 +146,11 @@ private fun InputUrlPageImpl(
         derivedStateOf { findURLsFromString(url) }
     }
 
-    // Fix: imePadding على الـ Column كله يسبب قفزات واختفاء أزرار
-    // ننقله إلى TextField فقط
     Column(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
     ) {
         Header(
@@ -171,26 +170,24 @@ private fun InputUrlPageImpl(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp)
-                .padding(horizontal = 32.dp)
-                // Fix: imePadding هنا فقط لتجنب قفزات الواجهة
-                .imePadding(),
+                .padding(horizontal = 32.dp),
             label = { Text(stringResource(R.string.video_url)) },
             textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
             isError = isUrlError,
             supportingText = if (isUrlError) {
                 { Text(stringResource(R.string.url_validation_error)) }
+            } else if (extractedValidUrls.size > 1) {
+                { Text(stringResource(R.string.batch_links_count, extractedValidUrls.size)) }
             } else null,
             maxLines = 5,
             trailingIcon = {
-                if (url.isNotEmpty()) {
-                    ClearButton {
-                        url = ""
-                        isUrlError = false
-                    }
-                } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = {
                         val clipText = clipboardManager.getText()?.text
-                        val urls = clipText?.let { findURLsFromString(it) }.orEmpty()
+                        val urls = clipText?.let {
+                            com.junkfood.seal.util.SocialMediaUrlNormalizer.extractAndNormalizeUrls(it)
+                                .ifEmpty { findURLsFromString(it) }
+                        }.orEmpty()
                         if (urls.isNotEmpty()) {
                             url = urls.joinToString("\n")
                             isUrlError = false
@@ -202,6 +199,12 @@ private fun InputUrlPageImpl(
                             Icons.Outlined.ContentPaste,
                             contentDescription = stringResource(R.string.paste),
                         )
+                    }
+                    if (url.isNotEmpty()) {
+                        ClearButton {
+                            url = ""
+                            isUrlError = false
+                        }
                     }
                 }
             },
@@ -405,7 +408,12 @@ private fun SavedUrlDialogImpl(
         }
     }
 
-    var selectedUrl: String? by remember(urls) { mutableStateOf(null) }
+    var selectedUrl: String? by remember { mutableStateOf(null) }
+    LaunchedEffect(urls) {
+        if (selectedUrl != null && selectedUrl !in urls) {
+            selectedUrl = null
+        }
+    }
     val hapticFeedback = LocalHapticFeedback.current
 
     SealDialog(

@@ -1,7 +1,10 @@
 package com.junkfood.seal.ui.page.downloadv2
 
+import android.content.ClipDescription
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Build
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateTo
@@ -91,6 +94,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -163,12 +167,20 @@ import com.junkfood.seal.ui.svg.drawablevectors.download
 import com.junkfood.seal.ui.theme.SealTheme
 import com.junkfood.seal.util.CELLULAR_DOWNLOAD
 import com.junkfood.seal.util.DownloadUtil
+import com.junkfood.seal.util.ENABLE_EXPERIMENTAL_FEATURES
 import com.junkfood.seal.util.FileUtil
 import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
+import com.junkfood.seal.util.PreferenceUtil.getInt
+import com.junkfood.seal.util.PreferenceUtil.getString
+import com.junkfood.seal.util.PreferenceUtil.updateInt
+import com.junkfood.seal.util.PreferenceUtil.updateString
+import com.junkfood.seal.util.QUEUE_SORT_OPTION
+import com.junkfood.seal.util.QUEUE_VIEW_OPTIONS
+import com.junkfood.seal.util.SocialMediaUrlNormalizer
+import com.junkfood.seal.util.findURLsFromString
 import com.junkfood.seal.util.getErrorReport
 import com.junkfood.seal.util.makeToast
-import com.junkfood.seal.util.matchUrlFromSharedText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -235,10 +247,14 @@ enum class Filter {
                 downloadState is Completed
             }
             Video -> {
-                !task.preferences.extractAudio && !(task.preferences.skipDownload && task.preferences.downloadSubtitle)
+                !state.viewState.isSubOnly &&
+                    !task.preferences.extractAudio &&
+                    !(task.preferences.skipDownload && task.preferences.downloadSubtitle)
             }
             Audio -> {
-                task.preferences.extractAudio && !task.preferences.skipDownload
+                !state.viewState.isSubOnly &&
+                    task.preferences.extractAudio &&
+                    !task.preferences.skipDownload
             }
             Subtitle -> {
                 task.preferences.skipDownload && task.preferences.downloadSubtitle || state.viewState.isSubOnly
@@ -428,22 +444,22 @@ fun DownloadPageImplV2(
     onActionPost: (Task, UiAction) -> Unit,
 ) {
     var activeFilter by rememberSaveable { mutableStateOf(Filter.All) }
-    var sortOption by rememberSaveable { mutableStateOf(SortOption.DateNewest) }
-    var viewOptions by rememberSaveable(
-        stateSaver = listSaver(
-            save = { listOf(it.isGridView, it.showSize, it.showQuality, it.showDate, it.showDuration, it.showSource) },
-            restore = {
-                ViewOptionsState(
-                    isGridView = it[0],
-                    showSize = it[1],
-                    showQuality = it[2],
-                    showDate = it[3],
-                    showDuration = it[4],
-                    showSource = it[5],
-                )
-            },
+    var sortOption by remember {
+        mutableStateOf(
+            SortOption.entries.getOrElse(QUEUE_SORT_OPTION.getInt()) { SortOption.DateNewest }
         )
-    ) { mutableStateOf(ViewOptionsState()) }
+    }
+    var viewOptions by remember {
+        mutableStateOf(parseQueueViewOptions(QUEUE_VIEW_OPTIONS.getString()))
+    }
+    fun updateSortOption(next: SortOption) {
+        sortOption = next
+        QUEUE_SORT_OPTION.updateInt(next.ordinal)
+    }
+    fun updateViewOptions(next: ViewOptionsState) {
+        viewOptions = next
+        QUEUE_VIEW_OPTIONS.updateString(encodeQueueViewOptions(next))
+    }
     var pendingConfirmAction by remember { mutableStateOf<PendingQueueConfirmAction?>(null) }
     var isMenuSheetOpen by remember { mutableStateOf(false) }
     var showPlaylistSyncDialog by remember { mutableStateOf(false) }
@@ -469,19 +485,73 @@ fun DownloadPageImplV2(
     val menuSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
 
     var detectedClipboardUrl by remember { mutableStateOf<String?>(null) }
-    var dismissedClipboardUrl by remember { mutableStateOf<String?>(null) }
+    var dismissedClipboardUrls by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var lastHandledClipTimestamp by rememberSaveable { mutableLongStateOf(-1L) }
     var isMeteredBlocked by remember { mutableStateOf(false) }
+
+    fun dismissClipboardBanner(url: String) {
+        val normalized = SocialMediaUrlNormalizer.normalizeUrl(url)
+        dismissedClipboardUrls = (dismissedClipboardUrls + url + normalized).distinct().takeLast(20)
+        detectedClipboardUrl = null
+    }
+
+    fun isUrlInQueueOrDismissed(candidate: String): Boolean {
+        val normalized = SocialMediaUrlNormalizer.normalizeUrl(candidate)
+        if (candidate in dismissedClipboardUrls || normalized in dismissedClipboardUrls) return true
+        return taskDownloadStateMap.keys.any {
+            it.url == candidate ||
+                it.url == normalized ||
+                SocialMediaUrlNormalizer.normalizeUrl(it.url) == normalized
+        }
+    }
 
     fun refreshSmartBanners() {
         isMeteredBlocked = isMeteredBlockedCheck()
 
+        if (onQuickDownloadUrl == null && onConfigureUrl == null) {
+            detectedClipboardUrl = null
+            return
+        }
+
+        val sysClipboard =
+            context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        if (sysClipboard != null) {
+            if (!sysClipboard.hasPrimaryClip()) {
+                detectedClipboardUrl = null
+                return
+            }
+            val clipDesc = sysClipboard.primaryClipDescription
+            val isTextClip =
+                clipDesc == null ||
+                    clipDesc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) ||
+                    clipDesc.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML) ||
+                    clipDesc.hasMimeType("text/*")
+            if (!isTextClip) {
+                detectedClipboardUrl = null
+                return
+            }
+            val clipTimestamp =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) clipDesc?.timestamp ?: -1L else -1L
+            if (clipTimestamp > 0L && clipTimestamp == lastHandledClipTimestamp) {
+                val existing = detectedClipboardUrl
+                if (existing != null && isUrlInQueueOrDismissed(existing)) {
+                    detectedClipboardUrl = null
+                }
+                return
+            }
+            if (clipTimestamp > 0L) {
+                lastHandledClipTimestamp = clipTimestamp
+            }
+        }
+
         val clipText = clipboardManager.getText()?.text.orEmpty()
-        val matched = matchUrlFromSharedText(clipText)
-        val alreadyQueued = taskDownloadStateMap.keys.any { it.url == matched }
+        val matched = findURLsFromString(clipText, firstMatchOnly = true).firstOrNull().orEmpty()
         detectedClipboardUrl =
-            if (matched.isNotBlank() && matched != dismissedClipboardUrl && !alreadyQueued && (onQuickDownloadUrl != null || onConfigureUrl != null)) {
+            if (matched.isNotBlank() && !isUrlInQueueOrDismissed(matched)) {
                 matched
-            } else null
+            } else {
+                null
+            }
     }
 
     LaunchedEffect(Unit) { refreshSmartBanners() }
@@ -516,9 +586,7 @@ fun DownloadPageImplV2(
                         SortOption.SizeLargest -> b.second.viewState.fileSizeApproxBytes.compareTo(a.second.viewState.fileSizeApproxBytes)
                         SortOption.SizeSmallest -> a.second.viewState.fileSizeApproxBytes.compareTo(b.second.viewState.fileSizeApproxBytes)
                         SortOption.Status -> {
-                            val stateA = a.second.downloadState::class.java.simpleName
-                            val stateB = b.second.downloadState::class.java.simpleName
-                            stateA.compareTo(stateB)
+                            statusSortOrder(a.second.downloadState).compareTo(statusSortOrder(b.second.downloadState))
                         }
                     }
                 })
@@ -617,6 +685,7 @@ fun DownloadPageImplV2(
     Scaffold(
         modifier = modifier.fillMaxSize().statusBarsPadding(),
         containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         floatingActionButtonPosition = if (isSelectionMode) androidx.compose.material3.FabPosition.Center else androidx.compose.material3.FabPosition.End,
         floatingActionButton = {
             if (isSelectionMode) {
@@ -725,7 +794,7 @@ fun DownloadPageImplV2(
                                 Modifier.horizontalScroll(rememberScrollState())
                                     .padding(horizontal = 20.dp)
                         ) {
-                            Filter.entries.forEach { filter ->
+                            listOf(Filter.All, Filter.Downloading, Filter.Finished, Filter.Canceled).forEach { filter ->
                                 SelectionGroupItem(
                                     colors =
                                         SelectionGroupDefaults.colors(
@@ -804,7 +873,11 @@ fun DownloadPageImplV2(
                     }
                 }
 
-                detectedClipboardUrl?.let { clipUrl ->
+                detectedClipboardUrl?.takeUnless { candidate ->
+                    taskDownloadStateMap.keys.any {
+                        it.url == candidate || SocialMediaUrlNormalizer.normalizeUrl(it.url) == candidate
+                    }
+                }?.let { clipUrl ->
                     ElevatedCard(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
@@ -841,8 +914,7 @@ fun DownloadPageImplV2(
                             if (onConfigureUrl != null) {
                                 TextButton(
                                     onClick = {
-                                        dismissedClipboardUrl = clipUrl
-                                        detectedClipboardUrl = null
+                                        dismissClipboardBanner(clipUrl)
                                         onConfigureUrl(clipUrl)
                                     },
                                 ) {
@@ -852,8 +924,7 @@ fun DownloadPageImplV2(
                             if (onQuickDownloadUrl != null) {
                                 FilledTonalButton(
                                     onClick = {
-                                        dismissedClipboardUrl = clipUrl
-                                        detectedClipboardUrl = null
+                                        dismissClipboardBanner(clipUrl)
                                         onQuickDownloadUrl(clipUrl)
                                     },
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -863,8 +934,7 @@ fun DownloadPageImplV2(
                             }
                             IconButton(
                                 onClick = {
-                                    dismissedClipboardUrl = clipUrl
-                                    detectedClipboardUrl = null
+                                    dismissClipboardBanner(clipUrl)
                                 },
                             ) {
                                 Icon(
@@ -913,7 +983,7 @@ fun DownloadPageImplV2(
                                 videoCount = videoCount,
                                 audioCount = audioCount,
                                 isGridView = viewOptions.isGridView,
-                                onToggleView = { viewOptions = viewOptions.copy(isGridView = !viewOptions.isGridView) },
+                                onToggleView = { updateViewOptions(viewOptions.copy(isGridView = !viewOptions.isGridView)) },
                             )
                         }
                     }
@@ -1062,9 +1132,9 @@ fun DownloadPageImplV2(
             DownloadPageMenuSheet(
                 activeFilter = activeFilter,
                 sortOption = sortOption,
-                onSortOptionChange = { sortOption = it },
+                onSortOptionChange = ::updateSortOption,
                 viewOptions = viewOptions,
-                onViewOptionsChange = { viewOptions = it },
+                onViewOptionsChange = ::updateViewOptions,
                 onSelectAll = {
                     selectedTasks = filteredMap.map { it.first }.toSet()
                     closeMenu()
@@ -1092,7 +1162,10 @@ fun DownloadPageImplV2(
                     closeMenu()
                 },
                 onDeleteFailed = {
-                    val list = filteredMap.filter { it.second.downloadState is Error || it.second.downloadState is Canceled }.map { it.first }
+                    val list = filteredMap.filter { (_, st) ->
+                        st.downloadState is Error ||
+                            (st.downloadState as? Canceled)?.isPaused == false
+                    }.map { it.first }
                     if (list.isEmpty()) {
                         context.makeToast(R.string.no_resumable_tasks)
                     } else {
@@ -1138,8 +1211,7 @@ fun DownloadPageImplV2(
                 },
                 onRetryFailed = {
                     val list = filteredMap.filter { (_, st) ->
-                        st.downloadState is Error ||
-                            (st.downloadState as? Canceled)?.isPaused == false
+                        st.downloadState is Task.DownloadState.Restartable
                     }.map { it.first }
                     if (list.isEmpty()) {
                         context.makeToast(R.string.no_resumable_tasks)
@@ -1292,6 +1364,24 @@ fun DownloadPageImplV2(
                             is UiAction.AdjustSubtitle -> adjustingSubtitleFile = java.io.File(a.filePath)
                             is UiAction.PreviewMedia -> previewMediaFile = java.io.File(a.filePath)
                             is UiAction.TrimMedia -> trimMediaFile = java.io.File(a.filePath)
+                            is UiAction.OpenFile -> {
+                                val path = a.filePath
+                                val localFile =
+                                    if (!path.isNullOrBlank() && !path.startsWith("content://")) {
+                                        java.io.File(path).takeIf { it.exists() }
+                                    } else null
+                                val canPreviewInApp =
+                                    ENABLE_EXPERIMENTAL_FEATURES.getBoolean() &&
+                                        localFile != null &&
+                                        (FileUtil.isVideoFile(localFile) ||
+                                            FileUtil.isAudioFile(localFile) ||
+                                            FileUtil.isSubtitleFile(localFile))
+                                if (canPreviewInApp) {
+                                    previewMediaFile = localFile
+                                } else {
+                                    onActionPost(t, a)
+                                }
+                            }
                             else -> onActionPost(t, a)
                         }
                     },
@@ -1388,12 +1478,13 @@ private fun SelectionBottomBar(
         shadowElevation = 8.dp,
         shape = RoundedCornerShape(16.dp),
         modifier = modifier
-            .padding(horizontal = 24.dp, vertical = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
         Row(
             modifier = Modifier
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
@@ -1554,7 +1645,11 @@ private fun HeaderCompact(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
                     focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent
+                    unfocusedIndicatorColor = Color.Transparent,
+                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             )
             if (searchQuery.isNotEmpty()) {
@@ -1633,11 +1728,19 @@ private fun HeaderExpanded(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
                     focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent
+                    unfocusedIndicatorColor = Color.Transparent,
+                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             )
             IconButton(onClick = { onToggleSearch(false); onSearchQueryChange("") }) {
-                Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.close))
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.close),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
             }
         } else {
             IconButton(onClick = { onToggleSearch(true) }) {
@@ -1988,3 +2091,38 @@ internal class DownloadPageV2Test {
         }
     }
 }
+
+private fun parseQueueViewOptions(raw: String): ViewOptionsState {
+    if (raw.isBlank()) return ViewOptionsState()
+    val parts = raw.split(",")
+    if (parts.size < 6) return ViewOptionsState()
+    return ViewOptionsState(
+        isGridView = parts[0].toBooleanStrictOrNull() ?: true,
+        showSize = parts[1].toBooleanStrictOrNull() ?: true,
+        showQuality = parts[2].toBooleanStrictOrNull() ?: true,
+        showDate = parts[3].toBooleanStrictOrNull() ?: true,
+        showDuration = parts[4].toBooleanStrictOrNull() ?: true,
+        showSource = parts[5].toBooleanStrictOrNull() ?: true,
+    )
+}
+
+private fun encodeQueueViewOptions(state: ViewOptionsState): String =
+    listOf(
+        state.isGridView,
+        state.showSize,
+        state.showQuality,
+        state.showDate,
+        state.showDuration,
+        state.showSource,
+    ).joinToString(",")
+
+private fun statusSortOrder(state: Task.DownloadState): Int =
+    when (state) {
+        is Task.DownloadState.Running -> 0
+        is Task.DownloadState.FetchingInfo -> 1
+        is Task.DownloadState.ReadyWithInfo -> 2
+        Task.DownloadState.Idle -> 3
+        is Task.DownloadState.Canceled -> if (state.isPaused) 4 else 6
+        is Task.DownloadState.Error -> 5
+        is Task.DownloadState.Completed -> 7
+    }

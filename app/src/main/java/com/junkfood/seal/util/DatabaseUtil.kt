@@ -133,6 +133,41 @@ object DatabaseUtil {
         return dao.countByUrl(trimmed, normalized) > 0
     }
 
+    suspend fun findCompletedFilePathForTask(
+        url: String,
+        createdAtMs: Long,
+        expectSubtitle: Boolean = false,
+        minFileSize: Long = if (expectSubtitle) 5L else 512L,
+    ): String? {
+        val trimmed = url.trim()
+        if (trimmed.isBlank()) return null
+        val normalized = SocialMediaUrlNormalizer.normalizeUrl(trimmed)
+        val minTime = (createdAtMs - 5_000L).coerceAtLeast(0L)
+
+        fun isValidCompletedFile(path: String?): Boolean {
+            if (path.isNullOrBlank()) return false
+            val f = java.io.File(path)
+            if (!f.exists() || !f.isFile || f.length() <= minFileSize) return false
+            val lower = f.name.lowercase(java.util.Locale.ROOT)
+            if (lower.endsWith(".part") || lower.endsWith(".ytdl") || lower.endsWith(".tmp")) return false
+            val isSub = FileUtil.isSubtitleFile(f)
+            return if (expectSubtitle) isSub else !isSub
+        }
+
+        runCatching {
+            dao.getRecentCompletedOperationByUrl(trimmed, normalized, minTime)?.filePath?.takeIf {
+                isValidCompletedFile(it)
+            }
+        }.getOrNull()?.let { return it }
+
+        return runCatching {
+            dao.getDownloadedInfoByUrl(trimmed, normalized).firstOrNull { info ->
+                isValidCompletedFile(info.videoPath) &&
+                    java.io.File(info.videoPath).lastModified() >= (createdAtMs - 10_000L)
+            }?.videoPath
+        }.getOrNull()
+    }
+
     suspend fun deleteInfoById(id: Int) = dao.deleteInfoById(id)
 
     suspend fun insertTemplate(commandTemplate: CommandTemplate) =

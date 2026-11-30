@@ -52,6 +52,43 @@ class SubtitleDiscoveryTest {
     }
 
     @Test
+    fun testTlangUrlAutoCaptionsClassifiedAsTranslated() {
+        val videoInfo = VideoInfo(
+            id = "tlang_vid",
+            title = "English Course",
+            subtitles = mapOf(
+                "en" to listOf(SubtitleFormat(ext = "vtt", url = "https://www.youtube.com/api/timedtext?v=abc&lang=en", name = "English"))
+            ),
+            automaticCaptions = mapOf(
+                "en-orig" to listOf(SubtitleFormat(ext = "vtt", url = "https://www.youtube.com/api/timedtext?v=abc&lang=en&kind=asr", name = "English (auto-generated)")),
+                "ar" to listOf(SubtitleFormat(ext = "vtt", url = "https://www.youtube.com/api/timedtext?v=abc&lang=en&kind=asr&tlang=ar", name = "Arabic")),
+                "az" to listOf(SubtitleFormat(ext = "vtt", url = "https://www.youtube.com/api/timedtext?v=abc&lang=en&tlang=az", name = "Azerbaijani"))
+            )
+        )
+
+        val inventory = SubtitleDiscovery.discoverInventory(videoInfo)
+        assertTrue(inventory.autoTracks.any { it.languageCode == "en-orig" })
+        assertTrue(inventory.translatedTracks.any { it.languageCode == "ar" })
+        assertTrue(inventory.translatedTracks.any { it.languageCode == "az" })
+
+        val noTransMatches = com.junkfood.seal.download.engine.subtitle.discovery.LanguageMatcher.matchTracks(
+            requestedLangs = "ar",
+            availableTracks = inventory.allTracks,
+            allowAutoCaptions = true,
+            allowTranslatedSubtitles = false,
+        )
+        assertTrue("tlang= Arabic track must be excluded when autoTranslatedSubtitles=false", noTransMatches.isEmpty())
+
+        val withTransMatches = com.junkfood.seal.download.engine.subtitle.discovery.LanguageMatcher.matchTracks(
+            requestedLangs = "ar",
+            availableTracks = inventory.allTracks,
+            allowAutoCaptions = true,
+            allowTranslatedSubtitles = true,
+        )
+        assertEquals(listOf("ar"), withTransMatches.map { it.languageCode })
+    }
+
+    @Test
     fun testEmptySubtitlesDiscovery() {
         val emptyInfo = VideoInfo(id = "empty_vid", title = "No Subs Video")
         val inventory = SubtitleDiscovery.discoverInventory(emptyInfo)

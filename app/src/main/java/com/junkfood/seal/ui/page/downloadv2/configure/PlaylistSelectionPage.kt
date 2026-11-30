@@ -3,30 +3,37 @@ package com.junkfood.seal.ui.page.downloadv2.configure
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.material.ModalBottomSheetValue
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TooltipBox
@@ -49,17 +56,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.junkfood.seal.R
 import com.junkfood.seal.download.DownloaderV2
 import com.junkfood.seal.download.TaskFactory
 import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
+import com.junkfood.seal.ui.component.MediaImage
 import com.junkfood.seal.ui.component.PlaylistItem
 import com.junkfood.seal.ui.component.SealModalBottomSheet
+import com.junkfood.seal.ui.theme.AmbientGlowBox
+import com.junkfood.seal.util.toHttpsUrl
 import com.junkfood.seal.ui.page.download.PlaylistSelectionDialog
 import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel.SelectionState
 import com.junkfood.seal.ui.page.settings.format.AudioQuickSettingsDialog
@@ -97,8 +110,8 @@ fun PlaylistSelectionPage(
     onActionPost: (com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel.Action) -> Unit = {},
     onDismissRequest: () -> Unit = {},
 ) {
-    var preferences by remember {
-        mutableStateOf(DownloadUtil.DownloadPreferences.createFromPreferences())
+    var preferences by remember(state) {
+        mutableStateOf(state.preferences)
     }
     var showVideoPresetDialog by remember { mutableStateOf(false) }
     var showAudioPresetDialog by remember { mutableStateOf(false) }
@@ -139,10 +152,15 @@ fun PlaylistSelectionPage(
 
     if (showConfigurationSheet) {
         val currentGlobalType = PreferenceUtil.getDownloadType()
-        val initialPlaylistType = when (currentGlobalType) {
-            Audio, Video, DownloadType.Subtitle -> currentGlobalType
-            null -> null
-            else -> Video
+        val initialPlaylistType = when (state.initialDownloadType) {
+            Audio, Video, DownloadType.Subtitle -> state.initialDownloadType
+            else -> when {
+                state.preferences.skipDownload && state.preferences.downloadSubtitle -> DownloadType.Subtitle
+                state.preferences.extractAudio -> Audio
+                currentGlobalType == Audio || currentGlobalType == Video || currentGlobalType == DownloadType.Subtitle -> currentGlobalType
+                currentGlobalType == null -> null
+                else -> Video
+            }
         }
 
         SealModalBottomSheet(
@@ -180,20 +198,33 @@ fun PlaylistSelectionPage(
                         autoSubtitle = preferences.autoSubtitle,
                         autoTranslatedSubtitles = preferences.autoTranslatedSubtitles,
                     )
-                    
-                    val isSubOnly = type == DownloadType.Subtitle
-                    val updatedTasks = taskList.map { 
-                        val oldState = it.state
-                        val oldViewState = oldState.viewState
-                        it.copy(
-                            task = it.task.copy(preferences = updatedPreferences),
-                            state = oldState.copy(
-                                viewState = oldViewState.copy(
-                                    isSubOnly = isSubOnly,
-                                    title = if (isSubOnly && !oldViewState.title.startsWith("[Subtitle]")) "[Subtitle] ${oldViewState.title}" else oldViewState.title
+
+                    val selectedIndices = taskList.mapNotNull {
+                        (it.task.type as? com.junkfood.seal.download.Task.TypeInfo.Playlist)?.index
+                    }.sorted()
+                    val playlistUrl = state.result.originalUrl ?: state.result.webpageUrl.toString()
+                    val updatedTasks = if (selectedIndices.isNotEmpty() && !state.result.entries.isNullOrEmpty()) {
+                        TaskFactory.createWithPlaylistResult(
+                            playlistUrl = playlistUrl,
+                            indexList = selectedIndices,
+                            playlistResult = state.result,
+                            preferences = updatedPreferences,
+                        )
+                    } else {
+                        val isSubOnly = type == DownloadType.Subtitle
+                        taskList.map {
+                            val oldState = it.state
+                            val oldViewState = oldState.viewState
+                            it.copy(
+                                task = it.task.copy(preferences = updatedPreferences),
+                                state = oldState.copy(
+                                    viewState = oldViewState.copy(
+                                        isSubOnly = isSubOnly,
+                                        title = if (isSubOnly && !oldViewState.title.startsWith("[Subtitle]")) "[Subtitle] ${oldViewState.title}" else oldViewState.title
+                                    )
                                 )
                             )
-                        )
+                        }
                     }
                     
                     if (useFormatSelection) {
@@ -373,23 +404,54 @@ fun PlaylistSelectionPageImpl(
                     }
                 },
                 actions = {
-                    TextButton(
-                        modifier = Modifier.padding(end = 8.dp),
-                        onClick = {
-                            view.slightHapticFeedback()
-                            onConfirmSelection(
-                                TaskFactory.createWithPlaylistResult(
-                                    playlistUrl =
-                                        result.originalUrl ?: result.webpageUrl.toString(),
-                                    indexList = selectedItems.sorted(),
-                                    playlistResult = result,
-                                    preferences = preferences,
+                    val safePlaylistUrl =
+                        result.originalUrl?.takeIf { it.isNotBlank() && it != "null" }
+                            ?: result.webpageUrl?.takeIf { it.isNotBlank() && it != "null" }
+                            ?: ""
+                    if (selectedItems.isEmpty() && playlistCount > 0 && safePlaylistUrl.isNotBlank()) {
+                        FilledTonalButton(
+                            modifier = Modifier.padding(end = 8.dp),
+                            onClick = {
+                                view.slightHapticFeedback()
+                                val allIndices = (1..playlistCount).toList()
+                                selectedItems.clear()
+                                selectedItems.addAll(allIndices)
+                                onConfirmSelection(
+                                    TaskFactory.createWithPlaylistResult(
+                                        playlistUrl = safePlaylistUrl,
+                                        indexList = allIndices,
+                                        playlistResult = result,
+                                        preferences = preferences,
+                                    )
                                 )
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.FileDownload,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
                             )
-                        },
-                        enabled = selectedItems.isNotEmpty(),
-                    ) {
-                        Text(text = stringResource(R.string.start_download))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = stringResource(R.string.download_all_count, playlistCount))
+                        }
+                    } else {
+                        TextButton(
+                            modifier = Modifier.padding(end = 8.dp),
+                            onClick = {
+                                view.slightHapticFeedback()
+                                onConfirmSelection(
+                                    TaskFactory.createWithPlaylistResult(
+                                        playlistUrl = safePlaylistUrl,
+                                        indexList = selectedItems.sorted(),
+                                        playlistResult = result,
+                                        preferences = preferences,
+                                    )
+                                )
+                            },
+                            enabled = selectedItems.isNotEmpty() && safePlaylistUrl.isNotBlank(),
+                        ) {
+                            Text(text = stringResource(R.string.start_download))
+                        }
                     }
                 },
                 scrollBehavior = scrollBehavior,
@@ -455,6 +517,7 @@ fun PlaylistSelectionPageImpl(
                     }
                     IconButton(
                         modifier = Modifier.padding(end = 4.dp),
+                        enabled = playlistCount > 0,
                         onClick = {
                             view.slightHapticFeedback()
 
@@ -474,17 +537,75 @@ fun PlaylistSelectionPageImpl(
             com.junkfood.seal.ui.component.SealSearchBar(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 text = searchQuery,
+                autoFocus = false,
                 placeholderText = stringResource(R.string.search),
                 onValueChange = { searchQuery = it },
             )
             LazyColumn {
                 item(key = "header_desc") {
-                    Text(
-                        modifier = Modifier.padding(16.dp),
-                        text =
-                            stringResource(R.string.download_selection_desc).format(result.title),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    val coverThumb =
+                        remember(result.entries) {
+                            result.entries?.firstNotNullOfOrNull { entry ->
+                                entry.thumbnails?.lastOrNull()?.url?.takeIf { it.isNotBlank() }?.toHttpsUrl()
+                            } ?: ""
+                        }
+                    AmbientGlowBox(
+                        model = coverThumb.takeIf { it.isNotBlank() },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        intensity = 0.9f,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                if (coverThumb.isNotBlank()) {
+                                    MediaImage(
+                                        modifier = Modifier.width(104.dp).clip(RoundedCornerShape(10.dp)),
+                                        imageModel = coverThumb,
+                                        isAudio = false,
+                                        contentDescription = null,
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = result.title.orEmpty().ifBlank { stringResource(R.string.playlist) },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val creator = result.channel ?: result.uploader ?: ""
+                                    if (creator.isNotBlank() && creator != "null") {
+                                        Text(
+                                            text = creator,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(top = 2.dp),
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.download_selection_desc).format(
+                                            listOfNotNull(
+                                                result.title?.takeIf { it.isNotBlank() },
+                                                playlistCount.takeIf { it > 0 }?.toString(),
+                                            ).joinToString(" • ").ifBlank { playlistCount.toString() }
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if (filteredEntries.isEmpty()) {
@@ -509,7 +630,7 @@ fun PlaylistSelectionPageImpl(
                     ) {
                         PlaylistItem(
                             modifier = Modifier.padding(horizontal = 12.dp),
-                            imageModel = entry.thumbnails?.lastOrNull()?.url ?: "",
+                            imageModel = entry.thumbnails?.lastOrNull()?.url?.toHttpsUrl() ?: "",
                             title = entry.title?.let { "$index. $it" } ?: index.toString(),
                             author =
                                 entry.channel

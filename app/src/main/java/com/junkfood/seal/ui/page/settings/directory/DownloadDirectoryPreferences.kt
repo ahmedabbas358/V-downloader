@@ -160,7 +160,7 @@ fun DownloadDirectoryPreferences(onNavigateBack: () -> Unit) {
 
     var showSubdirectoryDialog by remember { mutableStateOf(false) }
 
-    var isPrivateDirectoryEnabled by remember { mutableStateOf(PRIVATE_DIRECTORY.getBoolean()) }
+    var isPrivateDirectoryEnabled by PRIVATE_DIRECTORY.booleanState
 
     var videoDirectoryText by
         remember(isPrivateDirectoryEnabled) {
@@ -183,14 +183,14 @@ fun DownloadDirectoryPreferences(onNavigateBack: () -> Unit) {
     var sdcardUri by remember { mutableStateOf(SDCARD_URI.getString()) }
     var customCommandDirectory by COMMAND_DIRECTORY.stringState
 
-    var sdcardDownload by remember { mutableStateOf(SDCARD_DOWNLOAD.getBoolean()) }
+    var sdcardDownload by SDCARD_DOWNLOAD.booleanState
 
     var showClearTempDialog by remember { mutableStateOf(false) }
     var showCustomCommandDirectoryDialog by remember { mutableStateOf(false) }
 
     var editingDirectory by remember { mutableStateOf(Directory.VIDEO) }
 
-    val isCustomCommandEnabled by remember { mutableStateOf(CUSTOM_COMMAND.getBoolean()) }
+    val isCustomCommandEnabled by CUSTOM_COMMAND.booleanState
 
     var showOutputTemplateDialog by remember { mutableStateOf(false) }
 
@@ -584,6 +584,9 @@ fun DownloadDirectoryPreferences(onNavigateBack: () -> Unit) {
         )
     }
     if (showCustomCommandDirectoryDialog) {
+        var editingCommandDirectory by remember(customCommandDirectory) {
+            mutableStateOf(customCommandDirectory)
+        }
         AlertDialog(
             onDismissRequest = { showCustomCommandDirectoryDialog = false },
             icon = { Icon(imageVector = Icons.Outlined.Folder, contentDescription = null) },
@@ -595,7 +598,8 @@ fun DownloadDirectoryPreferences(onNavigateBack: () -> Unit) {
             },
             confirmButton = {
                 ConfirmButton {
-                    COMMAND_DIRECTORY.updateString(customCommandDirectory)
+                    customCommandDirectory = editingCommandDirectory
+                    COMMAND_DIRECTORY.updateString(editingCommandDirectory)
                     showCustomCommandDirectoryDialog = false
                 }
             },
@@ -608,8 +612,8 @@ fun DownloadDirectoryPreferences(onNavigateBack: () -> Unit) {
                     )
                     OutlinedTextField(
                         modifier = Modifier.padding(vertical = 8.dp),
-                        value = customCommandDirectory,
-                        onValueChange = { customCommandDirectory = it },
+                        value = editingCommandDirectory,
+                        onValueChange = { editingCommandDirectory = it },
                         leadingIcon = { Text(text = "-P", fontFamily = FontFamily.Monospace) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     )
@@ -671,7 +675,7 @@ fun OutputTemplateDialog(
     SealDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = {
-            ConfirmButton(enabled = error == 0) {
+            ConfirmButton(enabled = selectedItem != 3 || error == 0) {
                 onConfirm(
                     when (selectedItem) {
                         1 -> DownloadUtil.OUTPUT_TEMPLATE_DEFAULT
@@ -726,6 +730,7 @@ fun OutputTemplateDialog(
                             OutlinedTextField(
                                 value = editingTemplate,
                                 onValueChange = {
+                                    selectedItem = 3
                                     error =
                                         if (!it.contains(DownloadUtil.BASENAME)) {
                                             1

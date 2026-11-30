@@ -57,11 +57,14 @@ class NotificationActionReceiver : BroadcastReceiver(), KoinComponent {
                 downloader.getTaskStateMap().forEach { (task, state) ->
                     val downloadState = state.downloadState
                     if (downloadState is com.junkfood.seal.download.Task.DownloadState.Running ||
-                        downloadState is com.junkfood.seal.download.Task.DownloadState.FetchingInfo
+                        downloadState is com.junkfood.seal.download.Task.DownloadState.FetchingInfo ||
+                        downloadState is com.junkfood.seal.download.Task.DownloadState.Idle ||
+                        downloadState is com.junkfood.seal.download.Task.DownloadState.ReadyWithInfo
                     ) {
                         downloader.pause(task)
                     }
                 }
+                downloader.flushBackup()
                 App.stopService()
                 NotificationUtil.cancelAllNotifications()
             }

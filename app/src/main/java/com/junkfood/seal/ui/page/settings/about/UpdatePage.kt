@@ -75,6 +75,8 @@ fun UpdatePage(onNavigateBack: () -> Unit) {
         mutableStateOf(App.isFDroidBuild() || App.isPlayStoreBuild())
     }
 
+    val isUpdaterSupported = !App.isFDroidBuild() && !App.isPlayStoreBuild()
+
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -92,7 +94,8 @@ fun UpdatePage(onNavigateBack: () -> Unit) {
                     PreferenceSwitchWithContainer(
                         title = stringResource(id = R.string.enable_auto_update),
                         icon = null,
-                        isChecked = autoUpdate,
+                        isChecked = autoUpdate && isUpdaterSupported,
+                        enabled = isUpdaterSupported,
                     ) {
                         autoUpdate = !autoUpdate
                         AUTO_UPDATE.updateBoolean(autoUpdate)
@@ -108,6 +111,7 @@ fun UpdatePage(onNavigateBack: () -> Unit) {
                     PreferenceSingleChoiceItem(
                         text = stringResource(id = R.string.stable_channel),
                         selected = updateChannel == STABLE,
+                        enabled = isUpdaterSupported,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                     ) {
                         updateChannel = STABLE
@@ -119,6 +123,7 @@ fun UpdatePage(onNavigateBack: () -> Unit) {
                     PreferenceSingleChoiceItem(
                         text = stringResource(id = R.string.pre_release_channel),
                         selected = updateChannel == PRE_RELEASE,
+                        enabled = isUpdaterSupported,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                     ) {
                         updateChannel = PRE_RELEASE
@@ -138,8 +143,10 @@ fun UpdatePage(onNavigateBack: () -> Unit) {
                                     .padding(bottom = 12.dp),
                             text = stringResource(id = R.string.check_for_updates),
                             icon = Icons.Outlined.Update,
+                            enabled = isUpdaterSupported,
                             isLoading = isLoading,
                         ) {
+                            if (!isUpdaterSupported) return@ProgressIndicatorButton
                             if (!isLoading)
                                 scope.launch {
                                     runCatching {
@@ -191,12 +198,14 @@ fun UpdatePage(onNavigateBack: () -> Unit) {
 fun ProgressIndicatorButton(
     modifier: Modifier = Modifier,
     isLoading: Boolean = false,
+    enabled: Boolean = true,
     text: String,
     icon: ImageVector,
     onClick: () -> Unit,
 ) {
     FilledTonalButton(
         modifier = modifier,
+        enabled = enabled,
         onClick = onClick,
         contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
     ) {

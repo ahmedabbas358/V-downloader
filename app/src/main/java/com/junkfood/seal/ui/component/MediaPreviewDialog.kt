@@ -103,9 +103,15 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.junkfood.seal.R
+import com.junkfood.seal.ui.common.LocalAmbientLighting
+import com.junkfood.seal.ui.theme.AmbientGlowBox
 import com.junkfood.seal.util.FileUtil
 import com.junkfood.seal.util.FileUtil.getFileProvider
+import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.ToastUtil
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.filled.Fullscreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.io.File
@@ -115,7 +121,8 @@ import java.util.Locale
 @Composable
 fun MediaPreviewDialog(
     file: File,
-    onDismissRequest: () -> Unit
+    onOpenFullPlayer: (() -> Unit)? = null,
+    onDismissRequest: () -> Unit,
 ) {
     val context = LocalContext.current
     val isSubtitle = remember(file) { FileUtil.isSubtitleFile(file) }
@@ -279,6 +286,7 @@ fun MediaPreviewDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val ambientEnabled = LocalAmbientLighting.current
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
@@ -286,58 +294,104 @@ fun MediaPreviewDialog(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 8.dp
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+            AmbientGlowBox(
+                model = file.absolutePath,
+                enabled = ambientEnabled,
+                intensity = 1.15f,
+                topBias = 0.28f,
+                videoPositionMs = if (isVideo) currentPositionMs else null,
             ) {
-                // Header: Title, File details & Close Button
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
+                    // Header: Title, File details, Ambient toggle, Expand & Close Button
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = if (isVideo) androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.video) else androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.media_type_audio),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = if (isVideo) androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.video) else androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.media_type_audio),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    text = if (isVideo) androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.preview_video) else androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.preview_audio),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = if (isVideo) androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.preview_video) else androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.preview_audio),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = file.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = file.name,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
 
-                    IconButton(
-                        onClick = onDismissRequest,
-                        colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                        )
-                    ) {
-                        Icon(Icons.Outlined.Close, contentDescription = androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.close))
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            IconButton(
+                                onClick = { PreferenceUtil.switchAmbientLighting() },
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    containerColor = if (ambientEnabled) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    },
+                                    contentColor = if (ambientEnabled) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                ),
+                            ) {
+                                Icon(
+                                    if (ambientEnabled) Icons.Default.AutoAwesome else Icons.Outlined.AutoAwesome,
+                                    contentDescription = androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.ambient_lighting_short),
+                                )
+                            }
+                            if (onOpenFullPlayer != null) {
+                                IconButton(
+                                    onClick = {
+                                        exoPlayer.pause()
+                                        onDismissRequest()
+                                        onOpenFullPlayer()
+                                    },
+                                    colors = IconButtonDefaults.iconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                                    ),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Fullscreen,
+                                        contentDescription = androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.expand_to_player),
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = onDismissRequest,
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                                )
+                            ) {
+                                Icon(Icons.Outlined.Close, contentDescription = androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.close))
+                            }
+                        }
                     }
-                }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
@@ -426,11 +480,11 @@ fun MediaPreviewDialog(
                         )
                     }
                 } else {
-                    // Audio Mode Visualizer Card
+                    // Audio Mode Visualizer Card illuminated by Ambient Glow
                     val audioGradient = Brush.linearGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            MaterialTheme.colorScheme.secondaryContainer
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
                         )
                     )
                     Box(
@@ -602,7 +656,8 @@ fun MediaPreviewDialog(
                         IconButton(
                             enabled = controlsEnabled,
                             onClick = {
-                                val newPos = (currentPositionMs + 10000L).coerceAtMost(durationMs)
+                                val raw = currentPositionMs + 10000L
+                                val newPos = if (durationMs > 0L) raw.coerceAtMost(durationMs) else raw
                                 exoPlayer.seekTo(newPos)
                                 currentPositionMs = newPos
                             }
@@ -677,6 +732,7 @@ fun MediaPreviewDialog(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -722,7 +778,6 @@ fun SubtitlePreviewDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
                     .padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -776,6 +831,7 @@ fun SubtitlePreviewDialog(
                 // Search Bar
                 SealSearchBar(
                     text = searchQuery,
+                    autoFocus = false,
                     placeholderText = androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.search_subtitle_lines),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -788,7 +844,7 @@ fun SubtitlePreviewDialog(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 200.dp, max = 360.dp)
+                        .heightIn(min = 180.dp, max = 380.dp)
                         .clip(RoundedCornerShape(16.dp)),
                     color = MaterialTheme.colorScheme.surfaceContainerLowest
                 ) {
@@ -853,7 +909,7 @@ fun SubtitlePreviewDialog(
                     ) {
                         Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.open_in_app), style = MaterialTheme.typography.labelMedium)
+                        Text(androidx.compose.ui.res.stringResource(com.junkfood.seal.R.string.external_player), style = MaterialTheme.typography.labelMedium)
                     }
 
                     Button(

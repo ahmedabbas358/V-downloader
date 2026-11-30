@@ -37,6 +37,7 @@ object TaskFactory {
         autoTranslatedSubtitles: Boolean? = null,
         forceRedownload: Boolean? = null,
         forceExtractAudio: Boolean? = null,
+        subtitleLanguageOverride: String? = null,
         basePreferences: DownloadPreferences = DownloadPreferences.createFromPreferences(),
     ): TaskWithState {
         val fileSize = if (skipDownload) 0.0 else {
@@ -80,15 +81,34 @@ object TaskFactory {
         val preferences =
             basePreferences
                 .run {
-                    val effectiveEmbedSubtitle = if (skipDownload || isAudioOnlySelected) false else embedSubtitle
-                    val effectiveDownloadSubtitle = (downloadSubtitleOverride ?: (downloadSubtitle || skipDownload)) || hasSelectedSubs || effectiveEmbedSubtitle
-                    val effectiveAutoSubtitle = if (hasSelectedAutoSubs) true else (autoSubtitle ?: this.autoSubtitle)
+                    val effectiveEmbedSubtitle =
+                        if (skipDownload || isAudioOnlySelected || downloadSubtitleOverride == false) {
+                            false
+                        } else {
+                            embedSubtitle
+                        }
+                    val effectiveDownloadSubtitle =
+                        (downloadSubtitleOverride ?: (downloadSubtitle || skipDownload)) ||
+                            hasSelectedSubs ||
+                            effectiveEmbedSubtitle
+                    val effectiveAutoSubtitle = when {
+                        hasSelectedAutoSubs -> true
+                        downloadSubtitleOverride == false -> false
+                        else -> autoSubtitle ?: this.autoSubtitle
+                    }
                     val effectiveAutoTranslated = autoTranslatedSubtitles ?: this.autoTranslatedSubtitles
                     val effectiveExtractAudio = when {
                         skipDownload -> false
                         forceExtractAudio != null -> forceExtractAudio
                         videoFormats.isNotEmpty() -> false
                         else -> extractAudio || isAudioOnlySelected
+                    }
+                    val resolvedSubtitleLanguage = when {
+                        hasSelectedSubs -> subtitleLanguage
+                        subtitleLanguageOverride != null -> subtitleLanguageOverride
+                        else -> this.subtitleLanguage.ifEmpty {
+                            com.junkfood.seal.util.SUBTITLE_LANGUAGE.getString()
+                        }
                     }
                     copy(
                         formatIdString = if (skipDownload) "" else formatId,
@@ -106,9 +126,7 @@ object TaskFactory {
                         autoTranslatedSubtitles = effectiveAutoTranslated,
                         forceRedownload = forceRedownload ?: this.forceRedownload,
                         mergeToMkv = mergeToMkv || effectiveEmbedSubtitle,
-                        subtitleLanguage = if (hasSelectedSubs) subtitleLanguage else this.subtitleLanguage.ifEmpty {
-                            com.junkfood.seal.util.SUBTITLE_LANGUAGE.getString().ifEmpty { java.util.Locale.getDefault().language.ifBlank { "ar" } }
-                        },
+                        subtitleLanguage = resolvedSubtitleLanguage,
                     )
                 }
 
@@ -195,6 +213,7 @@ object TaskFactory {
                         webpageUrl = itemUrl,
                         originalUrl = itemUrl,
                         uploader = entry.uploader ?: entry.channel ?: playlistResult.channel ?: "",
+                        thumbnail = entry.thumbnails?.lastOrNull()?.url,
                         extractor = "Youtube",
                         extractorKey = "Youtube",
                     )
