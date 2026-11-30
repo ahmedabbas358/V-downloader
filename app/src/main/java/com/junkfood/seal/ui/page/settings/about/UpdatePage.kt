@@ -95,8 +95,11 @@ fun UpdatePage(onNavigateBack: () -> Unit) {
                         title = stringResource(id = R.string.enable_auto_update),
                         icon = null,
                         isChecked = autoUpdate && isUpdaterSupported,
-                        enabled = isUpdaterSupported,
                     ) {
+                        if (!isUpdaterSupported) {
+                            showUnavailableDialog = true
+                            return@PreferenceSwitchWithContainer
+                        }
                         autoUpdate = !autoUpdate
                         AUTO_UPDATE.updateBoolean(autoUpdate)
                     }
@@ -111,9 +114,12 @@ fun UpdatePage(onNavigateBack: () -> Unit) {
                     PreferenceSingleChoiceItem(
                         text = stringResource(id = R.string.stable_channel),
                         selected = updateChannel == STABLE,
-                        enabled = isUpdaterSupported,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                     ) {
+                        if (!isUpdaterSupported) {
+                            showUnavailableDialog = true
+                            return@PreferenceSingleChoiceItem
+                        }
                         updateChannel = STABLE
                         UPDATE_CHANNEL.updateInt(updateChannel)
                     }
@@ -123,9 +129,12 @@ fun UpdatePage(onNavigateBack: () -> Unit) {
                     PreferenceSingleChoiceItem(
                         text = stringResource(id = R.string.pre_release_channel),
                         selected = updateChannel == PRE_RELEASE,
-                        enabled = isUpdaterSupported,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                     ) {
+                        if (!isUpdaterSupported) {
+                            showUnavailableDialog = true
+                            return@PreferenceSingleChoiceItem
+                        }
                         updateChannel = PRE_RELEASE
                         UPDATE_CHANNEL.updateInt(updateChannel)
                     }

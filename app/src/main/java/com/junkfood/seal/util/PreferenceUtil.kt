@@ -984,9 +984,6 @@ object PreferenceStrings {
     fun formatSubtitleLanguage(raw: String, allLanguagesLabel: String): String =
         if (isAllSubtitleLanguages(raw)) allLanguagesLabel else raw
 
-    fun formatSubtitleLanguage(raw: String, appContext: Context): String =
-        formatSubtitleLanguage(raw, appContext.getString(R.string.all_languages))
-
     @Composable
     fun getSubtitleLanguageDesc(raw: String): String =
         formatSubtitleLanguage(raw, stringResource(R.string.all_languages))
