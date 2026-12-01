@@ -74,8 +74,33 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 class App : Application() {
+    private val crashHandlerTriggered = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun resolveCurrentProcessName(): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Application.getProcessName()?.let { return it }
+        }
+        return runCatching {
+            File("/proc/self/cmdline").readText().trim('\u0000', ' ', '\n', '\r')
+        }.getOrDefault(packageName)
+    }
+
     override fun onCreate() {
         super.onCreate()
+        context = applicationContext
+        packageInfo =
+            packageManager.run {
+                if (Build.VERSION.SDK_INT >= 33)
+                    getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+                else getPackageInfo(packageName, 0)
+            }
+        applicationScope = CoroutineScope(SupervisorJob())
+
+        // Keep :crash UI isolated from MMKV/Koin/Room/WorkManager in the dying main process.
+        if (resolveCurrentProcessName().endsWith(":crash")) {
+            return
+        }
+
         MMKV.initialize(this)
 
         startKoin {
@@ -92,14 +117,6 @@ class App : Application() {
             )
         }
 
-        context = applicationContext
-        packageInfo =
-            packageManager.run {
-                if (Build.VERSION.SDK_INT >= 33)
-                    getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
-                else getPackageInfo(packageName, 0)
-            }
-        applicationScope = CoroutineScope(SupervisorJob())
         DynamicColors.applyToActivitiesIfAvailable(this)
 
         clipboard = getSystemService()!!
@@ -138,7 +155,17 @@ class App : Application() {
         }
         if (Build.VERSION.SDK_INT >= 26) NotificationUtil.createNotificationChannel()
 
-        Thread.setDefaultUncaughtExceptionHandler { _, e -> startCrashReportActivity(e) }
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, e ->
+            if (crashHandlerTriggered.compareAndSet(false, true)) {
+                val launched = startCrashReportActivity(e)
+                if (launched) {
+                    android.os.Process.killProcess(android.os.Process.myPid())
+                    kotlin.system.exitProcess(10)
+                }
+            }
+            previousHandler?.uncaughtException(thread, e)
+        }
 
         registerActivityLifecycleCallbacks(
             object : ActivityLifecycleCallbacks {
@@ -193,16 +220,25 @@ class App : Application() {
         updatePlaylistSyncSchedule(AUTO_PLAYLIST_SYNC.getBoolean())
     }
 
-    private fun startCrashReportActivity(th: Throwable) {
+    private fun startCrashReportActivity(th: Throwable): Boolean {
         th.printStackTrace()
-        startActivity(
-            Intent(this, CrashReportActivity::class.java)
-                .setAction("$packageName.error_report")
-                .apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                    putExtra("error_report", getVersionReport() + "\n" + th.stackTraceToString())
-                }
-        )
+        return runCatching {
+            val header = runCatching { getVersionReport() }
+                .getOrDefault("App crash report\n")
+            val report = (header + "\n" + th.stackTraceToString()).take(120_000)
+            startActivity(
+                Intent(this, CrashReportActivity::class.java)
+                    .setAction("$packageName.error_report")
+                    .apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                        putExtra("error_report", report)
+                    }
+            )
+            true
+        }.getOrElse { launchError ->
+            launchError.printStackTrace()
+            false
+        }
     }
 
     companion object {
@@ -389,7 +425,9 @@ class App : Application() {
                 .append("App version: $versionName ($versionCode)\n")
                 .append("Device information: Android $release (API ${Build.VERSION.SDK_INT})\n")
                 .append("Supported ABIs: ${Build.SUPPORTED_ABIS.contentToString()}\n")
-                .append("Yt-dlp version: ${YT_DLP_VERSION.getString()}\n")
+                .append(
+                    "Yt-dlp version: ${runCatching { YT_DLP_VERSION.getString() }.getOrDefault("")}\n"
+                )
                 .toString()
         }
 

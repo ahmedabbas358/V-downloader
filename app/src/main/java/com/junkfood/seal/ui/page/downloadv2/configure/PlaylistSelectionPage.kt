@@ -121,7 +121,14 @@ fun PlaylistSelectionPage(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val onBack: () -> Unit = {
-        scope.launch { sheetState.hide() }.invokeOnCompletion { onDismissRequest() }
+        scope.launch {
+            try {
+                if (sheetState.isVisible) sheetState.hide()
+            } catch (_: Throwable) {
+            } finally {
+                onDismissRequest()
+            }
+        }
     }
 
     BackHandler(onBack = onBack)
@@ -146,9 +153,14 @@ fun PlaylistSelectionPage(
     }
 
     val onDismissConfigurationSheet: () -> Unit = {
-        scope
-            .launch { configureSheetState.hide() }
-            .invokeOnCompletion { showConfigurationSheet = false }
+        scope.launch {
+            try {
+                if (configureSheetState.isVisible) configureSheetState.hide()
+            } catch (_: Throwable) {
+            } finally {
+                showConfigurationSheet = false
+            }
+        }
     }
 
     if (showConfigurationSheet) {

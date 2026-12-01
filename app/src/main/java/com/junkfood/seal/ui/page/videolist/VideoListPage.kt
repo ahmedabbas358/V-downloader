@@ -644,7 +644,16 @@ fun VideoListPage(
             info = currentVideoInfo,
             isFileAvailable = isFileAvailable,
             onDismissRequest = {
-                scope.launch { sheetState.hide() }.invokeOnCompletion { showBottomSheet = false }
+                scope.launch {
+                    try {
+                        if (sheetState.isVisible) {
+                            sheetState.hide()
+                        }
+                    } catch (_: Throwable) {
+                    } finally {
+                        showBottomSheet = false
+                    }
+                }
             },
             onPlayFile = onPlayVideo,
             onDelete = { showRemoveDialog = true },

@@ -176,6 +176,15 @@ fun NavigationDrawerSheetContent(
     footer: @Composable (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    fun navigateFromDrawer(route: String) {
+        scope.launch {
+            try {
+                onDismissRequest()
+            } finally {
+                onNavigateToRoute(route)
+            }
+        }
+    }
     Column(
         modifier =
             modifier
@@ -264,11 +273,7 @@ fun NavigationDrawerSheetContent(
                     }
                 } else null,
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                onClick = {
-                    scope
-                        .launch { onDismissRequest() }
-                        .invokeOnCompletion { onNavigateToRoute(Route.HOME) }
-                },
+                onClick = { navigateFromDrawer(Route.HOME) },
                 selected = currentRoute == Route.HOME || currentTopDestination == Route.HOME,
                 colors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
                     unselectedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -284,11 +289,7 @@ fun NavigationDrawerSheetContent(
                 label = { Text(stringResource(R.string.social_hub_nav), fontWeight = androidx.compose.ui.text.font.FontWeight.Medium) },
                 icon = { Icon(Icons.Outlined.Explore, null) },
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                onClick = {
-                    scope
-                        .launch { onDismissRequest() }
-                        .invokeOnCompletion { onNavigateToRoute(Route.SOCIAL_HUB) }
-                },
+                onClick = { navigateFromDrawer(Route.SOCIAL_HUB) },
                 selected = currentRoute == Route.SOCIAL_HUB || currentTopDestination == Route.SOCIAL_HUB,
                 colors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
                     unselectedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -304,11 +305,7 @@ fun NavigationDrawerSheetContent(
                 label = { Text(stringResource(R.string.downloads_history), fontWeight = androidx.compose.ui.text.font.FontWeight.Medium) },
                 icon = { Icon(Icons.Outlined.VideoLibrary, null) },
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                onClick = {
-                    scope
-                        .launch { onDismissRequest() }
-                        .invokeOnCompletion { onNavigateToRoute(Route.DOWNLOADS) }
-                },
+                onClick = { navigateFromDrawer(Route.DOWNLOADS) },
                 selected = currentRoute == Route.DOWNLOADS || currentTopDestination == Route.DOWNLOADS,
                 colors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
                     unselectedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -324,11 +321,7 @@ fun NavigationDrawerSheetContent(
                 label = { Text(stringResource(R.string.custom_command), fontWeight = androidx.compose.ui.text.font.FontWeight.Medium) },
                 icon = { Icon(Icons.Outlined.Terminal, null) },
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                onClick = {
-                    scope
-                        .launch { onDismissRequest() }
-                        .invokeOnCompletion { onNavigateToRoute(Route.TASK_LIST) }
-                },
+                onClick = { navigateFromDrawer(Route.TASK_LIST) },
                 selected = currentRoute == Route.TASK_LIST || currentTopDestination == Route.TASK_LIST,
                 colors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
                     unselectedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -344,11 +337,7 @@ fun NavigationDrawerSheetContent(
                 label = { Text(stringResource(R.string.settings), fontWeight = androidx.compose.ui.text.font.FontWeight.Medium) },
                 icon = { Icon(Icons.Outlined.Settings, null) },
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                onClick = {
-                    scope
-                        .launch { onDismissRequest() }
-                        .invokeOnCompletion { onNavigateToRoute(Route.SETTINGS) }
-                },
+                onClick = { navigateFromDrawer(Route.SETTINGS) },
                 selected = currentRoute == Route.SETTINGS_PAGE || currentRoute == Route.SETTINGS || currentTopDestination == Route.SETTINGS_PAGE || currentTopDestination == Route.SETTINGS,
                 colors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
                     unselectedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -383,13 +372,7 @@ fun NavigationDrawerSheetContent(
                     label = { Text(stringResource(R.string.general_settings)) },
                     icon = { Icon(Icons.Rounded.SettingsApplications, null) },
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                    onClick = {
-                        scope
-                            .launch { onDismissRequest() }
-                            .invokeOnCompletion {
-                                onNavigateToRoute(Route.GENERAL_DOWNLOAD_PREFERENCES)
-                            }
-                    },
+                    onClick = { navigateFromDrawer(Route.GENERAL_DOWNLOAD_PREFERENCES) },
                     selected = currentRoute == Route.GENERAL_DOWNLOAD_PREFERENCES,
                 )
                 Spacer(Modifier.height(2.dp))
@@ -398,13 +381,7 @@ fun NavigationDrawerSheetContent(
                     label = { Text(stringResource(R.string.download_directory)) },
                     icon = { Icon(Icons.Rounded.Folder, null) },
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                    onClick = {
-                        scope
-                            .launch { onDismissRequest() }
-                            .invokeOnCompletion {
-                                onNavigateToRoute(Route.DOWNLOAD_DIRECTORY)
-                            }
-                    },
+                    onClick = { navigateFromDrawer(Route.DOWNLOAD_DIRECTORY) },
                     selected = currentRoute == Route.DOWNLOAD_DIRECTORY,
                 )
                 Spacer(Modifier.height(2.dp))
@@ -413,13 +390,7 @@ fun NavigationDrawerSheetContent(
                     label = { Text(stringResource(R.string.cookies)) },
                     icon = { Icon(Icons.Rounded.Cookie, null) },
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                    onClick = {
-                        scope
-                            .launch { onDismissRequest() }
-                            .invokeOnCompletion {
-                                onNavigateToRoute(Route.COOKIE_PROFILE)
-                            }
-                    },
+                    onClick = { navigateFromDrawer(Route.COOKIE_PROFILE) },
                     selected = currentRoute == Route.COOKIE_PROFILE,
                 )
                 Spacer(Modifier.height(2.dp))
@@ -428,13 +399,7 @@ fun NavigationDrawerSheetContent(
                     label = { Text(stringResource(R.string.trouble_shooting)) },
                     icon = { Icon(Icons.Rounded.BugReport, null) },
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                    onClick = {
-                        scope
-                            .launch { onDismissRequest() }
-                            .invokeOnCompletion {
-                                onNavigateToRoute(Route.TROUBLESHOOTING)
-                            }
-                    },
+                    onClick = { navigateFromDrawer(Route.TROUBLESHOOTING) },
                     selected = currentRoute == Route.TROUBLESHOOTING,
                 )
                 Spacer(Modifier.height(2.dp))
@@ -443,13 +408,7 @@ fun NavigationDrawerSheetContent(
                     label = { Text(stringResource(R.string.about)) },
                     icon = { Icon(Icons.Rounded.Info, null) },
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                    onClick = {
-                        scope
-                            .launch { onDismissRequest() }
-                            .invokeOnCompletion {
-                                onNavigateToRoute(Route.ABOUT)
-                            }
-                    },
+                    onClick = { navigateFromDrawer(Route.ABOUT) },
                     selected = currentRoute == Route.ABOUT,
                 )
             }
@@ -501,7 +460,6 @@ fun NavigationRailContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        val scope = rememberCoroutineScope()
         NavigationRailItemVariant(
             icon = {
                 Icon(

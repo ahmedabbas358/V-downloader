@@ -133,7 +133,7 @@ class NotificationActionReceiver : BroadcastReceiver(), KoinComponent {
         if (taskId.isNullOrEmpty()) return
         NotificationUtil.cancelNotification(notificationId)
         NotificationUtil.cancelNotification(NotificationUtil.DEFAULT_NOTIFICATION_ID)
-        YoutubeDL.destroyProcessById(taskId)
+        YoutubeDL.run { runCatching { destroyProcessById(taskId) } }
         downloader.cancel(taskId)
         CustomCommandRunner.onProcessCanceled(taskId)
         Log.d(TAG, "Task (id:$taskId) was canceled and process killed.")

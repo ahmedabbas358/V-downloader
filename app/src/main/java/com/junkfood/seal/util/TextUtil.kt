@@ -2,6 +2,8 @@ package com.junkfood.seal.util
 
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.annotation.MainThread
 import androidx.compose.runtime.Composable
@@ -18,8 +20,20 @@ import kotlinx.coroutines.launch
 
 @Deprecated("Use extension functions of Context to show a toast")
 object ToastUtil {
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runCatching(block)
+        } else {
+            mainHandler.post { runCatching(block) }
+        }
+    }
+
     fun makeToast(text: String) {
-        Toast.makeText(context.applicationContext, text, Toast.LENGTH_SHORT).show()
+        runOnMain {
+            Toast.makeText(context.applicationContext, text, Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun makeToastSuspend(text: String) {
@@ -27,19 +41,24 @@ object ToastUtil {
     }
 
     fun makeToast(stringId: Int) {
-        Toast.makeText(context.applicationContext, context.getString(stringId), Toast.LENGTH_SHORT)
-            .show()
+        runOnMain {
+            Toast.makeText(
+                context.applicationContext,
+                context.getString(stringId),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
     }
 }
 
 @MainThread
 fun Context.makeToast(stringId: Int) {
-    Toast.makeText(applicationContext, getString(stringId), Toast.LENGTH_SHORT).show()
+    ToastUtil.makeToast(getString(stringId))
 }
 
 @MainThread
 fun Context.makeToast(message: String) {
-    Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+    ToastUtil.makeToast(message)
 }
 
 private const val GIGA_BYTES = 1024f * 1024f * 1024f

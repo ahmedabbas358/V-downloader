@@ -1,6 +1,7 @@
 package com.junkfood.seal.ui.page.settings.appearance
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -51,8 +53,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.google.accompanist.pager.HorizontalPagerIndicator
 import com.google.android.material.color.DynamicColors
 import com.junkfood.seal.R
 import com.junkfood.seal.download.Task
@@ -194,7 +196,7 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                     }
                 }
 
-                HorizontalPagerIndicator(
+                NativeHorizontalPagerIndicator(
                     pagerState = pagerState,
                     pageCount = pageCount,
                     modifier =
@@ -203,8 +205,7 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                             .padding(vertical = 12.dp),
                     activeColor = MaterialTheme.colorScheme.primary,
                     inactiveColor = MaterialTheme.colorScheme.outlineVariant,
-                    indicatorHeight = 6.dp,
-                    indicatorWidth = 6.dp,
+                    indicatorSize = 6.dp,
                 )
                 val isYouTubeTheme = LocalYouTubeTheme.current
                 PreferenceSwitch(
@@ -254,6 +255,33 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
             }
         },
     )
+}
+
+@Composable
+private fun NativeHorizontalPagerIndicator(
+    pagerState: PagerState,
+    pageCount: Int,
+    modifier: Modifier = Modifier,
+    activeColor: Color = MaterialTheme.colorScheme.primary,
+    inactiveColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    indicatorSize: Dp = 6.dp,
+    spacing: Dp = 6.dp,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(spacing),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(pageCount) { page ->
+            val selected = pagerState.currentPage == page
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (selected) activeColor else inactiveColor)
+                    .size(if (selected) indicatorSize + 2.dp else indicatorSize)
+            )
+        }
+    }
 }
 
 @Composable

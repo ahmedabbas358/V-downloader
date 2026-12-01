@@ -161,7 +161,14 @@ fun TaskListPage(onNavigateBack: () -> Unit, onNavigateToDetail: (Int) -> Unit) 
         }
     }
     val onDismissRequest: () -> Unit = {
-        scope.launch { sheetState.hide() }.invokeOnCompletion { showBottomSheet = false }
+        scope.launch {
+            try {
+                if (sheetState.isVisible) sheetState.hide()
+            } catch (_: Throwable) {
+            } finally {
+                showBottomSheet = false
+            }
+        }
     }
 
     BackHandler(showBottomSheet) { onDismissRequest() }
@@ -181,7 +188,7 @@ fun TaskListPage(onNavigateBack: () -> Unit, onNavigateToDetail: (Int) -> Unit) 
                 val template =
                     templates.find { it.id == selectedTemplateId }
                         ?: templates.firstOrNull()
-                        ?: PreferenceUtil.getTemplate()
+                        ?: PreferenceUtil.getTemplateNonBlocking()
 
                 var url by remember { mutableStateOf("") }
 

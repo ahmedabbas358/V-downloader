@@ -68,10 +68,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.PermissionStatus
-import com.google.accompanist.permissions.rememberPermissionState
 import com.junkfood.seal.App
+import com.junkfood.seal.util.CompatPermissionStatus
+import com.junkfood.seal.util.rememberCompatPermissionState
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.common.booleanState
 import com.junkfood.seal.ui.component.BackButton
@@ -111,7 +110,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalPermissionsApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: () -> Unit) {
     val context = LocalContext.current
@@ -149,7 +148,7 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
 
     val notificationPermission =
         if (Build.VERSION.SDK_INT >= 33)
-            rememberPermissionState(permission = Manifest.permission.POST_NOTIFICATIONS) { status ->
+            rememberCompatPermissionState(permission = Manifest.permission.POST_NOTIFICATIONS) { status ->
                 if (!status) {
                     ToastUtil.makeToast(context.getString(R.string.permission_denied))
                 } else {
@@ -167,10 +166,10 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
     var archiveFileContent by remember { mutableStateOf("") }
 
     val storagePermission =
-        rememberPermissionState(permission = Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        rememberCompatPermissionState(permission = Manifest.permission.WRITE_EXTERNAL_STORAGE)
 
     val isPermissionGranted =
-        Build.VERSION.SDK_INT > 29 || storagePermission.status == PermissionStatus.Granted
+        Build.VERSION.SDK_INT > 29 || storagePermission.status == CompatPermissionStatus.Granted
 
     val scrollBehavior =
         TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
@@ -284,7 +283,7 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
                         isChecked = downloadNotification && isNotificationPermissionGranted,
                         onClick = {
                             if (!isNotificationPermissionGranted) {
-                                if (Build.VERSION.SDK_INT >= 33 && notificationPermission?.status is PermissionStatus.Denied) {
+                                if (Build.VERSION.SDK_INT >= 33 && notificationPermission?.status is CompatPermissionStatus.Denied) {
                                     showNotificationDialog = true
                                 } else {
                                     val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
@@ -501,7 +500,7 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
 
     if (showNotificationDialog) {
         val isPermanentlyDenied = notificationPermission?.status?.let {
-            it is com.google.accompanist.permissions.PermissionStatus.Denied && !it.shouldShowRationale
+            it is CompatPermissionStatus.Denied && !it.shouldShowRationale
         } == true
         
         NotificationPermissionDialog(

@@ -90,12 +90,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.PermissionStatus
-import com.google.accompanist.permissions.isGranted
-import com.google.accompanist.permissions.rememberPermissionState
 import com.junkfood.seal.App
 import com.junkfood.seal.CustomCommandRunner
+import com.junkfood.seal.util.CompatPermissionStatus
+import com.junkfood.seal.util.isGranted
+import com.junkfood.seal.util.rememberCompatPermissionState
 import com.junkfood.seal.R
 import com.junkfood.seal.download.DownloaderV2
 import com.junkfood.seal.ui.common.HapticFeedback.longPressHapticFeedback
@@ -128,7 +127,7 @@ import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 
-@OptIn(ExperimentalPermissionsApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadPage(
     navigateToSettings: () -> Unit = {},
@@ -171,7 +170,7 @@ fun DownloadPage(
     }
 
     val storagePermission =
-        rememberPermissionState(permission = Manifest.permission.WRITE_EXTERNAL_STORAGE) { b: Boolean ->
+        rememberCompatPermissionState(permission = Manifest.permission.WRITE_EXTERNAL_STORAGE) { b: Boolean ->
             if (b) {
                 pendingDownloadAction?.invoke() ?: checkNetworkOrDownload()
                 pendingDownloadAction = null
@@ -182,7 +181,7 @@ fun DownloadPage(
         }
 
     val checkPermissionOrDownload = {
-        if (Build.VERSION.SDK_INT > 29 || storagePermission.status == PermissionStatus.Granted) {
+        if (Build.VERSION.SDK_INT > 29 || storagePermission.status == CompatPermissionStatus.Granted) {
             checkNetworkOrDownload()
         } else {
             pendingDownloadAction = { checkNetworkOrDownload() }
@@ -192,7 +191,7 @@ fun DownloadPage(
 
     val notificationPermission =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            rememberPermissionState(permission = Manifest.permission.POST_NOTIFICATIONS) { isGranted: Boolean ->
+            rememberCompatPermissionState(permission = Manifest.permission.POST_NOTIFICATIONS) { isGranted: Boolean ->
                 showNotificationDialog = false
                 if (isGranted) {
                     pendingDownloadAction?.invoke()
@@ -227,7 +226,7 @@ fun DownloadPage(
 
     if (showNotificationDialog) {
         val isPermanentlyDenied = notificationPermission?.status?.let {
-            it is com.google.accompanist.permissions.PermissionStatus.Denied && !it.shouldShowRationale
+            it is CompatPermissionStatus.Denied && !it.shouldShowRationale
         } == true
 
         NotificationPermissionDialog(

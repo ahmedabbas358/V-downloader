@@ -49,8 +49,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.isActive
@@ -77,8 +75,11 @@ class DownloadQueueManager(
 
     private val queueMutex = Mutex()
     private val backupLock = Any()
-    private val retryCountMap = mutableMapOf<String, Int>()
-    private val priorityTaskIds = mutableSetOf<String>()
+    private val backupGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    @Volatile
+    private var isBackupRestored = false
+    private val retryCountMap = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val priorityTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val pausedForWifiTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val pausedForBackgroundPermissionTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val forceRedownloadTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
@@ -137,10 +138,8 @@ class DownloadQueueManager(
             Log.e(TAG, "Could not register network callback", e)
         }
 
-        // 2. Foreground Service & Live Queue Notification Controller
-        // snapshotFlow must be collected on the Main thread (Compose requirement).
-        // App.startService() also posts to Main internally, but we still collect on Main
-        // to avoid any thread-hop timing issues with the Compose snapshot system.
+        // 2. Foreground Service, Live Queue Notification & Async Backup Controller
+        // Collect snapshotFlow strictly on Main to satisfy Compose snapshot threading, then persist off-main.
         scope.launch(Dispatchers.Main) {
             snapshotFlow
                 .onEach { withContext(Dispatchers.Default) { processQueue() } }
@@ -172,30 +171,48 @@ class DownloadQueueManager(
                             pauseActiveForMissingBackgroundPermission()
                         }
                     }
+                    if (isBackupRestored) {
+                        scheduleBackupFlush(taskMap)
+                    }
                 }
         }
 
-        // 3. Backup and State Restoration
+        // 3. Initial State Restoration
         scope.launch(Dispatchers.IO) {
-            restoreQueueFromBackup()
+            try {
+                restoreQueueFromBackup()
+            } finally {
+                isBackupRestored = true
+            }
+        }
+    }
 
-            snapshotFlow
-                .map { it.trimTaskHistory(maxSize = 500) }
-                .distinctUntilChanged()
-                .collect { taskMap ->
-                    synchronized(backupLock) {
-                        PreferenceUtil.encodeTaskListBackup(taskMap)
-                    }
+    private fun scheduleBackupFlush(sourceMap: Map<Task, Task.State>? = null) {
+        val gen = backupGeneration.incrementAndGet()
+        val rawSnapshot =
+            sourceMap ?: androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+                taskStateMap.toMap()
+            }
+        scope.launch(Dispatchers.IO) {
+            val compact = compactBackupEntries(rawSnapshot, maxSize = 300)
+            synchronized(backupLock) {
+                if (backupGeneration.get() == gen) {
+                    PreferenceUtil.encodeTaskListBackup(compact)
                 }
+            }
         }
     }
 
     fun flushBackupNow() {
+        val gen = backupGeneration.incrementAndGet()
+        val snapshot = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            taskStateMap.toMap()
+        }
+        val compact = compactBackupEntries(snapshot, maxSize = 300)
         synchronized(backupLock) {
-            val snapshot = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
-                taskStateMap.toMap()
-            }.trimTaskHistory(maxSize = 500)
-            PreferenceUtil.encodeTaskListBackup(snapshot)
+            if (backupGeneration.get() == gen) {
+                PreferenceUtil.encodeTaskListBackup(compact)
+            }
         }
     }
 
@@ -237,31 +254,69 @@ class DownloadQueueManager(
         processQueue()
     }
 
-    fun remove(task: Task): Boolean {
-        val currentState = taskStateMap[task]?.downloadState
-        if (currentState is DownloadState.Cancelable) {
-            runCatching { YoutubeDL.destroyProcessById(currentState.taskId) }
-            currentState.job.cancel()
+    fun remove(task: Task): Boolean = removeAll(listOf(task)) > 0
+
+    fun removeAll(tasks: Collection<Task>): Int {
+        if (tasks.isEmpty()) return 0
+        val targets = tasks.distinct()
+        val activeProcessIds = mutableListOf<String>()
+
+        targets.forEach { task ->
+            val currentState = taskStateMap[task]?.downloadState
+            if (currentState is DownloadState.Cancelable) {
+                activeProcessIds.add(currentState.taskId)
+                currentState.job.cancel()
+            }
+            runCatching { NotificationUtil.cancelNotification(task.id.hashCode()) }
         }
-        NotificationUtil.cancelNotification(task.id.hashCode())
-        val removed = taskStateMap.remove(task) != null
-        if (removed) {
-            retryCountMap.remove(task.id)
-            priorityTaskIds.remove(task.id)
-            pausedForWifiTaskIds.remove(task.id)
-            pausedForBackgroundPermissionTaskIds.remove(task.id)
-            forceRedownloadTaskIds.remove(task.id)
-            restartedTaskIds.remove(task.id)
-            userCanceledTaskIds.remove(task.id)
+
+        if (activeProcessIds.isNotEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                activeProcessIds.forEach { procId ->
+                    runCatching { YoutubeDL.destroyProcessById(procId) }
+                }
+            }
+        }
+
+        val removedTasks = mutableListOf<Task>()
+        val removeFromMap = {
+            targets.forEach { task ->
+                if (taskStateMap.remove(task) != null) {
+                    removedTasks.add(task)
+                }
+            }
+        }
+        runCatching {
+            androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                removeFromMap()
+            }
+        }.onFailure {
+            targets.forEach { task ->
+                if (taskStateMap.remove(task) != null && !removedTasks.contains(task)) {
+                    removedTasks.add(task)
+                }
+            }
+        }
+
+        if (removedTasks.isNotEmpty()) {
+            removedTasks.forEach { task ->
+                retryCountMap.remove(task.id)
+                priorityTaskIds.remove(task.id)
+                pausedForWifiTaskIds.remove(task.id)
+                pausedForBackgroundPermissionTaskIds.remove(task.id)
+                forceRedownloadTaskIds.remove(task.id)
+                restartedTaskIds.remove(task.id)
+                userCanceledTaskIds.remove(task.id)
+            }
             if (!taskStateMap.hasActiveTasks()) {
                 if (taskStateMap.values.none { it.downloadState is Completed || it.downloadState is Error }) {
-                    NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID)
+                    runCatching { NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID) }
                 }
                 App.stopServiceIfIdle()
             }
-            flushBackupNow()
+            scheduleBackupFlush()
         }
-        return removed
+        return removedTasks.size
     }
 
     fun pauseActiveForMissingBackgroundPermission() {
@@ -323,14 +378,14 @@ class DownloadQueueManager(
                 if (!taskStateMap.hasActiveTasks()) {
                     App.stopServiceIfIdle()
                 }
-                flushBackupNow()
+                scheduleBackupFlush()
                 return true
             }
         }
 
         val res = when (currentState) {
             is DownloadState.Cancelable -> {
-                YoutubeDL.destroyProcessById(currentState.taskId)
+                runCatching { YoutubeDL.destroyProcessById(currentState.taskId) }
                 currentState.job.cancel()
                 val progress = (currentState as? Running)?.progress
                 NotificationUtil.cancelNotification(task.id.hashCode())
@@ -369,7 +424,7 @@ class DownloadQueueManager(
                 }
                 App.stopServiceIfIdle()
             }
-            flushBackupNow()
+            scheduleBackupFlush()
         }
         return res
     }
@@ -389,7 +444,7 @@ class DownloadQueueManager(
                 if (existingPath != null) {
                     Log.d(TAG, "Restart found completed file on disk for ${task.id}: $existingPath")
                     taskStateMap[task] = state.copy(downloadState = Completed(existingPath))
-                    flushBackupNow()
+                    scheduleBackupFlush()
                     processQueue()
                     return
                 }
@@ -399,9 +454,9 @@ class DownloadQueueManager(
             } else {
                 restartedTaskIds.remove(task.id)
             }
-            val nextState = when (currentDownloadState.action) {
-                Download -> ReadyWithInfo
-                FetchInfo -> Idle
+            val nextState = when {
+                currentDownloadState.action == Download && state.videoInfo != null -> ReadyWithInfo
+                else -> Idle
             }
             taskStateMap[task] = state.copy(downloadState = nextState)
             processQueue()
@@ -412,7 +467,7 @@ class DownloadQueueManager(
         val state = taskStateMap[task] ?: return
         val currentDownloadState = state.downloadState
         if (currentDownloadState is DownloadState.Cancelable) {
-            YoutubeDL.destroyProcessById(currentDownloadState.taskId)
+            runCatching { YoutubeDL.destroyProcessById(currentDownloadState.taskId) }
             currentDownloadState.job.cancel()
         }
         NotificationUtil.cancelNotification(task.id.hashCode())
@@ -718,7 +773,12 @@ class DownloadQueueManager(
 
     private suspend fun startDownloadTask(task: Task) {
         val state = taskStateMap[task] ?: return
-        if (state.downloadState != ReadyWithInfo || state.videoInfo == null || userCanceledTaskIds.contains(task.id)) return
+        if (state.downloadState != ReadyWithInfo || userCanceledTaskIds.contains(task.id)) return
+        if (state.videoInfo == null) {
+            taskStateMap[task] = state.copy(downloadState = Idle)
+            prepareTask(task)
+            return
+        }
 
         val isForcedRedownload = task.preferences.forceRedownload || forceRedownloadTaskIds.contains(task.id)
         val existingPath = findExistingCompletedFilePath(task)
@@ -727,7 +787,7 @@ class DownloadQueueManager(
             restartedTaskIds.remove(task.id)
             NotificationUtil.cancelNotification(task.id.hashCode())
             taskStateMap[task] = state.copy(downloadState = Completed(existingPath))
-            flushBackupNow()
+            scheduleBackupFlush()
             processQueue()
             return
         }
@@ -1178,17 +1238,8 @@ class DownloadQueueManager(
         }
     }
 
-    private fun Map<Task, Task.State>.trimTaskHistory(maxSize: Int = 100): Map<Task, Task.State> {
-        return entries
-            .sortedWith(
-                compareByDescending<Map.Entry<Task, Task.State>> {
-                    it.value.downloadState is Running || it.value.downloadState is FetchingInfo
-                }.thenByDescending {
-                    it.key.timeCreated
-                }
-            )
-            .take(maxSize)
-            .associate { it.toPair() }
+    private fun Map<Task, Task.State>.trimTaskHistory(maxSize: Int = 300): Map<Task, Task.State> {
+        return compactBackupEntries(this, maxSize)
     }
 
     private fun Task.State.copy(
@@ -1343,6 +1394,35 @@ class DownloadQueueManager(
     companion object {
         private val INTERMEDIATE_STREAM_FILE_REGEX =
             Regex("""\.(?:f\d{2,5}|temp)\.[^.]+$""", RegexOption.IGNORE_CASE)
+
+        internal fun compactBackupEntries(
+            entriesMap: Map<Task, Task.State>,
+            maxSize: Int = 300,
+        ): Map<Task, Task.State> {
+            return entriesMap.entries
+                .sortedWith(
+                    compareByDescending<Map.Entry<Task, Task.State>> {
+                        isActiveOrQueued(it.value.downloadState)
+                    }.thenByDescending {
+                        it.key.timeCreated
+                    }
+                )
+                .take(maxSize.coerceAtLeast(0))
+                .associate { (task, state) ->
+                    // Strip raw VideoInfo JSON blobs on terminal/paused tasks (ViewState retains all UI info).
+                    val keepVideoInfo =
+                        state.downloadState == ReadyWithInfo ||
+                            state.downloadState is Running ||
+                            state.downloadState is FetchingInfo
+                    val compactState =
+                        if (!keepVideoInfo && state.videoInfo != null) {
+                            state.copy(videoInfo = null)
+                        } else {
+                            state
+                        }
+                    task to compactState
+                }
+        }
 
         internal fun isIntermediateStreamFileName(fileName: String): Boolean =
             INTERMEDIATE_STREAM_FILE_REGEX.containsMatchIn(fileName)

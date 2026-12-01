@@ -67,6 +67,9 @@ class DownloadEngine(
     fun remove(task: Task): Boolean =
         queueManager.remove(task)
 
+    fun removeAll(tasks: Collection<Task>): Int =
+        queueManager.removeAll(tasks)
+
     fun prioritize(task: Task) =
         queueManager.prioritize(task)
 

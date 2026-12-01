@@ -45,6 +45,8 @@ interface DownloaderV2 {
 
     fun remove(task: Task): Boolean
 
+    fun removeAll(tasks: Collection<Task>): Int = tasks.count { remove(it) }
+
     fun prioritize(task: Task)
 
     fun isMeteredNetworkBlocked(): Boolean = false
@@ -78,6 +80,8 @@ internal object FakeDownloaderV2 : DownloaderV2 {
     override fun enqueue(task: Task, state: Task.State) = Unit
 
     override fun remove(task: Task): Boolean = true
+
+    override fun removeAll(tasks: Collection<Task>): Int = tasks.size
 
     override fun prioritize(task: Task) = Unit
 }
@@ -115,6 +119,9 @@ class DownloaderV2Impl(
 
     override fun remove(task: Task): Boolean =
         engine.remove(task)
+
+    override fun removeAll(tasks: Collection<Task>): Int =
+        engine.removeAll(tasks)
 
     override fun prioritize(task: Task) =
         engine.prioritize(task)

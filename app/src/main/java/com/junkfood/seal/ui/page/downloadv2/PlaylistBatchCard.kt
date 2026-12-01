@@ -65,7 +65,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,9 +108,11 @@ fun PlaylistBatchCard(
     batchType: PlaylistBatchType = PlaylistBatchType.VIDEO,
     tasks: List<Pair<Task, Task.State>>,
     onActionPost: (Task, UiAction) -> Unit,
+    onRemoveBatch: (List<Task>) -> Unit = { batch -> batch.forEach { onActionPost(it, UiAction.Delete) } },
     onShowActionSheet: ((Task) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var isExpanded by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
 
@@ -336,34 +340,38 @@ fun PlaylistBatchCard(
                                 text = { Text(stringResource(R.string.open_playlist_folder)) },
                                 leadingIcon = { Icon(Icons.Outlined.FolderOpen, contentDescription = null) },
                                 onClick = {
-                                    val completedFilePath = tasks.firstNotNullOfOrNull { (_, state) ->
-                                        (state.downloadState as? Completed)?.filePath?.takeIf { File(it).exists() }
-                                    }
-                                    val isAudio = batchType == PlaylistBatchType.AUDIO
-                                    val isSub = batchType == PlaylistBatchType.SUBTITLE
-                                    val dirToOpen = if (completedFilePath != null) {
-                                        File(completedFilePath).parentFile ?: (if (isAudio) File(com.junkfood.seal.App.audioDownloadDir) else File(com.junkfood.seal.App.videoDownloadDir))
-                                    } else {
-                                        val firstTask = tasks.firstOrNull()?.first
-                                        val isAudioDownload = isAudio
-                                        val basePath = if (firstTask != null) {
-                                            OutputTemplateBuilder.resolveBaseDirectory(firstTask.preferences, isAudioDownload)
-                                        } else {
-                                            if (isAudio) com.junkfood.seal.App.audioDownloadDir else com.junkfood.seal.App.videoDownloadDir
-                                        }
-                                        val cleanFolder = FileUtil.cleanFileName(cleanPlaylistTitle).ifBlank { "Playlist" }
-                                        val folderName = if (isSub) "[Subtitles] $cleanFolder" else cleanFolder
-                                        val target = File(basePath, folderName)
-                                        val altTarget = if (isSub) File(basePath, cleanFolder) else File(basePath, "[Subtitles] $cleanFolder")
-                                        when {
-                                            target.exists() -> target
-                                            altTarget.exists() -> altTarget
-                                            else -> target
-                                        }
-                                    }
-                                    if (!dirToOpen.exists()) dirToOpen.mkdirs()
-                                    FileUtil.openDirectory(dirToOpen.absolutePath)
                                     showMenu = false
+                                    scope.launch(Dispatchers.IO) {
+                                        val completedFilePath = tasks.firstNotNullOfOrNull { (_, state) ->
+                                            (state.downloadState as? Completed)?.filePath?.takeIf { File(it).exists() }
+                                        }
+                                        val isAudio = batchType == PlaylistBatchType.AUDIO
+                                        val isSub = batchType == PlaylistBatchType.SUBTITLE
+                                        val dirToOpen = if (completedFilePath != null) {
+                                            File(completedFilePath).parentFile ?: (if (isAudio) File(com.junkfood.seal.App.audioDownloadDir) else File(com.junkfood.seal.App.videoDownloadDir))
+                                        } else {
+                                            val firstTask = tasks.firstOrNull()?.first
+                                            val isAudioDownload = isAudio
+                                            val basePath = if (firstTask != null) {
+                                                OutputTemplateBuilder.resolveBaseDirectory(firstTask.preferences, isAudioDownload)
+                                            } else {
+                                                if (isAudio) com.junkfood.seal.App.audioDownloadDir else com.junkfood.seal.App.videoDownloadDir
+                                            }
+                                            val cleanFolder = FileUtil.cleanFileName(cleanPlaylistTitle).ifBlank { "Playlist" }
+                                            val folderName = if (isSub) "[Subtitles] $cleanFolder" else cleanFolder
+                                            val target = File(basePath, folderName)
+                                            val altTarget = if (isSub) File(basePath, cleanFolder) else File(basePath, "[Subtitles] $cleanFolder")
+                                            when {
+                                                target.exists() -> target
+                                                altTarget.exists() -> altTarget
+                                                else -> target
+                                            }
+                                        }
+                                        if (!dirToOpen.exists()) dirToOpen.mkdirs()
+                                        withContext(Dispatchers.Main) {
+                                            FileUtil.openDirectory(dirToOpen.absolutePath)
+                                        }
+                                    }
                                 }
                             )
                             if (!isAllCompleted) {
@@ -384,8 +392,8 @@ fun PlaylistBatchCard(
                                 text = { Text(stringResource(R.string.delete_playlist_history)) },
                                 leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
                                 onClick = {
-                                    tasks.forEach { (task, _) -> onActionPost(task, UiAction.Delete) }
                                     showMenu = false
+                                    onRemoveBatch(tasks.map { it.first })
                                 }
                             )
                         }

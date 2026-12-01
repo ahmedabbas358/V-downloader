@@ -684,7 +684,14 @@ fun FormatPage(
     )
     val scope = rememberCoroutineScope()
     val onBack: () -> Unit = {
-        scope.launch { sheetState.hide() }.invokeOnCompletion { onDismissRequest() }
+        scope.launch {
+            try {
+                if (sheetState.isVisible) sheetState.hide()
+            } catch (_: Throwable) {
+            } finally {
+                onDismissRequest()
+            }
+        }
     }
     BackHandler(onBack = onBack)
 
@@ -772,7 +779,7 @@ private fun ConfigurePage(
     val template =
         templateList.find { it.id == selectedTemplateId }
             ?: templateList.firstOrNull()
-            ?: PreferenceUtil.getTemplate()
+            ?: PreferenceUtil.getTemplateNonBlocking()
 
     var forceRedownloadOverride by rememberSaveable(url, initialForceRedownload) {
         mutableStateOf<Boolean?>(if (initialForceRedownload) true else null)

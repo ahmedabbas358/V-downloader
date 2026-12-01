@@ -351,6 +351,7 @@ fun DownloadPageV2(
         onRequestBackgroundPermission = onRequestBackgroundPermission,
         hasPausedForBackgroundPermissionCheck = { downloader.hasTasksPausedForBackgroundPermission() },
         onMenuOpen = onMenuOpen,
+        onRemoveTasks = { tasks -> downloader.removeAll(tasks) },
     ) { task, action ->
         view.slightHapticFeedback()
         when (action) {
@@ -421,6 +422,7 @@ sealed interface QueueUiItem {
     data class SingleTask(val item: Pair<Task, Task.State>) : QueueUiItem
     data class PlaylistBatch(
         val playlistTitle: String,
+        val playlistUrl: String = "",
         val batchType: PlaylistBatchType,
         val tasks: List<Pair<Task, Task.State>>
     ) : QueueUiItem
@@ -454,8 +456,16 @@ fun DownloadPageImplV2(
     onRequestBackgroundPermission: () -> Unit = {},
     hasPausedForBackgroundPermissionCheck: () -> Boolean = { false },
     onMenuOpen: (() -> Unit) = {},
+    onRemoveTasks: ((List<Task>) -> Unit)? = null,
     onActionPost: (Task, UiAction) -> Unit,
 ) {
+    val removeTasksBatch: (List<Task>) -> Unit = { list ->
+        if (onRemoveTasks != null) {
+            onRemoveTasks(list)
+        } else {
+            list.forEach { onActionPost(it, UiAction.Delete) }
+        }
+    }
     var activeFilter by rememberSaveable { mutableStateOf(Filter.All) }
     var sortOption by remember {
         mutableStateOf(
@@ -693,7 +703,14 @@ fun DownloadPageImplV2(
                         val tasks = allPlaylistGroups[key] ?: mutableListOf(pair)
                         if (tasks.size > 1) {
                             val sortedTasks = tasks.sortedBy { (it.first.type as? Task.TypeInfo.Playlist)?.index ?: 0 }
-                            result.add(QueueUiItem.PlaylistBatch(rawTitle, batchType, sortedTasks))
+                            result.add(
+                                QueueUiItem.PlaylistBatch(
+                                    playlistTitle = rawTitle,
+                                    playlistUrl = playlistUrl,
+                                    batchType = batchType,
+                                    tasks = sortedTasks,
+                                )
+                            )
                         } else {
                             result.add(QueueUiItem.SingleTask(pair))
                         }
@@ -709,15 +726,40 @@ fun DownloadPageImplV2(
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     var selectedTask by remember { mutableStateOf<Task?>(null) }
+    var sheetTaskSnapshot by remember { mutableStateOf<Pair<Task, Task.State>?>(null) }
+    var isActionSheetHiding by remember { mutableStateOf(false) }
+    var pendingAfterActionSheet by remember { mutableStateOf<(() -> Unit)?>(null) }
     val view = LocalView.current
+
+    fun closeActionSheet(afterClose: (() -> Unit)? = null) {
+        if (afterClose != null) {
+            pendingAfterActionSheet = afterClose
+        }
+        if (isActionSheetHiding) return
+        isActionSheetHiding = true
+        scope.launch {
+            try {
+                if (sheetState.isVisible) {
+                    sheetState.hide()
+                }
+            } catch (_: Throwable) {
+            } finally {
+                val pending = pendingAfterActionSheet
+                pendingAfterActionSheet = null
+                selectedTask = null
+                sheetTaskSnapshot = null
+                isActionSheetHiding = false
+                pending?.invoke()
+            }
+        }
+    }
 
     fun showActionSheet(task: Task) {
         view.slightHapticFeedback()
-        scope.launch {
-            selectedTask = task
-            delay(50)
-            sheetState.show()
-        }
+        pendingAfterActionSheet = null
+        isActionSheetHiding = false
+        sheetTaskSnapshot = taskDownloadStateMap[task]?.let { task to it }
+        selectedTask = task
     }
 
     fun toggleSelection(task: Task) {
@@ -729,8 +771,12 @@ fun DownloadPageImplV2(
     }
 
     LaunchedEffect(selectedTask, taskDownloadStateMap.size) {
-        if (!taskDownloadStateMap.contains(selectedTask)) {
-            selectedTask = null
+        val currentSelected = selectedTask ?: return@LaunchedEffect
+        val liveEntry = taskDownloadStateMap[currentSelected]
+        if (liveEntry != null) {
+            sheetTaskSnapshot = currentSelected to liveEntry
+        } else if (!isActionSheetHiding) {
+            closeActionSheet()
         }
     }
 
@@ -1082,7 +1128,7 @@ fun DownloadPageImplV2(
                         items = queueUiItems,
                         key = { _, queueItem ->
                             when (queueItem) {
-                                is QueueUiItem.PlaylistBatch -> "batch_${queueItem.batchType}_${queueItem.playlistTitle}_${queueItem.tasks.firstOrNull()?.first?.id}"
+                                is QueueUiItem.PlaylistBatch -> "batch_${queueItem.batchType.name}_${queueItem.playlistUrl}_${queueItem.playlistTitle}"
                                 is QueueUiItem.SingleTask -> queueItem.item.first.id
                             }
                         },
@@ -1101,6 +1147,7 @@ fun DownloadPageImplV2(
                                     batchType = queueItem.batchType,
                                     tasks = queueItem.tasks,
                                     onActionPost = onActionPost,
+                                    onRemoveBatch = removeTasksBatch,
                                     onShowActionSheet = { task -> showActionSheet(task) }
                                 )
                             }
@@ -1211,14 +1258,23 @@ fun DownloadPageImplV2(
     }
 
     if (isMenuSheetOpen) {
+        val closeMenu: () -> Unit = {
+            scope.launch {
+                try {
+                    if (menuSheetState.isVisible) {
+                        menuSheetState.hide()
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    isMenuSheetOpen = false
+                }
+            }
+        }
         SealModalBottomSheet(
             sheetState = menuSheetState,
             contentPadding = PaddingValues(),
-            onDismissRequest = {
-                scope.launch { menuSheetState.hide() }.invokeOnCompletion { isMenuSheetOpen = false }
-            }
+            onDismissRequest = closeMenu,
         ) {
-            val closeMenu = { scope.launch { menuSheetState.hide() }.invokeOnCompletion { isMenuSheetOpen = false } }
             DownloadPageMenuSheet(
                 activeFilter = activeFilter,
                 sortOption = sortOption,
@@ -1389,7 +1445,7 @@ fun DownloadPageImplV2(
                     onClick = {
                         when (pending) {
                             is PendingQueueConfirmAction.TasksOnly -> {
-                                pending.tasks.forEach { onActionPost(it, UiAction.Delete) }
+                                removeTasksBatch(pending.tasks)
                             }
                             is PendingQueueConfirmAction.TasksAndFiles -> {
                                 if (pending.filePaths.isNotEmpty()) {
@@ -1399,7 +1455,7 @@ fun DownloadPageImplV2(
                                         }
                                     }
                                 }
-                                pending.tasks.forEach { onActionPost(it, UiAction.Delete) }
+                                removeTasksBatch(pending.tasks)
                             }
                         }
                         selectedTasks = emptySet()
@@ -1430,27 +1486,27 @@ fun DownloadPageImplV2(
 
     if (selectedTask != null) {
         val task = selectedTask!!
-        val currentState = taskDownloadStateMap[task]
+        val currentState = taskDownloadStateMap[task] ?: sheetTaskSnapshot?.takeIf { it.first == task }?.second
         if (currentState == null) {
-            LaunchedEffect(task) { selectedTask = null }
+            LaunchedEffect(task) {
+                selectedTask = null
+                sheetTaskSnapshot = null
+            }
         } else {
             val (downloadState, _, viewState) = currentState
             SealModalBottomSheet(
                 sheetState = sheetState,
                 contentPadding = PaddingValues(),
-                onDismissRequest = {
-                    scope.launch { sheetState.hide() }.invokeOnCompletion { selectedTask = null }
-                },
+                onDismissRequest = { closeActionSheet() },
             ) {
                 SheetContent(
                     task = task,
                     downloadState = downloadState,
                     viewState = viewState,
-                    onDismissRequest = {
-                        scope.launch { sheetState.hide() }.invokeOnCompletion { selectedTask = null }
-                    },
+                    onDismissRequest = { closeActionSheet() },
                     onActionPost = { t, a ->
                         when (a) {
+                            is UiAction.Delete -> closeActionSheet { onActionPost(t, UiAction.Delete) }
                             is UiAction.AdjustSubtitle -> adjustingSubtitleFile = java.io.File(a.filePath)
                             is UiAction.PreviewMedia -> previewMediaFile = java.io.File(a.filePath)
                             is UiAction.TrimMedia -> trimMediaFile = java.io.File(a.filePath)

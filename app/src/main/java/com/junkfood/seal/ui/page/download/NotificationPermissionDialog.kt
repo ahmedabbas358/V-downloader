@@ -22,17 +22,16 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.PermissionStatus
-import com.google.accompanist.permissions.isGranted
-import com.google.accompanist.permissions.rememberPermissionState
 import com.junkfood.seal.App
 import com.junkfood.seal.R
+import com.junkfood.seal.util.CompatPermissionStatus
 import com.junkfood.seal.util.NOTIFICATION
 import com.junkfood.seal.util.PermissionManager
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
 import com.junkfood.seal.util.PreferenceUtil.updateBoolean
 import com.junkfood.seal.util.ToastUtil
+import com.junkfood.seal.util.isGranted
+import com.junkfood.seal.util.rememberCompatPermissionState
 
 @Composable
 @Preview
@@ -74,7 +73,6 @@ class DownloadPermissionGate(
     val requestNotificationPermission: () -> Unit,
 )
 
-@OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun rememberDownloadPermissionGate(
     onBackgroundPermissionGranted: () -> Unit = {},
@@ -91,7 +89,7 @@ fun rememberDownloadPermissionGate(
 
     val storagePermission =
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
-            rememberPermissionState(permission = Manifest.permission.WRITE_EXTERNAL_STORAGE) { granted ->
+            rememberCompatPermissionState(permission = Manifest.permission.WRITE_EXTERNAL_STORAGE) { granted ->
                 val action = pendingAction
                 pendingAction = null
                 if (granted) {
@@ -105,7 +103,7 @@ fun rememberDownloadPermissionGate(
 
     val notificationPermission =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            rememberPermissionState(permission = Manifest.permission.POST_NOTIFICATIONS) { granted ->
+            rememberCompatPermissionState(permission = Manifest.permission.POST_NOTIFICATIONS) { granted ->
                 showNotificationDialog = false
                 val action = pendingAction
                 val requiresBg = pendingRequiresBackground
@@ -165,7 +163,7 @@ fun rememberDownloadPermissionGate(
     if (showNotificationDialog) {
         val isPermanentlyDenied =
             notificationPermission?.status?.let {
-                it is PermissionStatus.Denied && !it.shouldShowRationale
+                it is CompatPermissionStatus.Denied && !it.shouldShowRationale
             } == true || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
 
         NotificationPermissionDialog(

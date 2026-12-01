@@ -148,7 +148,10 @@ class QuickDownloadActivity : ComponentActivity() {
                             showDialog = true
                         } else if (sheetValue == DownloadDialogViewModel.SheetValue.Hidden) {
                             try {
-                                sheetState.hide()
+                                if (sheetState.isVisible) {
+                                    sheetState.hide()
+                                }
+                            } catch (_: Throwable) {
                             } finally {
                                 showDialog = false
                                 if (
@@ -163,10 +166,11 @@ class QuickDownloadActivity : ComponentActivity() {
                     }
 
                     if (showDialog) {
+                        val dialogConfig = remember(sheetValue, state) { Config() }
                         DownloadDialog(
                             state = state,
                             sheetState = sheetState,
-                            config = Config(),
+                            config = dialogConfig,
                             preferences = preferences,
                             onPreferencesUpdate = { preferences = it },
                             onNavigateToCookieGeneratorPage = { cookieUrl ->

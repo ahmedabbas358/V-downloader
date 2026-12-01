@@ -72,6 +72,7 @@
             android:name=".CrashReportActivity"
             android:exported="false"
             android:label="CrashReportActivity"
+            android:process=":crash"
             android:theme="@style/Theme.VDownloader" />
         <activity
             android:name=".QuickDownloadActivity"

@@ -639,6 +639,13 @@ object PreferenceUtil {
     private val List<CommandTemplate>.selectedTemplate: CommandTemplate?
         get() = find { it.id == TEMPLATE_ID.getInt() }
 
+    fun getTemplateNonBlocking(): CommandTemplate {
+        val currentList = templateListStateFlow.value
+        return currentList.selectedTemplate
+            ?: currentList.firstOrNull()
+            ?: CommandTemplate(id = 0, name = "Default", template = "")
+    }
+
     fun getTemplate(): CommandTemplate {
         val currentList = templateListStateFlow.value
         currentList.selectedTemplate?.let { return it }

@@ -31,8 +31,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -126,7 +128,9 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
         if (!cookieUrl.isNullOrBlank()) {
             dialogViewModel.consumeCookieProfileUrl()
             cookiesViewModel.prepareProfileForUrl(cookieUrl)
-            navController.navigate(Route.COOKIE_GENERATOR_WEBVIEW) { launchSingleTop = true }
+            runCatching {
+                navController.navigate(Route.COOKIE_GENERATOR_WEBVIEW) { launchSingleTop = true }
+            }
         }
     }
 
@@ -167,7 +171,9 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 androidx.compose.material3.TextButton(
                     onClick = {
                         showYtDlpWarning = false
-                        navController.navigate(Route.TROUBLESHOOTING)
+                        runCatching {
+                            navController.navigate(Route.TROUBLESHOOTING) { launchSingleTop = true }
+                        }
                     }
                 ) {
                     Text(stringResource(R.string.ytdlp_update_action))
@@ -183,8 +189,10 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
 
     val onNavigateBack: () -> Unit = {
         with(navController) {
-            if (currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED) {
-                popBackStack()
+            if (currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED &&
+                previousBackStackEntry != null
+            ) {
+                runCatching { popBackStack() }
             }
         }
     }
@@ -206,6 +214,9 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
         contentColor = MaterialTheme.colorScheme.onBackground,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            BackHandler(enabled = drawerState.isOpen) {
+                scope.launch { runCatching { drawerState.close() } }
+            }
             NavigationDrawer(
             windowWidth = windowWidth,
             drawerState = drawerState,
@@ -213,14 +224,30 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
             currentTopDestination = currentTopDestination,
             showQuickSettings = true,
             gesturesEnabled = currentRoute == Route.HOME || currentRoute == Route.SOCIAL_HUB,
-            onDismissRequest = { drawerState.close() },
-            onNavigateToRoute = {
-                if (currentRoute != it) {
-                    navController.navigate(it) {
-                        launchSingleTop = true
-                        restoreState = true
-                        popUpTo(route = Route.HOME) {
-                            saveState = true
+            onDismissRequest = { runCatching { drawerState.close() } },
+            onNavigateToRoute = { route ->
+                val activeRoute = navController.currentDestination?.route
+                val isAlreadyAtTarget =
+                    activeRoute == route ||
+                        (route == Route.SETTINGS && activeRoute == Route.SETTINGS_PAGE)
+                if (!isAlreadyAtTarget) {
+                    runCatching {
+                        if (
+                            route == Route.SETTINGS &&
+                                navController.currentBackStackEntry?.destination?.parent?.route == Route.SETTINGS
+                        ) {
+                            navController.popBackStack(Route.SETTINGS_PAGE, inclusive = false)
+                        } else {
+                            val isTopLevel = route in TopDestinations
+                            navController.navigate(route) {
+                                launchSingleTop = true
+                                if (isTopLevel) {
+                                    restoreState = true
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -292,8 +319,11 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                     VideoListPage(
                         onNavigateBack = { onNavigateBack() },
                         onPlayVideo = { path ->
-                            val encoded = android.net.Uri.encode(path)
-                            navController.navigate("${Route.MEDIA_PLAYER}/$encoded")
+                            val encoded = android.util.Base64.encodeToString(
+                                path.toByteArray(Charsets.UTF_8),
+                                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
+                            )
+                            runCatching { navController.navigate("${Route.MEDIA_PLAYER}/$encoded") }
                         }
                     ) 
                 }
@@ -303,7 +333,15 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                     arguments = listOf(navArgument(Route.VIDEO_ID) { type = NavType.StringType })
                 ) {
                     val encodedPath = it.arguments?.getString(Route.VIDEO_ID) ?: ""
-                    val path = android.net.Uri.decode(encodedPath)
+                    val path = runCatching {
+                        String(
+                            android.util.Base64.decode(
+                                encodedPath,
+                                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
+                            ),
+                            Charsets.UTF_8,
+                        )
+                    }.getOrElse { android.net.Uri.decode(encodedPath) }
                     com.junkfood.seal.ui.page.player.MediaPlaybackScreen(
                         videoPath = path,
                         onNavigateBack = onNavigateBack
@@ -313,7 +351,9 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 animatedComposableVariant(Route.TASK_LIST) {
                     TaskListPage(
                         onNavigateBack = onNavigateBack,
-                        onNavigateToDetail = { navController.navigate(Route.TASK_LOG id it) },
+                        onNavigateToDetail = {
+                            runCatching { navController.navigate(Route.TASK_LOG id it) }
+                        },
                     )
                 }
                 // New full‑screen download editor
@@ -343,7 +383,9 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 settingsGraph(
                     onNavigateBack = onNavigateBack,
                     onNavigateTo = { route ->
-                        navController.navigate(route = route) { launchSingleTop = true }
+                        runCatching {
+                            navController.navigate(route = route) { launchSingleTop = true }
+                        }
                     },
                     cookiesViewModel = cookiesViewModel,
                 )
@@ -368,8 +410,10 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 showDialog = true
             } else if (showDialog) {
                 try {
-                    dialogSheetState.hide()
-                } catch (_: Exception) {
+                    if (dialogSheetState.isVisible) {
+                        dialogSheetState.hide()
+                    }
+                } catch (_: Throwable) {
                 } finally {
                     showDialog = false
                 }
@@ -380,19 +424,24 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
             dialogViewModel.postAction(closeAction)
             if (cookieUrl.isNotBlank()) {
                 cookiesViewModel.prepareProfileForUrl(cookieUrl)
-                navController.navigate(Route.COOKIE_GENERATOR_WEBVIEW) {
-                    launchSingleTop = true
+                runCatching {
+                    navController.navigate(Route.COOKIE_GENERATOR_WEBVIEW) {
+                        launchSingleTop = true
+                    }
                 }
             } else {
-                navController.navigate(Route.COOKIE_PROFILE) { launchSingleTop = true }
+                runCatching {
+                    navController.navigate(Route.COOKIE_PROFILE) { launchSingleTop = true }
+                }
             }
         }
 
         if (showDialog) {
+            val dialogConfig = remember(sheetValue, state) { Config() }
             DownloadDialog(
                 state = state,
                 sheetState = dialogSheetState,
-                config = Config(),
+                config = dialogConfig,
                 preferences = preferences,
                 onPreferencesUpdate = { preferences = it },
                 onNavigateToCookieGeneratorPage = { cookieUrl ->

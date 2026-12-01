@@ -12,8 +12,11 @@ import com.junkfood.seal.download.Task.RestartableAction.Download
 import com.junkfood.seal.download.Task.RestartableAction.FetchInfo
 import com.junkfood.seal.download.Task.TypeInfo
 import com.junkfood.seal.util.DownloadUtil.DownloadPreferences
+import com.junkfood.seal.util.VideoInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -222,5 +225,114 @@ class DownloadQueueManagerResilienceTest {
         assertTrue(DownloadQueueManager.isIntermediateStreamFileName("Lecture.temp.mp4"))
         assertFalse(DownloadQueueManager.isIntermediateStreamFileName("Lecture [abc123].mp4"))
         assertFalse(DownloadQueueManager.isIntermediateStreamFileName("Lecture.f137_final.mp4"))
+    }
+
+    @Test
+    fun `compactBackupEntries strips finished videoInfo while preserving active info and viewState`() {
+        val prefs = DownloadPreferences.EMPTY
+        val sampleInfo = VideoInfo(id = "vid1", title = "Sample Title")
+
+        val completedTask = Task(url = "https://example.com/1", preferences = prefs, timeCreated = 100L)
+        val errorTask = Task(url = "https://example.com/2", preferences = prefs, timeCreated = 200L)
+        val canceledTask = Task(url = "https://example.com/3", preferences = prefs, timeCreated = 300L)
+        val idleTask = Task(url = "https://example.com/4", preferences = prefs, timeCreated = 400L)
+        val readyTask = Task(url = "https://example.com/5", preferences = prefs, timeCreated = 500L)
+        val runningTask = Task(url = "https://example.com/6", preferences = prefs, timeCreated = 600L)
+        val fetchingTask = Task(url = "https://example.com/7", preferences = prefs, timeCreated = 700L)
+
+        val entries =
+            mapOf(
+                completedTask to
+                    Task.State(
+                        downloadState = Completed("/storage/emulated/0/Download/1.mp4"),
+                        videoInfo = sampleInfo,
+                        viewState = Task.ViewState(url = completedTask.url, title = "Done"),
+                    ),
+                errorTask to
+                    Task.State(
+                        downloadState = Error(throwable = IllegalStateException("fail"), action = Download),
+                        videoInfo = sampleInfo,
+                        viewState = Task.ViewState(url = errorTask.url, title = "Errored"),
+                    ),
+                canceledTask to
+                    Task.State(
+                        downloadState = Canceled(action = Download, progress = 0.2f, isPaused = true),
+                        videoInfo = sampleInfo,
+                        viewState = Task.ViewState(url = canceledTask.url, title = "Paused"),
+                    ),
+                idleTask to
+                    Task.State(
+                        downloadState = Idle,
+                        videoInfo = sampleInfo,
+                        viewState = Task.ViewState(url = idleTask.url, title = "Idle"),
+                    ),
+                readyTask to
+                    Task.State(
+                        downloadState = ReadyWithInfo,
+                        videoInfo = sampleInfo,
+                        viewState = Task.ViewState(url = readyTask.url, title = "Ready"),
+                    ),
+                runningTask to
+                    Task.State(
+                        downloadState = Running(taskId = "r1", progress = 0.5f),
+                        videoInfo = sampleInfo,
+                        viewState = Task.ViewState(url = runningTask.url, title = "Running"),
+                    ),
+                fetchingTask to
+                    Task.State(
+                        downloadState = FetchingInfo(taskId = "f1"),
+                        videoInfo = sampleInfo,
+                        viewState = Task.ViewState(url = fetchingTask.url, title = "Fetching"),
+                    ),
+            )
+
+        val compacted = DownloadQueueManager.compactBackupEntries(entries)
+
+        assertNull(compacted.getValue(completedTask).videoInfo)
+        assertEquals("Done", compacted.getValue(completedTask).viewState.title)
+        assertNull(compacted.getValue(errorTask).videoInfo)
+        assertNull(compacted.getValue(canceledTask).videoInfo)
+        assertNull(compacted.getValue(idleTask).videoInfo)
+
+        assertNotNull(compacted.getValue(readyTask).videoInfo)
+        assertNotNull(compacted.getValue(runningTask).videoInfo)
+        assertNotNull(compacted.getValue(fetchingTask).videoInfo)
+    }
+
+    @Test
+    fun `compactBackupEntries trims excess entries prioritizing active and newest tasks`() {
+        val prefs = DownloadPreferences.EMPTY
+        val oldActive = Task(url = "https://example.com/active", preferences = prefs, timeCreated = 10L)
+        val oldCompleted = Task(url = "https://example.com/old", preferences = prefs, timeCreated = 20L)
+        val newestCompleted = Task(url = "https://example.com/new", preferences = prefs, timeCreated = 500L)
+
+        val entries =
+            mapOf(
+                oldCompleted to
+                    Task.State(
+                        downloadState = Completed("/tmp/old.mp4"),
+                        videoInfo = null,
+                        viewState = Task.ViewState(url = oldCompleted.url, title = "Old"),
+                    ),
+                oldActive to
+                    Task.State(
+                        downloadState = ReadyWithInfo,
+                        videoInfo = VideoInfo(id = "a", title = "Active"),
+                        viewState = Task.ViewState(url = oldActive.url, title = "Active"),
+                    ),
+                newestCompleted to
+                    Task.State(
+                        downloadState = Completed("/tmp/new.mp4"),
+                        videoInfo = null,
+                        viewState = Task.ViewState(url = newestCompleted.url, title = "New"),
+                    ),
+            )
+
+        val compacted = DownloadQueueManager.compactBackupEntries(entries, maxSize = 2)
+
+        assertEquals(2, compacted.size)
+        assertTrue(compacted.containsKey(oldActive))
+        assertTrue(compacted.containsKey(newestCompleted))
+        assertFalse(compacted.containsKey(oldCompleted))
     }
 }
