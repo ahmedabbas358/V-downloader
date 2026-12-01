@@ -355,6 +355,18 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
             }
         }
     
+        val navigateToCookiePage: (String, Action) -> Unit = { cookieUrl, closeAction ->
+            dialogViewModel.postAction(closeAction)
+            if (cookieUrl.isNotBlank()) {
+                cookiesViewModel.prepareProfileForUrl(cookieUrl)
+                navController.navigate(Route.COOKIE_GENERATOR_WEBVIEW) {
+                    launchSingleTop = true
+                }
+            } else {
+                navController.navigate(Route.COOKIE_PROFILE) { launchSingleTop = true }
+            }
+        }
+
         if (showDialog) {
             DownloadDialog(
                 state = state,
@@ -363,15 +375,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 preferences = preferences,
                 onPreferencesUpdate = { preferences = it },
                 onNavigateToCookieGeneratorPage = { cookieUrl ->
-                    dialogViewModel.postAction(Action.HideSheet)
-                    if (cookieUrl.isNotBlank()) {
-                        cookiesViewModel.prepareProfileForUrl(cookieUrl)
-                        navController.navigate(Route.COOKIE_GENERATOR_WEBVIEW) {
-                            launchSingleTop = true
-                        }
-                    } else {
-                        navController.navigate(Route.COOKIE_PROFILE) { launchSingleTop = true }
-                    }
+                    navigateToCookiePage(cookieUrl, Action.HideSheet)
                 },
                 onActionPost = { dialogViewModel.postAction(it) },
             )
@@ -386,6 +390,9 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 PlaylistSelectionPage(
                     state = currentSelection,
                     onActionPost = { dialogViewModel.postAction(it) },
+                    onNavigateToCookieGeneratorPage = { cookieUrl ->
+                        navigateToCookiePage(cookieUrl, Action.Reset)
+                    },
                     onDismissRequest = { dialogViewModel.postAction(Action.Reset) },
                 )
             }

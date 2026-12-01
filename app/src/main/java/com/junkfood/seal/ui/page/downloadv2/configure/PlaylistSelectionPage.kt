@@ -108,6 +108,7 @@ fun PlaylistSelectionPage(
     state: SelectionState.PlaylistSelection,
     downloader: DownloaderV2 = koinInject(),
     onActionPost: (com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel.Action) -> Unit = {},
+    onNavigateToCookieGeneratorPage: (String) -> Unit = {},
     onDismissRequest: () -> Unit = {},
 ) {
     var preferences by remember(state) {
@@ -172,6 +173,7 @@ fun PlaylistSelectionPage(
                 modifier = Modifier,
                 initialDownloadType = initialPlaylistType,
                 initialUseFormatSelection = FORMAT_SELECTION.getBoolean(),
+                initialForceRedownload = state.preferences.forceRedownload,
                 preferences = preferences,
                 onPreferencesUpdate = { preferences = it },
                 onPresetEdit = { type ->
@@ -184,6 +186,10 @@ fun PlaylistSelectionPage(
 
                         else -> {}
                     }
+                },
+                onNavigateToCookieGeneratorPage = { cookieUrl ->
+                    showConfigurationSheet = false
+                    onNavigateToCookieGeneratorPage(cookieUrl)
                 },
                 onDismissRequest = onDismissConfigurationSheet,
                 onDownload = { type, useFormatSelection ->
@@ -274,6 +280,7 @@ fun PlaylistSelectionPage(
                 VIDEO_FORMAT.updateInt(format)
                 VIDEO_QUALITY.updateInt(res)
                 preferences = DownloadUtil.DownloadPreferences.createFromPreferences()
+                    .copy(forceRedownload = preferences.forceRedownload)
             },
         )
     }
@@ -308,6 +315,7 @@ fun PlaylistSelectionPage(
                 AUDIO_CONVERT.updateBoolean(convertAudio)
                 AUDIO_FORMAT.updateInt(preferredFormat)
                 preferences = DownloadUtil.DownloadPreferences.createFromPreferences()
+                    .copy(forceRedownload = preferences.forceRedownload)
             },
         )
     }
@@ -325,6 +333,7 @@ fun PlaylistSelectionPage(
                 SUBTITLE_LANGUAGE.updateString(lang)
                 CONVERT_SUBTITLE.updateInt(format)
                 preferences = DownloadUtil.DownloadPreferences.createFromPreferences()
+                    .copy(forceRedownload = preferences.forceRedownload)
             },
             onDismissRequest = { showSubtitlePresetDialog = false },
         )

@@ -44,26 +44,13 @@ object DownloadCommandBuilder {
         val request = YoutubeDLRequest(normalizedUrl)
         with(request) {
             addOption("-o", OutputTemplateBuilder.BASENAME)
-            val isDirectSingleVideo = normalizedUrl.contains("watch?v=", ignoreCase = true) ||
-                    normalizedUrl.contains("youtu.be/", ignoreCase = true) ||
-                    normalizedUrl.contains("/shorts/", ignoreCase = true) ||
-                    normalizedUrl.contains("/reel/", ignoreCase = true) ||
-                    normalizedUrl.contains("/p/", ignoreCase = true)
-
-            val isPlaylistUrl = !isDirectSingleVideo && (preferences.downloadPlaylist || (normalizedUrl.contains("list=", ignoreCase = true) && !normalizedUrl.contains("watch?v=", ignoreCase = true)))
-            if (isFlatPlaylist) {
-                addOption("--flat-playlist")
-                addOption("--dump-single-json")
-            } else if (playlistIndex != null) {
-                addOption("--playlist-items", playlistIndex)
-                addOption("--dump-json")
-            } else if (isPlaylistUrl) {
-                addOption("--playlist-items", 1)
-                addOption("--dump-json")
-            } else {
-                addOption("--dump-single-json")
-                addOption("--no-playlist")
-            }
+            applyInfoFetchModeOptions(
+                request = this,
+                normalizedUrl = normalizedUrl,
+                downloadPlaylist = preferences.downloadPlaylist,
+                playlistIndex = playlistIndex,
+                isFlatPlaylist = isFlatPlaylist,
+            )
 
             if (preferences.restrictFilenames) {
                 addOption("--restrict-filenames")
@@ -88,6 +75,73 @@ object DownloadCommandBuilder {
             NetworkOptionBuilder.applyNetworkResilience(this, preferences.forceIpv4, preferences.debug, isInfoFetch = true)
         }
         return request
+    }
+
+    /**
+     * Resolves the ordered list of metadata flags for yt-dlp info fetches.
+     */
+    internal fun buildInfoFetchModeOptions(
+        normalizedUrl: String,
+        downloadPlaylist: Boolean,
+        playlistIndex: Int? = null,
+        isFlatPlaylist: Boolean = false,
+    ): List<Pair<String, Any?>> {
+        val isDirectSingleVideo = normalizedUrl.contains("watch?v=", ignoreCase = true) ||
+                normalizedUrl.contains("youtu.be/", ignoreCase = true) ||
+                normalizedUrl.contains("/shorts/", ignoreCase = true) ||
+                normalizedUrl.contains("/reel/", ignoreCase = true) ||
+                normalizedUrl.contains("/p/", ignoreCase = true)
+
+        val isPlaylistUrl = !isDirectSingleVideo && (
+                downloadPlaylist ||
+                    (normalizedUrl.contains("list=", ignoreCase = true) &&
+                        !normalizedUrl.contains("watch?v=", ignoreCase = true))
+                )
+        return buildList {
+            if (isFlatPlaylist) {
+                add("--flat-playlist" to null)
+                add("--dump-single-json" to null)
+                if (downloadPlaylist) {
+                    add("--yes-playlist" to null)
+                }
+            } else if (playlistIndex != null) {
+                add("--playlist-items" to playlistIndex)
+                add("--dump-json" to null)
+            } else if (isPlaylistUrl) {
+                add("--playlist-items" to 1)
+                add("--dump-json" to null)
+            } else {
+                add("--dump-single-json" to null)
+                add("--no-playlist" to null)
+            }
+        }
+    }
+
+    /**
+     * Applies playlist vs. single-video metadata flags for yt-dlp info fetches.
+     */
+    internal fun applyInfoFetchModeOptions(
+        request: YoutubeDLRequest,
+        normalizedUrl: String,
+        downloadPlaylist: Boolean,
+        playlistIndex: Int? = null,
+        isFlatPlaylist: Boolean = false,
+    ) {
+        val options = buildInfoFetchModeOptions(
+            normalizedUrl = normalizedUrl,
+            downloadPlaylist = downloadPlaylist,
+            playlistIndex = playlistIndex,
+            isFlatPlaylist = isFlatPlaylist,
+        )
+        with(request) {
+            options.forEach { (flag, value) ->
+                when (value) {
+                    is Int -> addOption(flag, value)
+                    is String -> addOption(flag, value)
+                    null -> addOption(flag)
+                }
+            }
+        }
     }
 
     /**

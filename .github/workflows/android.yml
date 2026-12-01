@@ -128,32 +128,30 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           files: app/build/outputs/apk/generic/release/*.apk
-          name: V-Downloader ${{ env.APP_VERSION }} — إصلاح الترجمة التلقائية واللصق الذكي وتكرار التحميل مع جاهزية Google Play
+          name: V-Downloader ${{ env.APP_VERSION }} — تحسين تدفق الروابط والخيارات وإعدادات القوائم وجاهزية Google Play
           tag_name: ${{ env.APP_VERSION }}
           target_commitish: ${{ github.sha }}
           draft: false
           prerelease: false
           make_latest: true
           body: |
-            # 🚀 V-Downloader ${{ env.APP_VERSION }} — إصلاحات الترجمة التلقائية الفورية، الحافظة الذكية، ومنع تكرار التحميل
+            # 🚀 V-Downloader ${{ env.APP_VERSION }} — تطوير تدفق الروابط والخيارات وإصلاحات القوائم وجاهزية Google Play
 
-            > ⚡ **إصدار ${{ env.APP_VERSION }} يقدّم حلولاً جذرية لالتقاط الترجمة التلقائية المترجمة (Auto-Translated Captions) في قوائم التشغيل، وتنقية اكتشاف الروابط في الحافظة دون إشعارات مزعجة، ومنع تضارب الإلغاء أو تكرار التنزيل عند الخروج، مع ثيم YouTube والإضاءة السينمائية وجاهزية Google Play (`.aab`).**
+            > ⚡ **إصدار ${{ env.APP_VERSION }} يقدّم تحسينات دقيقة في مسار لصق الروابط واختيارات الإعداد المسبق وخيارات قائمة التشغيل، وتثبيت خيار إعادة التنزيل والملخصات المترجمة، وتقوية توافق نسخة Google Play (`.aab`).**
 
             ---
 
             ### ✨ أبرز التحسينات والإصلاحات في هذا الإصدار:
 
-            * 📝 **إصلاح تحميل الترجمة التلقائية والمترجمة آلياً (`SubtitleOrchestrator` / `YouTubeSubtitleProvider` / `SubtitleDownloader`)**:
-              - تفعيل `autoSubtitle` و`autoTranslatedSubtitles` افتراضياً وتمريرهما بشكل متسق لقوائم التشغيل والمقاطع الفردية عبر `FormatPage` و`DownloadCommandBuilder`.
-              - تمرير `clientChain` المخصّص (`MWEB / WEB / TV_EMBED`) عبر `YouTubeSubtitleProvider.discover` وتجاوز الكاش القديم أثناء الاسترداد، وتقوية تنزيل روابط `timedtext` المترجمة (`&tlang=...&fmt=vtt`) عبر HTTP بدعم الكوكيز و`Referer` وإعادة المحاولة التلقائية، وتأمين محاولة `yt-dlp` الأولى بـ `runCatching` للوصول لمحاولات الاسترداد دون فشل مبكر `[No Subs]`.
-            * 🧠 **معالجة ذكية غير مزعجة للحافظة والروابط المشتركة (`DownloadPageV2` / `QuickDownloadActivity` / `MainActivity` / `SocialMediaUrlNormalizer`)**:
-              - فحص تصنيف نظام أندرويد (`TextClassifier.TYPE_URL` على Android 12+) والاحتفاظ بطابع الحافظة على مستوى الجلسة لمنع تكرار قراءة الحافظة أو إظهار إشعارات النظام على النصوص العادية، مع فلتر `isSmartBannerCandidate` لرفض النصوص الطويلة وعناوين الـ IP والملفات غير المرئية والصفحات الرئيسية الفارغة.
-              - منع إعادة تشغيل نوايا المشاركة السابقة من سجل التطبيق (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`) وإلغاء التنبيهات المزعجة (`تعذر مطابقة عنوان URL من المحتوى المشترك`) عند عدم وجود رابط صالح.
-            * 🛡️ **منع تضارب الإلغاء عند الخروج وتكرار تنزيل المقاطع (`DownloadQueueManager` / `DownloadTaskExecutor` / `PostDownloadCoordinator`)**:
-              - حماية المهام الملغاة (`userCanceledTaskIds`) وفحوصات `ensureActive()` قبل إعادة المحاولة أو الحفظ، مع حفظ سجل قاعدة البيانات (`insertInfoSuspend`) قبل إعلان الاكتمال.
-              - استبعاد ملفات التدفقات الوسيطة قبل الدمج (`.f137.mp4` / `.temp`) وعدم تسوية أي مهمة متوقفة إلا بعد التحقق الدقيق من اكتمالها على القرص أو قاعدة البيانات، لمنع تكرار تنزيل المقطع نفسه مرتين.
-            * 🎨 **ثيم YouTube الرسمي والألوان الديناميكية والإضاءة السينمائية وجاهزية Google Play (`playRelease` `.aab`)**:
-              - الحفاظ على ثيم YouTube الأبيض النقي (`#FFFFFF`) والداكن (`#0F0F0F` / `#000000`) والإضاءة السينمائية (`Ambient Mode`) وتوافق سياسات Google Play (`targetSdk = 35`).
+            * 🔗 **إصلاح مسار الروابط وتوسيع قوائم التشغيل (`DownloadCommandBuilder` / `DownloadDialogV2` / `PlaylistSelectionPage`)**:
+              - تمرير خيار `--yes-playlist` تلقائياً عند طلب وضع قائمة التشغيل لروابط `watch?v=...&list=...` أثناء الفحص السطحي لضمان فتح صفحة اختيار مقاطع القائمة بالكامل بدل التعامل معها كمقطع فردي.
+              - الحفاظ المتسق على حالة السماح بإعادة التنزيل (`forceRedownloadOverride`) بين شريط التنبيه (`تم تنزيله مسبقاً`) وبطاقات الإعدادات الإضافية ونوافذ تعديل الإعداد المسبق دون فقدان التبديل اليدوي.
+              - تفعيل زر تعديل الإعداد المسبق لوضع قائمة التشغيل (`Playlist`) في شاشة الإعداد، وتمرير مسار توليد وإدارة الكوكيز من نافذة إعدادات قائمة التشغيل في `PlaylistSelectionPage` و`AppEntry`.
+              - تعريب وتوحيد ملخص الخيارات (`buildOptionSummary`) باستخدام `PreferenceStrings.formatSubtitleLanguage` وموارد النصوص المترجمة (`all_languages` / `cookies` / `allow_redownload`).
+            * 🛡️ **اعتماد جاهزية Google Play (`PermissionManager` / `playRelease` `.aab`)**:
+              - تقييد إنشاء نية `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` في `PermissionManager.createBatteryOptimizationIntent` بحيث لا تُنشأ إلا في النسخ غير المخصصة لمتجر Google Play، والاعتماد الآمن على صفحة إعدادات تحسين البطارية العامة أو تفاصيل التطبيق في نسخة Play.
+            * 📝 **استمرارية إصلاحات الترجمة التلقائية والحافظة الذكية ومنع تكرار التحميل**:
+              - الإبقاء على محرك التقاط الترجمة التلقائية والمترجمة آلياً، والتعرف الذكي غير المزعج على الروابط في الحافظة، وحماية المهام الملغاة ومنع تكرار تنزيل المقاطع مع ثيم YouTube والإضاءة السينمائية (`Ambient Mode`).
 
             ---
 

@@ -268,6 +268,11 @@ fun DownloadDialog(
                     Audio -> showAudioPresetDialog = true
                     Video -> showVideoPresetDialog = true
                     DownloadType.Subtitle -> showSubtitlePresetDialog = true
+                    Playlist -> if (preferences.extractAudio) {
+                        showAudioPresetDialog = true
+                    } else {
+                        showVideoPresetDialog = true
+                    }
                     else -> {}
                 }
             },
@@ -289,9 +294,7 @@ fun DownloadDialog(
                 SUBTITLE_LANGUAGE.updateString(lang)
                 CONVERT_SUBTITLE.updateInt(format)
                 val updated = DownloadUtil.DownloadPreferences.createFromPreferences()
-                onPreferencesUpdate(
-                    if (preferences.forceRedownload) updated.copy(forceRedownload = true) else updated
-                )
+                onPreferencesUpdate(updated.copy(forceRedownload = preferences.forceRedownload))
             },
             onDismissRequest = { showSubtitlePresetDialog = false },
         )
@@ -311,9 +314,7 @@ fun DownloadDialog(
                 VIDEO_FORMAT.updateInt(format)
                 VIDEO_QUALITY.updateInt(res)
                 val updated = DownloadUtil.DownloadPreferences.createFromPreferences()
-                onPreferencesUpdate(
-                    if (preferences.forceRedownload) updated.copy(forceRedownload = true) else updated
-                )
+                onPreferencesUpdate(updated.copy(forceRedownload = preferences.forceRedownload))
             },
         )
     }
@@ -348,9 +349,7 @@ fun DownloadDialog(
                 AUDIO_CONVERT.updateBoolean(convertAudio)
                 AUDIO_FORMAT.updateInt(preferredFormat)
                 val updated = DownloadUtil.DownloadPreferences.createFromPreferences()
-                onPreferencesUpdate(
-                    if (preferences.forceRedownload) updated.copy(forceRedownload = true) else updated
-                )
+                onPreferencesUpdate(updated.copy(forceRedownload = preferences.forceRedownload))
             },
         )
     }
@@ -509,15 +508,10 @@ private fun DownloadDialogContent(
                     ConfigurePagePlaylistVariant(
                         initialDownloadType = playlistInitialType,
                         initialUseFormatSelection = config.useFormatSelection,
+                        initialForceRedownload = state.forceRedownload,
                         batchCount = state.urlList.size,
                         preferences = preferences,
-                        onPreferencesUpdate = { updated ->
-                            onPreferencesUpdate(
-                                if (state.forceRedownload && !updated.forceRedownload) {
-                                    updated.copy(forceRedownload = true)
-                                } else updated
-                            )
-                        },
+                        onPreferencesUpdate = onPreferencesUpdate,
                         onPresetEdit = onPresetEdit,
                         onNavigateToCookieGeneratorPage = onNavigateToCookieGeneratorPage,
                         onDismissRequest = { onActionPost(Action.HideSheet) },
@@ -530,7 +524,7 @@ private fun DownloadDialogContent(
                                 ),
                             oldValue = config,
                         )
-                        val effectiveForce = preferences.forceRedownload || state.forceRedownload
+                        val effectiveForce = preferences.forceRedownload
                         if (useFormatSelection) {
                             val firstUrl = state.urlList.firstOrNull()
                             if (firstUrl != null) {
@@ -780,8 +774,13 @@ private fun ConfigurePage(
             ?: templateList.firstOrNull()
             ?: PreferenceUtil.getTemplate()
 
+    var forceRedownloadOverride by rememberSaveable(url, initialForceRedownload) {
+        mutableStateOf<Boolean?>(if (initialForceRedownload) true else null)
+    }
+
     LaunchedEffect(url, initialForceRedownload) {
-        val effectiveForce = ALLOW_REDOWNLOAD.getBoolean() || initialForceRedownload
+        val effectiveForce =
+            forceRedownloadOverride ?: (ALLOW_REDOWNLOAD.getBoolean() || initialForceRedownload)
         if (preferences.forceRedownload != effectiveForce) {
             onPreferencesUpdate(preferences.copy(forceRedownload = effectiveForce))
         }
@@ -855,8 +854,10 @@ private fun ConfigurePage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
+                                val next = !preferences.forceRedownload
+                                forceRedownloadOverride = next
                                 onPreferencesUpdate(
-                                    preferences.copy(forceRedownload = !preferences.forceRedownload)
+                                    preferences.copy(forceRedownload = next)
                                 )
                             },
                     ) {
@@ -917,7 +918,8 @@ private fun ConfigurePage(
                             !useFormatSelection &&
                                 (selectedType == Video ||
                                     selectedType == Audio ||
-                                    selectedType == DownloadType.Subtitle)
+                                    selectedType == DownloadType.Subtitle ||
+                                    selectedType == Playlist)
                         Preset(
                             modifier = Modifier,
                             preference = preferences,
@@ -987,18 +989,7 @@ private fun ConfigurePage(
             }
             val isPlaylistUrl = selectedType == Playlist ||
                 ((url.contains("/playlist", ignoreCase = true) || url.contains("list=", ignoreCase = true)) && selectedType != Command)
-            val optionSummary = remember(preferences, selectedType) {
-                buildList {
-                    if (selectedType != Audio && (preferences.downloadSubtitle || selectedType == DownloadType.Subtitle)) {
-                        add(
-                            preferences.subtitleLanguage.takeIf { it.isNotBlank() && !it.equals("all", ignoreCase = true) }
-                                ?: "all"
-                        )
-                    }
-                    if (preferences.cookies) add("Cookies")
-                    if (preferences.forceRedownload) add("Redownload")
-                }.joinToString(" • ")
-            }
+            val optionSummary = buildOptionSummary(preferences = preferences, selectedType = selectedType)
             var expanded by remember { mutableStateOf(false) }
             ExpandableTitle(
                 expanded = expanded,
@@ -1013,11 +1004,13 @@ private fun ConfigurePage(
                     selectedType = selectedType,
                     useFormatSelection = useFormatSelection,
                     onNavigateToCookieGeneratorPage = onNavigateToCookieGeneratorPage,
+                    onForceRedownloadToggle = { next -> forceRedownloadOverride = next },
                     onPreferenceUpdate = {
                         val updated = DownloadUtil.DownloadPreferences.createFromPreferences()
+                        val resolvedForce = forceRedownloadOverride ?: updated.forceRedownload
                         onPreferencesUpdate(
-                            if (initialForceRedownload && !updated.forceRedownload) {
-                                updated.copy(forceRedownload = true)
+                            if (updated.forceRedownload != resolvedForce) {
+                                updated.copy(forceRedownload = resolvedForce)
                             } else updated
                         )
                     },
@@ -1110,6 +1103,7 @@ fun ConfigurePagePlaylistVariant(
     modifier: Modifier = Modifier,
     initialDownloadType: DownloadType?,
     initialUseFormatSelection: Boolean = false,
+    initialForceRedownload: Boolean = false,
     batchCount: Int = 0,
     preferences: DownloadUtil.DownloadPreferences,
     onPreferencesUpdate: (DownloadUtil.DownloadPreferences) -> Unit,
@@ -1121,6 +1115,15 @@ fun ConfigurePagePlaylistVariant(
     var selectedType by rememberSaveable(initialDownloadType) { mutableStateOf(initialDownloadType) }
     var useFormatSelection by rememberSaveable(initialUseFormatSelection) {
         mutableStateOf(initialUseFormatSelection)
+    }
+    var forceRedownloadOverride by rememberSaveable(initialForceRedownload) {
+        mutableStateOf<Boolean?>(if (initialForceRedownload) true else null)
+    }
+    LaunchedEffect(initialForceRedownload) {
+        val effectiveForce = forceRedownloadOverride ?: (ALLOW_REDOWNLOAD.getBoolean() || initialForceRedownload)
+        if (preferences.forceRedownload != effectiveForce) {
+            onPreferencesUpdate(preferences.copy(forceRedownload = effectiveForce))
+        }
     }
     val canProceed = selectedType != null
 
@@ -1190,18 +1193,7 @@ fun ConfigurePagePlaylistVariant(
                     onClick = { useFormatSelection = true },
                 )
             }
-            val optionSummary = remember(preferences, selectedType) {
-                buildList {
-                    if (selectedType != Audio && (preferences.downloadSubtitle || selectedType == DownloadType.Subtitle)) {
-                        add(
-                            preferences.subtitleLanguage.takeIf { it.isNotBlank() && !it.equals("all", ignoreCase = true) }
-                                ?: "all"
-                        )
-                    }
-                    if (preferences.cookies) add("Cookies")
-                    if (preferences.forceRedownload) add("Redownload")
-                }.joinToString(" • ")
-            }
+            val optionSummary = buildOptionSummary(preferences = preferences, selectedType = selectedType)
             var expanded by remember { mutableStateOf(false) }
             ExpandableTitle(
                 expanded = expanded,
@@ -1216,11 +1208,13 @@ fun ConfigurePagePlaylistVariant(
                     selectedType = selectedType,
                     useFormatSelection = useFormatSelection,
                     onNavigateToCookieGeneratorPage = onNavigateToCookieGeneratorPage,
+                    onForceRedownloadToggle = { next -> forceRedownloadOverride = next },
                     onPreferenceUpdate = {
                         val updated = DownloadUtil.DownloadPreferences.createFromPreferences()
+                        val resolvedForce = forceRedownloadOverride ?: updated.forceRedownload
                         onPreferencesUpdate(
-                            if (preferences.forceRedownload && !updated.forceRedownload) {
-                                updated.copy(forceRedownload = true)
+                            if (updated.forceRedownload != resolvedForce) {
+                                updated.copy(forceRedownload = resolvedForce)
                             } else updated
                         )
                     },
@@ -1257,6 +1251,25 @@ fun ConfigurePagePlaylistVariant(
 }
 
 @Composable
+private fun buildOptionSummary(
+    preferences: DownloadUtil.DownloadPreferences,
+    selectedType: DownloadType?,
+): String {
+    val allLanguagesLabel = stringResource(R.string.all_languages)
+    val cookiesLabel = stringResource(R.string.cookies)
+    val redownloadLabel = stringResource(R.string.allow_redownload)
+    return remember(preferences, selectedType, allLanguagesLabel, cookiesLabel, redownloadLabel) {
+        buildList {
+            if (selectedType != Audio && (preferences.downloadSubtitle || selectedType == DownloadType.Subtitle)) {
+                add(PreferenceStrings.formatSubtitleLanguage(preferences.subtitleLanguage, allLanguagesLabel))
+            }
+            if (preferences.cookies) add(cookiesLabel)
+            if (preferences.forceRedownload) add(redownloadLabel)
+        }.joinToString(" • ")
+    }
+}
+
+@Composable
 private fun AdditionalSettings(
     modifier: Modifier = Modifier,
     isQuickDownload: Boolean,
@@ -1266,6 +1279,7 @@ private fun AdditionalSettings(
     videoInfo: VideoInfo? = null,
     useFormatSelection: Boolean = false,
     onNavigateToCookieGeneratorPage: (String) -> Unit = {},
+    onForceRedownloadToggle: ((Boolean) -> Unit)? = null,
     onPreferenceUpdate: () -> Unit,
 ) {
     val cookiesProfiles by DatabaseUtil.getCookiesFlow().collectAsStateWithLifecycle(emptyList())
@@ -1294,7 +1308,9 @@ private fun AdditionalSettings(
                     selected = forceRedownload,
                     enabled = true,
                     onClick = {
-                        ALLOW_REDOWNLOAD.updateBoolean(!forceRedownload)
+                        val next = !forceRedownload
+                        ALLOW_REDOWNLOAD.updateBoolean(next)
+                        onForceRedownloadToggle?.invoke(next)
                         onPreferenceUpdate()
                     },
                     label = stringResource(id = R.string.allow_redownload),
