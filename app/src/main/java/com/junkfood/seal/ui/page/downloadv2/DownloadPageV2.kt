@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
@@ -310,6 +311,9 @@ fun DownloadPageV2(
     onMenuOpen: (() -> Unit) = {},
     dialogViewModel: DownloadDialogViewModel,
     downloader: DownloaderV2 = koinInject(),
+    onPostAction: (Action) -> Unit = { dialogViewModel.postAction(it) },
+    onRequireDownloadPermission: ((() -> Unit) -> Unit) = { it() },
+    onRequestBackgroundPermission: () -> Unit = {},
 ) {
     val view = LocalView.current
     val context = LocalContext.current
@@ -323,13 +327,13 @@ fun DownloadPageV2(
         taskDownloadStateMap = downloader.getTaskStateMap(),
         downloadCallback = {
             view.slightHapticFeedback()
-            dialogViewModel.postAction(Action.ShowSheet())
+            onPostAction(Action.ShowSheet())
         },
         externalPlaylistSyncUrl = pendingSyncUrl,
         onConsumeExternalPlaylistSyncUrl = { dialogViewModel.consumePlaylistSyncUrl() },
         onQuickDownloadUrl = { url ->
             view.slightHapticFeedback()
-            dialogViewModel.postAction(
+            onPostAction(
                 Action.DownloadWithPreset(
                     urlList = listOf(url),
                     preferences = DownloadUtil.DownloadPreferences.createFromPreferences(),
@@ -338,12 +342,14 @@ fun DownloadPageV2(
         },
         onConfigureUrl = { url ->
             view.slightHapticFeedback()
-            dialogViewModel.postAction(Action.ShowSheet(listOf(url), bypassConfigure = true))
+            onPostAction(Action.ShowSheet(listOf(url), bypassConfigure = true))
         },
         onAllowCellularNow = {
             downloader.allowCellularOnceAndProcessQueue()
         },
         isMeteredBlockedCheck = { downloader.isMeteredNetworkBlocked() },
+        onRequestBackgroundPermission = onRequestBackgroundPermission,
+        hasPausedForBackgroundPermissionCheck = { downloader.hasTasksPausedForBackgroundPermission() },
         onMenuOpen = onMenuOpen,
     ) { task, action ->
         view.slightHapticFeedback()
@@ -351,8 +357,8 @@ fun DownloadPageV2(
             UiAction.Cancel -> downloader.cancel(task)
             UiAction.Pause -> downloader.pause(task)
             UiAction.Delete -> downloader.remove(task)
-            UiAction.Resume -> downloader.restart(task)
-            UiAction.Redownload -> downloader.redownload(task)
+            UiAction.Resume -> onRequireDownloadPermission { downloader.restart(task) }
+            UiAction.Redownload -> onRequireDownloadPermission { downloader.redownload(task) }
             UiAction.Prioritize -> {
                 downloader.prioritize(task)
                 context.makeToast(context.getString(R.string.priority_moved_to_top))
@@ -445,6 +451,8 @@ fun DownloadPageImplV2(
         !CELLULAR_DOWNLOAD.getBoolean() &&
             runCatching { App.connectivityManager.isActiveNetworkMetered }.getOrDefault(false)
     },
+    onRequestBackgroundPermission: () -> Unit = {},
+    hasPausedForBackgroundPermissionCheck: () -> Boolean = { false },
     onMenuOpen: (() -> Unit) = {},
     onActionPost: (Task, UiAction) -> Unit,
 ) {
@@ -493,6 +501,9 @@ fun DownloadPageImplV2(
     var dismissedClipboardUrls by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var lastHandledClipTimestamp by rememberSaveable { mutableLongStateOf(ClipboardSessionTracker.lastInspectedTimestamp) }
     var isMeteredBlocked by remember { mutableStateOf(false) }
+    var canRunInBackground by remember {
+        mutableStateOf(com.junkfood.seal.util.PermissionManager.canRunDownloadsInBackground(context))
+    }
 
     fun dismissClipboardBanner(url: String) {
         val normalized = SocialMediaUrlNormalizer.normalizeUrl(url)
@@ -517,6 +528,8 @@ fun DownloadPageImplV2(
 
     fun refreshSmartBanners() {
         isMeteredBlocked = isMeteredBlockedCheck()
+        canRunInBackground =
+            com.junkfood.seal.util.PermissionManager.canRunDownloadsInBackground(context)
 
         if (onQuickDownloadUrl == null && onConfigureUrl == null) {
             detectedClipboardUrl = null
@@ -907,6 +920,44 @@ fun DownloadPageImplV2(
                                 },
                             ) {
                                 Text(stringResource(R.string.allow_cellular_once))
+                            }
+                        }
+                    }
+                }
+
+                val hasRunningOrWaitingTasks = taskDownloadStateMap.values.any { st ->
+                    st.downloadState == Idle ||
+                        st.downloadState == ReadyWithInfo ||
+                        st.downloadState is FetchingInfo ||
+                        st.downloadState is Running
+                }
+                val hasPermissionPausedTasks = hasPausedForBackgroundPermissionCheck()
+                if (!canRunInBackground && (hasRunningOrWaitingTasks || hasPermissionPausedTasks)) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.NotificationsActive,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = stringResource(R.string.notif_perm_background_warning),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = onRequestBackgroundPermission) {
+                                Text(stringResource(R.string.grant_permission))
                             }
                         }
                     }

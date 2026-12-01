@@ -80,12 +80,16 @@ class DownloadQueueManager(
     private val retryCountMap = mutableMapOf<String, Int>()
     private val priorityTaskIds = mutableSetOf<String>()
     private val pausedForWifiTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val pausedForBackgroundPermissionTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val forceRedownloadTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val restartedTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val userCanceledTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     @Volatile
     private var allowMeteredOnce: Boolean = false
+
+    fun hasTasksPausedForBackgroundPermission(): Boolean =
+        pausedForBackgroundPermissionTaskIds.isNotEmpty()
 
     fun isMeteredNetworkBlocked(): Boolean = isBlockedByMeteredNetwork()
 
@@ -133,20 +137,40 @@ class DownloadQueueManager(
             Log.e(TAG, "Could not register network callback", e)
         }
 
-        // 2. Foreground Service Controller
+        // 2. Foreground Service & Live Queue Notification Controller
         // snapshotFlow must be collected on the Main thread (Compose requirement).
         // App.startService() also posts to Main internally, but we still collect on Main
         // to avoid any thread-hop timing issues with the Compose snapshot system.
         scope.launch(Dispatchers.Main) {
             snapshotFlow
                 .onEach { withContext(Dispatchers.Default) { processQueue() } }
-                .map { it.hasActiveTasks() }
-                .distinctUntilChanged()
-                .collect { hasActive ->
-                    if (hasActive && NOTIFICATION.getBoolean() && NotificationUtil.areNotificationsEnabled()) {
+                .collect { taskMap ->
+                    val activeEntries = taskMap.entries.filter { isActiveOrQueued(it.value.downloadState) }
+                    val hasActive = activeEntries.isNotEmpty()
+                    val canRunInBackground =
+                        com.junkfood.seal.util.PermissionManager.canRunDownloadsInBackground(appContext)
+                    if (hasActive && canRunInBackground) {
                         App.startService()
+                        val currentTitle =
+                            activeEntries.firstOrNull { it.value.downloadState is Running }?.value?.viewState?.title
+                                ?: activeEntries.firstOrNull()?.value?.viewState?.title
+                        val completedCount = taskMap.values.count { it.downloadState is Completed }
+                        NotificationUtil.updateServiceNotificationForQueue(
+                            activeCount = activeEntries.size,
+                            completedCount = completedCount,
+                            totalCount = completedCount + activeEntries.size,
+                            currentTitle = currentTitle,
+                        )
                     } else {
+                        if (!hasActive && taskMap.values.none { it.downloadState is Completed || it.downloadState is Error }) {
+                            NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID)
+                        }
                         App.stopServiceIfIdle()
+                    }
+                    if (!App.isAppInForeground && hasActive && !canRunInBackground) {
+                        withContext(Dispatchers.Default) {
+                            pauseActiveForMissingBackgroundPermission()
+                        }
                     }
                 }
         }
@@ -225,16 +249,52 @@ class DownloadQueueManager(
             retryCountMap.remove(task.id)
             priorityTaskIds.remove(task.id)
             pausedForWifiTaskIds.remove(task.id)
+            pausedForBackgroundPermissionTaskIds.remove(task.id)
             forceRedownloadTaskIds.remove(task.id)
             restartedTaskIds.remove(task.id)
             userCanceledTaskIds.remove(task.id)
             if (!taskStateMap.hasActiveTasks()) {
-                NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID)
+                if (taskStateMap.values.none { it.downloadState is Completed || it.downloadState is Error }) {
+                    NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID)
+                }
                 App.stopServiceIfIdle()
             }
             flushBackupNow()
         }
         return removed
+    }
+
+    fun pauseActiveForMissingBackgroundPermission() {
+        val activeTasks = taskStateMap.entries
+            .filter { (_, st) -> isActiveOrQueued(st.downloadState) }
+            .map { it.key }
+        if (activeTasks.isEmpty()) {
+            App.stopServiceIfIdle()
+            return
+        }
+        Log.w(TAG, "Background permission not granted; pausing ${activeTasks.size} active/queued task(s)")
+        activeTasks.forEach { task ->
+            val paused = cancel(task, isPaused = true)
+            if (paused && taskStateMap[task]?.downloadState is Canceled) {
+                pausedForBackgroundPermissionTaskIds.add(task.id)
+            }
+        }
+        App.stopServiceIfIdle()
+    }
+
+    fun onAppEnteredForeground() {
+        if (!com.junkfood.seal.util.PermissionManager.canRunDownloadsInBackground(appContext)) return
+        val toResume = pausedForBackgroundPermissionTaskIds.toList()
+        if (toResume.isEmpty()) {
+            processQueue()
+            return
+        }
+        pausedForBackgroundPermissionTaskIds.clear()
+        Log.i(TAG, "Background permission granted / foreground resumed; restarting ${toResume.size} paused task(s)")
+        toResume.forEach { taskId ->
+            taskStateMap.keys.find { it.id == taskId }?.let { restart(it) }
+        }
+        processQueue()
     }
 
     fun cancel(task: Task, isPaused: Boolean = false): Boolean {
@@ -244,6 +304,7 @@ class DownloadQueueManager(
 
         if (!isPaused) {
             userCanceledTaskIds.add(task.id)
+            pausedForBackgroundPermissionTaskIds.remove(task.id)
         } else if (canReconcilePauseToCompleted(currentState, isPaused = true, forceRedownload = isForced)) {
             val completedOnDisk = checkExistingFile(task)
             if (completedOnDisk != null) {
@@ -251,11 +312,15 @@ class DownloadQueueManager(
                     runCatching { YoutubeDL.destroyProcessById(currentState.taskId) }
                     currentState.job.cancel()
                 }
-                NotificationUtil.cancelNotification(task.id.hashCode())
-                NotificationUtil.cancelNotification(NotificationUtil.DEFAULT_NOTIFICATION_ID)
+                pausedForBackgroundPermissionTaskIds.remove(task.id)
                 taskStateMap[task] = currentEntry.copy(downloadState = Completed(completedOnDisk))
+                NotificationUtil.finishNotification(
+                    notificationId = task.id.hashCode(),
+                    title = currentEntry.viewState.title,
+                    text = appContext.getString(R.string.download_finish_notification),
+                    filePath = completedOnDisk,
+                )
                 if (!taskStateMap.hasActiveTasks()) {
-                    NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID)
                     App.stopServiceIfIdle()
                 }
                 flushBackupNow()
@@ -281,12 +346,14 @@ class DownloadQueueManager(
                 true
             }
             Idle -> {
+                NotificationUtil.cancelNotification(task.id.hashCode())
                 taskStateMap[task] = currentEntry.copy(
                     downloadState = Canceled(action = FetchInfo, isPaused = isPaused)
                 )
                 true
             }
             ReadyWithInfo -> {
+                NotificationUtil.cancelNotification(task.id.hashCode())
                 taskStateMap[task] = currentEntry.copy(
                     downloadState = Canceled(action = Download, isPaused = isPaused)
                 )
@@ -297,7 +364,9 @@ class DownloadQueueManager(
 
         if (res) {
             if (!taskStateMap.hasActiveTasks()) {
-                NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID)
+                if (taskStateMap.values.none { it.downloadState is Completed || it.downloadState is Error }) {
+                    NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID)
+                }
                 App.stopServiceIfIdle()
             }
             flushBackupNow()
@@ -310,6 +379,7 @@ class DownloadQueueManager(
         val currentDownloadState = state.downloadState
         if (currentDownloadState is DownloadState.Restartable) {
             userCanceledTaskIds.remove(task.id)
+            pausedForBackgroundPermissionTaskIds.remove(task.id)
             retryCountMap.remove(task.id)
             val isForced = task.preferences.forceRedownload || forceRedownloadTaskIds.contains(task.id)
             val canceledProgress = (currentDownloadState as? Canceled)?.progress
@@ -407,6 +477,22 @@ class DownloadQueueManager(
      * Processes pending tasks, observing concurrency limits, priorities, and playlist sequence.
      */
     private suspend fun processQueueInternal() {
+        if (!App.isAppInForeground && !com.junkfood.seal.util.PermissionManager.canRunDownloadsInBackground(appContext)) {
+            val activeTasks = taskStateMap.entries
+                .filter { (_, st) -> isActiveOrQueued(st.downloadState) }
+                .map { it.key }
+            if (activeTasks.isNotEmpty()) {
+                Log.w(TAG, "App is in background without permission; pausing ${activeTasks.size} task(s).")
+                activeTasks.forEach { task ->
+                    if (cancel(task, isPaused = true) && taskStateMap[task]?.downloadState is Canceled) {
+                        pausedForBackgroundPermissionTaskIds.add(task.id)
+                    }
+                }
+            }
+            App.stopServiceIfIdle()
+            return
+        }
+
         if (isBlockedByMeteredNetwork()) {
             val hasPending = taskStateMap.values.any {
                 it.downloadState == Idle || it.downloadState == ReadyWithInfo
@@ -498,6 +584,7 @@ class DownloadQueueManager(
         val existingPath = findExistingCompletedFilePath(task)
         if (existingPath != null) {
             Log.d(TAG, "File already exists/completed, completing task ${task.id}: $existingPath")
+            NotificationUtil.cancelNotification(task.id.hashCode())
             taskStateMap[task] = state.copy(downloadState = Completed(existingPath))
             flushBackupNow()
             processQueue()
@@ -638,6 +725,7 @@ class DownloadQueueManager(
         if (existingPath != null) {
             Log.d(TAG, "File already exists/completed, completing task ${task.id}: $existingPath")
             restartedTaskIds.remove(task.id)
+            NotificationUtil.cancelNotification(task.id.hashCode())
             taskStateMap[task] = state.copy(downloadState = Completed(existingPath))
             flushBackupNow()
             processQueue()
@@ -791,6 +879,7 @@ class DownloadQueueManager(
                     Log.w(TAG, "No subtitles available for task ${task.id} after retry, marking as skipped.")
                     forceRedownloadTaskIds.remove(task.id)
                     restartedTaskIds.remove(task.id)
+                    NotificationUtil.cancelNotification(task.id.hashCode())
                     val current = taskStateMap[task]
                     if (current != null && current.downloadState is Running && !userCanceledTaskIds.contains(task.id)) {
                         taskStateMap[task] = current.copy(
@@ -917,7 +1006,7 @@ class DownloadQueueManager(
                 template = template,
                 onProgressUpdate = { progress, progressText ->
                     val current = taskStateMap[task] ?: return@executeCustomCommand
-                    if (current.downloadState is Running) {
+                    if (current.downloadState is Running && !userCanceledTaskIds.contains(task.id)) {
                         taskStateMap[task] = current.copy(
                             downloadState = (current.downloadState as Running).copy(
                                 progress = progress,
@@ -940,7 +1029,7 @@ class DownloadQueueManager(
             result.onSuccess {
                 forceRedownloadTaskIds.remove(task.id)
                 val current = taskStateMap[task] ?: return@onSuccess
-                if (current.downloadState !is Running || !isActive) return@onSuccess
+                if (current.downloadState !is Running || !isActive || userCanceledTaskIds.contains(task.id)) return@onSuccess
                 taskStateMap[task] = current.copy(downloadState = Completed(null))
                 flushBackupNow()
                 NotificationUtil.finishNotification(
@@ -951,7 +1040,13 @@ class DownloadQueueManager(
                 )
                 processQueue()
             }.onFailure { throwable ->
-                if (throwable is YoutubeDL.CanceledException || throwable is CancellationException) return@onFailure
+                if (
+                    throwable is YoutubeDL.CanceledException ||
+                        throwable is CancellationException ||
+                        userCanceledTaskIds.contains(task.id)
+                ) {
+                    return@onFailure
+                }
                 forceRedownloadTaskIds.remove(task.id)
                 val current = taskStateMap[task] ?: return@onFailure
                 if (current.downloadState !is Running || !isActive) return@onFailure

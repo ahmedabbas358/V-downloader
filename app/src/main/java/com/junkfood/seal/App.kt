@@ -139,7 +139,40 @@ class App : Application() {
         if (Build.VERSION.SDK_INT >= 26) NotificationUtil.createNotificationChannel()
 
         Thread.setDefaultUncaughtExceptionHandler { _, e -> startCrashReportActivity(e) }
-        
+
+        registerActivityLifecycleCallbacks(
+            object : ActivityLifecycleCallbacks {
+                override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) = Unit
+                override fun onActivityStarted(activity: android.app.Activity) {
+                    val wasInBackground = activeStartedActivities == 0
+                    activeStartedActivities++
+                    isAppInForeground = true
+                    if (wasInBackground) {
+                        org.koin.core.context.GlobalContext.getOrNull()
+                            ?.getOrNull<DownloaderV2>()
+                            ?.onAppEnteredForeground()
+                    }
+                }
+                override fun onActivityResumed(activity: android.app.Activity) = Unit
+                override fun onActivityPaused(activity: android.app.Activity) = Unit
+                override fun onActivityStopped(activity: android.app.Activity) {
+                    activeStartedActivities = (activeStartedActivities - 1).coerceAtLeast(0)
+                    if (activeStartedActivities == 0 && !activity.isChangingConfigurations) {
+                        isAppInForeground = false
+                        if (!com.junkfood.seal.util.PermissionManager.canRunDownloadsInBackground(applicationContext)) {
+                            org.koin.core.context.GlobalContext.getOrNull()
+                                ?.getOrNull<DownloaderV2>()
+                                ?.pauseActiveForMissingBackgroundPermission()
+                            CustomCommandRunner.cancelForBackgroundRestriction()
+                            stopService()
+                        }
+                    }
+                }
+                override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) = Unit
+                override fun onActivityDestroyed(activity: android.app.Activity) = Unit
+            }
+        )
+
         setupWorkManager()
         refreshAppShortcuts(this)
     }
@@ -183,6 +216,11 @@ class App : Application() {
         // Thread-safe service state tracking.
         // isServiceRunning is set to true only after onServiceConnected fires.
         @Volatile var isServiceRunning = false
+
+        // True while any Activity is in the started (visible) foreground state.
+        @Volatile var isAppInForeground = false
+
+        private var activeStartedActivities = 0
 
         // Prevents duplicate concurrent calls to startForegroundService.
         @Volatile internal var isStartingService = false
@@ -241,6 +279,10 @@ class App : Application() {
         }
 
         fun startService() {
+            if (!com.junkfood.seal.util.PermissionManager.canRunDownloadsInBackground(context)) {
+                stopServiceIfIdle()
+                return
+            }
             if (isServiceRunning || isStartingService) return
             isStartingService = true
             // Always dispatch to the main thread to satisfy the OS 5-second foreground contract.
@@ -362,7 +404,7 @@ class App : Application() {
          */
         fun updatePlaylistSyncSchedule(enabled: Boolean = AUTO_PLAYLIST_SYNC.getBoolean()) {
             val wm = WorkManager.getInstance(context.applicationContext)
-            if (enabled) {
+            if (enabled && com.junkfood.seal.util.PermissionManager.canRunDownloadsInBackground(context)) {
                 val constraints = Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.UNMETERED)
                     .setRequiresBatteryNotLow(true)

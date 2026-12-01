@@ -150,8 +150,14 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
     val notificationPermission =
         if (Build.VERSION.SDK_INT >= 33)
             rememberPermissionState(permission = Manifest.permission.POST_NOTIFICATIONS) { status ->
-                if (!status) ToastUtil.makeToast(context.getString(R.string.permission_denied))
-                else isNotificationPermissionGranted = true
+                if (!status) {
+                    ToastUtil.makeToast(context.getString(R.string.permission_denied))
+                } else {
+                    isNotificationPermissionGranted = true
+                    NOTIFICATION.updateBoolean(true)
+                    downloadNotification = true
+                    com.junkfood.seal.App.updatePlaylistSyncSchedule()
+                }
             }
         else null
 

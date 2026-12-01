@@ -22,18 +22,75 @@ object PermissionManager {
     }
 
     /**
+     * Pure predicate determining whether background downloads and FGS notifications are permitted.
+     */
+    internal fun isBackgroundAllowed(
+        notificationsEnabledByOs: Boolean,
+        notificationPrefEnabled: Boolean,
+        postNotificationsGranted: Boolean,
+        batteryOptimizationIgnored: Boolean,
+        isPlayBuild: Boolean,
+        requireBatteryExemption: Boolean = false,
+    ): Boolean =
+        notificationsEnabledByOs &&
+            notificationPrefEnabled &&
+            postNotificationsGranted &&
+            (!requireBatteryExemption || isPlayBuild || batteryOptimizationIgnored)
+
+    /**
+     * Checks whether system notifications and runtime POST_NOTIFICATIONS permission are granted.
+     */
+    fun areSystemNotificationsAllowed(context: Context): Boolean {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /**
+     * Returns true only when required permissions are granted so downloads may continue in background.
+     */
+    fun canRunDownloadsInBackground(
+        context: Context,
+        requireBatteryExemption: Boolean = false,
+    ): Boolean {
+        val osEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        val postGranted =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+        val batteryIgnored = checkBatteryOptimizationCapability(context) == CapabilityStatus.GRANTED
+        return isBackgroundAllowed(
+            notificationsEnabledByOs = osEnabled,
+            notificationPrefEnabled = NOTIFICATION.getBoolean(true),
+            postNotificationsGranted = postGranted,
+            batteryOptimizationIgnored = batteryIgnored,
+            isPlayBuild = com.junkfood.seal.App.isPlayStoreBuild(),
+            requireBatteryExemption = requireBatteryExemption,
+        )
+    }
+
+    /**
      * Centralized check for notification permissions.
      */
     fun checkNotificationCapability(context: Context): CapabilityStatus {
-        val areNotificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
-        if (!areNotificationsEnabled) {
+        if (!areSystemNotificationsAllowed(context)) {
             return CapabilityStatus.DENIED
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val isRuntimeGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            if (!isRuntimeGranted) {
-                return CapabilityStatus.DENIED
-            }
         }
         val isPrefEnabled = NOTIFICATION.getBoolean(true)
         if (!isPrefEnabled) {

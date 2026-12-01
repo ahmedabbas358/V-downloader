@@ -574,6 +574,9 @@ fun SmartPermissionsPage(onFinished: () -> Unit) {
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         NOTIFICATION.updateBoolean(isGranted)
+        if (isGranted) {
+            com.junkfood.seal.App.updatePlaylistSyncSchedule()
+        }
         refreshPermissions()
     }
 

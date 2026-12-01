@@ -52,4 +52,66 @@ class PreferenceAndFileHelperTest {
             PreferenceStrings.formatSubtitleLanguage("en.*,.*-orig", "All languages"),
         )
     }
+
+    @Test
+    fun isBackgroundAllowed_blocksExecutionWithoutPermission() {
+        assertFalse(
+            PermissionManager.isBackgroundAllowed(
+                notificationsEnabledByOs = false,
+                notificationPrefEnabled = true,
+                postNotificationsGranted = true,
+                batteryOptimizationIgnored = true,
+                isPlayBuild = false,
+            )
+        )
+        assertFalse(
+            PermissionManager.isBackgroundAllowed(
+                notificationsEnabledByOs = true,
+                notificationPrefEnabled = true,
+                postNotificationsGranted = false,
+                batteryOptimizationIgnored = true,
+                isPlayBuild = true,
+            )
+        )
+        assertFalse(
+            PermissionManager.isBackgroundAllowed(
+                notificationsEnabledByOs = true,
+                notificationPrefEnabled = false,
+                postNotificationsGranted = true,
+                batteryOptimizationIgnored = true,
+                isPlayBuild = true,
+            )
+        )
+        assertFalse(
+            PermissionManager.isBackgroundAllowed(
+                notificationsEnabledByOs = true,
+                notificationPrefEnabled = true,
+                postNotificationsGranted = true,
+                batteryOptimizationIgnored = false,
+                isPlayBuild = false,
+                requireBatteryExemption = true,
+            )
+        )
+        assertTrue(
+            PermissionManager.isBackgroundAllowed(
+                notificationsEnabledByOs = true,
+                notificationPrefEnabled = true,
+                postNotificationsGranted = true,
+                batteryOptimizationIgnored = false,
+                isPlayBuild = true,
+                requireBatteryExemption = true,
+            )
+        )
+    }
+
+    @Test
+    fun shouldDispatchProgressUpdate_throttlesNoiseWithoutDroppingMilestones() {
+        assertTrue(shouldDispatchProgressUpdate(null, null, 0, 1000L))
+        assertFalse(shouldDispatchProgressUpdate(25, 1000L, 25, 1100L))
+        assertFalse(shouldDispatchProgressUpdate(25, 1000L, 26, 1250L))
+        assertTrue(shouldDispatchProgressUpdate(25, 1000L, 27, 1100L))
+        assertTrue(shouldDispatchProgressUpdate(25, 1000L, 25, 1500L))
+        assertTrue(shouldDispatchProgressUpdate(10, 1000L, 0, 1050L))
+        assertTrue(shouldDispatchProgressUpdate(94, 1000L, 95, 1050L))
+    }
 }

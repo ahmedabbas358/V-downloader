@@ -42,6 +42,7 @@ import androidx.navigation.navArgument
 import androidx.navigation.navigation
 import com.junkfood.seal.App
 import com.junkfood.seal.R
+import com.junkfood.seal.download.DownloaderV2
 import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
 import com.junkfood.seal.ui.common.LocalWindowWidthState
 import com.junkfood.seal.ui.common.Route
@@ -85,6 +86,8 @@ import com.junkfood.seal.util.PreferenceUtil.getString
 import com.junkfood.seal.util.YT_DLP_VERSION
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
+import com.junkfood.seal.ui.page.download.rememberDownloadPermissionGate
 import com.junkfood.seal.ui.page.downloadv2.configure.Config
 import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialog
 import com.junkfood.seal.ui.page.downloadv2.configure.FormatPage
@@ -106,6 +109,16 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
     val windowWidth = LocalWindowWidthState.current
     val sheetState by dialogViewModel.sheetStateFlow.collectAsStateWithLifecycle()
     val cookiesViewModel: CookiesViewModel = koinViewModel()
+    val downloader: DownloaderV2 = koinInject()
+    val permissionGate = rememberDownloadPermissionGate(
+        onBackgroundPermissionGranted = { downloader.onAppEnteredForeground() },
+    )
+    val gatedPostAction: (Action) -> Unit = { action ->
+        when (action) {
+            Action.HideSheet, Action.Cancel, Action.Reset -> dialogViewModel.postAction(action)
+            else -> permissionGate.runWithPermissions(false) { dialogViewModel.postAction(action) }
+        }
+    }
     val pendingCookieUrl by dialogViewModel.pendingCookieProfileUrl.collectAsStateWithLifecycle()
 
     LaunchedEffect(pendingCookieUrl) {
@@ -251,6 +264,13 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 animatedComposable(Route.HOME) {
                     DownloadPageV2(
                         dialogViewModel = dialogViewModel,
+                        onPostAction = gatedPostAction,
+                        onRequireDownloadPermission = { onAllowed ->
+                            permissionGate.runWithPermissions(false, onAllowed)
+                        },
+                        onRequestBackgroundPermission = {
+                            permissionGate.requestNotificationPermission()
+                        },
                         onMenuOpen = {
                             view.slightHapticFeedback()
                             scope.launch { drawerState.open() }
@@ -260,6 +280,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 animatedComposable(Route.SOCIAL_HUB) {
                     com.junkfood.seal.ui.page.download.SocialHubPage(
                         dialogViewModel = dialogViewModel,
+                        onPostAction = gatedPostAction,
                         onMenuOpen = {
                             view.slightHapticFeedback()
                             scope.launch { drawerState.open() }
@@ -377,7 +398,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 onNavigateToCookieGeneratorPage = { cookieUrl ->
                     navigateToCookiePage(cookieUrl, Action.HideSheet)
                 },
-                onActionPost = { dialogViewModel.postAction(it) },
+                onActionPost = gatedPostAction,
             )
         }
         when (val currentSelection = selectionState) {
@@ -389,7 +410,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
             is DownloadDialogViewModel.SelectionState.PlaylistSelection -> {
                 PlaylistSelectionPage(
                     state = currentSelection,
-                    onActionPost = { dialogViewModel.postAction(it) },
+                    onActionPost = gatedPostAction,
                     onNavigateToCookieGeneratorPage = { cookieUrl ->
                         navigateToCookiePage(cookieUrl, Action.Reset)
                     },

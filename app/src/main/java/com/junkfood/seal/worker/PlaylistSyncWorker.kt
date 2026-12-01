@@ -11,6 +11,7 @@ import com.junkfood.seal.MainActivity
 import com.junkfood.seal.download.PlaylistVerifier
 import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.NotificationUtil
+import com.junkfood.seal.util.PermissionManager
 import com.junkfood.seal.util.PreferenceUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -26,6 +27,11 @@ class PlaylistSyncWorker(
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (!PermissionManager.canRunDownloadsInBackground(applicationContext)) {
+            Log.d(TAG, "Skipping periodic playlist sync: background notification permission not granted")
+            return@withContext Result.success()
+        }
+
         val savedLinks = PreferenceUtil.getSavedLinks()
         val playlistLinks = savedLinks.filter {
             it.contains("list=", ignoreCase = true) || it.contains("/playlist", ignoreCase = true)

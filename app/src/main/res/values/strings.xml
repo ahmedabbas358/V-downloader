@@ -913,4 +913,7 @@
     <string name="view_grid">Grid view</string>
     <string name="view_list">List view</string>
     <string name="download_summary_cta">Download • %1$s</string>
+    <string name="notif_perm_background_warning">Downloads pause automatically when you leave the app because background notification permission is not granted.</string>
+    <string name="grant_permission">Grant permission</string>
+    <string name="quick_download_requires_perm">Background download blocked: notification permission is required to download outside the app.</string>
 </resources>

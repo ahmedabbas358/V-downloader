@@ -184,7 +184,7 @@ object CustomCommandRunner {
                     if (!isRunning) cnt > 0 else true
                 }
                 .collect {
-                    if (it && NOTIFICATION.getBoolean() && NotificationUtil.areNotificationsEnabled()) {
+                    if (it && com.junkfood.seal.util.PermissionManager.canRunDownloadsInBackground(context)) {
                         startService()
                     } else {
                         App.stopServiceIfIdle()
@@ -651,6 +651,24 @@ object CustomCommandRunner {
             YoutubeDL.destroyProcessById(this)
             NotificationUtil.cancelNotification(this.toNotificationId())
         }
+    }
+
+    fun cancelForBackgroundRestriction() {
+        val activeCustom =
+            downloaderState.value !is State.Idle ||
+                processCount.value > 0 ||
+                mutableQuickDownloadCount.value > 0
+        if (!activeCustom) return
+        currentJob?.cancel(CancellationException("Background execution requires permission"))
+        currentJob = null
+        updateState(State.Idle)
+        clearProgressState(isFinished = false)
+        taskState.value.taskId.takeIf { it.isNotBlank() }?.let { activeId ->
+            runCatching { YoutubeDL.destroyProcessById(activeId) }
+            NotificationUtil.cancelNotification(activeId.toNotificationId())
+        }
+        mutableQuickDownloadCount.update { 0 }
+        NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID)
     }
 
     fun executeCommandWithUrl(url: String) =

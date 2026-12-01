@@ -927,4 +927,7 @@
     <string name="view_grid">عرض شبكي</string>
     <string name="view_list">عرض قائمة</string>
     <string name="download_summary_cta">تنزيل • %1$s</string>
+    <string name="notif_perm_background_warning">يتوقف التنزيل تلقائياً عند مغادرة التطبيق لأن إذن الإشعارات للعمل في الخلفية غير ممنوح.</string>
+    <string name="grant_permission">منح الإذن</string>
+    <string name="quick_download_requires_perm">تم منع التحميل في الخلفية: يتطلب العمل خارج التطبيق منح إذن الإشعارات.</string>
 </resources>

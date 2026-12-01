@@ -28,11 +28,19 @@ class DownloadService : Service() {
     override fun onCreate() {
         super.onCreate()
         startForegroundNotification()
+        App.isServiceRunning = true
+        App.isStartingService = false
         acquireLocks()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundNotification()
+        if (!com.junkfood.seal.util.PermissionManager.canRunDownloadsInBackground(this) && !App.isAppInForeground) {
+            stopServiceAndLocks()
+            return START_NOT_STICKY
+        }
+        App.isServiceRunning = true
+        App.isStartingService = false
         acquireLocks()
         return START_NOT_STICKY
     }
@@ -95,13 +103,8 @@ class DownloadService : Service() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         Log.d(TAG, "onUnbind")
-        // Do NOT stop the service here — stopping immediately after unbind can trigger
-        // ForegroundServiceDidNotStartInTimeException on the next startForegroundService() call
-        // because the OS may recycle this service instance before the new one fully starts.
-        // The DownloadQueueManager.hasActiveTasks() observer will call stopService() when
-        // the queue is actually empty.
-        App.isServiceRunning = false
-        App.isStartingService = false
+        // Do NOT clear App.isServiceRunning here — the foreground service stays started
+        // until explicitly stopped in onDestroy() / onTimeout() / App.stopService().
         return super.onUnbind(intent)
     }
 
@@ -109,29 +112,18 @@ class DownloadService : Service() {
         super.onTaskRemoved(rootIntent)
         Log.d(TAG, "onTaskRemoved called")
         val hasBackgroundPermission =
-            App.isPlayStoreBuild() ||
-                com.junkfood.seal.util.PermissionManager.checkBatteryOptimizationCapability(this) ==
-                    com.junkfood.seal.util.PermissionManager.CapabilityStatus.GRANTED
-        
+            com.junkfood.seal.util.PermissionManager.canRunDownloadsInBackground(
+                context = this,
+                requireBatteryExemption = true,
+            )
+
         if (!hasBackgroundPermission) {
             Log.d(TAG, "Background permission not granted, pausing active downloads on task removal.")
-            downloader.getTaskStateMap().forEach { (task, state) ->
-                if (state.downloadState is com.junkfood.seal.download.Task.DownloadState.Running ||
-                    state.downloadState is com.junkfood.seal.download.Task.DownloadState.FetchingInfo ||
-                    state.downloadState is com.junkfood.seal.download.Task.DownloadState.Idle ||
-                    state.downloadState is com.junkfood.seal.download.Task.DownloadState.ReadyWithInfo
-                ) {
-                    downloader.pause(task)
-                }
-            }
+            downloader.pauseActiveForMissingBackgroundPermission()
+            CustomCommandRunner.cancelForBackgroundRestriction()
             downloader.flushBackup()
-            androidx.core.app.ServiceCompat.stopForeground(
-                this,
-                androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE,
-            )
-            stopSelf()
+            stopServiceAndLocks()
             App.stopService()
-            releaseLocks()
         } else {
             // Save state and continue background execution cleanly
             downloader.flushBackup()
@@ -150,12 +142,17 @@ class DownloadService : Service() {
             }
         }
         downloader.flushBackup()
+        stopServiceAndLocks()
+    }
+
+    private fun stopServiceAndLocks() {
         App.isServiceRunning = false
         App.isStartingService = false
         androidx.core.app.ServiceCompat.stopForeground(
             this,
             androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE,
         )
+        NotificationUtil.cancelNotification(SERVICE_NOTIFICATION_ID)
         releaseLocks()
         stopSelf()
     }
@@ -168,6 +165,7 @@ class DownloadService : Service() {
             this,
             androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE,
         )
+        NotificationUtil.cancelNotification(SERVICE_NOTIFICATION_ID)
         releaseLocks()
     }
 

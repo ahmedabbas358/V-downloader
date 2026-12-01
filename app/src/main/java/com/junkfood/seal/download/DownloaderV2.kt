@@ -51,6 +51,12 @@ interface DownloaderV2 {
 
     fun allowCellularOnceAndProcessQueue() = Unit
 
+    fun pauseActiveForMissingBackgroundPermission() = Unit
+
+    fun onAppEnteredForeground() = Unit
+
+    fun hasTasksPausedForBackgroundPermission(): Boolean = false
+
     fun flushBackup() = Unit
 }
 
@@ -118,6 +124,15 @@ class DownloaderV2Impl(
 
     override fun allowCellularOnceAndProcessQueue() =
         engine.allowCellularOnceAndProcessQueue()
+
+    override fun pauseActiveForMissingBackgroundPermission() =
+        engine.pauseActiveForMissingBackgroundPermission()
+
+    override fun onAppEnteredForeground() =
+        engine.onAppEnteredForeground()
+
+    override fun hasTasksPausedForBackgroundPermission(): Boolean =
+        engine.hasTasksPausedForBackgroundPermission()
 
     override fun flushBackup() =
         engine.flushBackup()

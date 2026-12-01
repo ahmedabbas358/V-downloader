@@ -91,12 +91,15 @@ class NotificationActionReceiver : BroadcastReceiver(), KoinComponent {
                 if (!taskId.isNullOrEmpty()) {
                     val entry = downloader.getTaskStateMap().entries.find { it.key.id == taskId }
                     if (entry != null) {
-                        downloader.pause(entry.key)
-                        NotificationUtil.notifyPaused(
-                            title = entry.value.viewState.title,
-                            notificationId = notificationId,
-                            taskId = taskId,
-                        )
+                        val paused = downloader.pause(entry.key)
+                        val resultingState = downloader.getTaskStateMap()[entry.key]?.downloadState
+                        if (paused && resultingState is com.junkfood.seal.download.Task.DownloadState.Canceled) {
+                            NotificationUtil.notifyPaused(
+                                title = entry.value.viewState.title,
+                                notificationId = notificationId,
+                                taskId = taskId,
+                            )
+                        }
                     } else {
                         cancelTask(taskId, notificationId)
                     }
@@ -141,8 +144,14 @@ class NotificationActionReceiver : BroadcastReceiver(), KoinComponent {
                 state.downloadState is com.junkfood.seal.download.Task.DownloadState.Idle ||
                 state.downloadState is com.junkfood.seal.download.Task.DownloadState.ReadyWithInfo
         }
+        val hasTerminal = downloader.getTaskStateMap().values.any { state ->
+            state.downloadState is com.junkfood.seal.download.Task.DownloadState.Completed ||
+                state.downloadState is com.junkfood.seal.download.Task.DownloadState.Error
+        }
         if (!hasActive) {
-            NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID)
+            if (!hasTerminal) {
+                NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID)
+            }
             App.stopServiceIfIdle()
         }
     }

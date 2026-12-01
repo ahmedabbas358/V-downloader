@@ -28,8 +28,24 @@ import com.junkfood.seal.NotificationActionReceiver.Companion.NOTIFICATION_ID_KE
 import com.junkfood.seal.NotificationActionReceiver.Companion.TASK_ID_KEY
 import com.junkfood.seal.R
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 
 private const val TAG = "NotificationUtil"
+private const val PROGRESS_MIN_INTERVAL_MS = 400L
+
+internal fun shouldDispatchProgressUpdate(
+    previousProgress: Int?,
+    previousTimestampMs: Long?,
+    newProgress: Int,
+    nowMs: Long,
+): Boolean {
+    if (previousProgress == null || previousTimestampMs == null) return true
+    if (newProgress <= 0 && previousProgress > 0) return true
+    if (newProgress >= 95 && previousProgress < 95) return true
+    if (abs(newProgress - previousProgress) >= 2) return true
+    return (nowMs - previousTimestampMs) >= PROGRESS_MIN_INTERVAL_MS
+}
 
 @SuppressLint("StaticFieldLeak")
 object NotificationUtil {
@@ -50,6 +66,10 @@ object NotificationUtil {
     private const val COLOR_ERROR = 0xFFC62828.toInt()    // Error Red
 
     private lateinit var serviceNotification: Notification
+    private val lastProgressDispatchMap = ConcurrentHashMap<Int, Pair<Int, Long>>()
+
+    fun canPostNotifications(): Boolean =
+        NOTIFICATION.getBoolean() && PermissionManager.areSystemNotificationsAllowed(context)
 
     private val commandNotificationBuilder =
         NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(R.drawable.ic_stat_seal)
@@ -119,7 +139,15 @@ object NotificationUtil {
         taskId: String? = null,
         text: String? = null,
     ) {
-        if (!NOTIFICATION.getBoolean()) return
+        if (!canPostNotifications()) return
+        val normalizedProgress = if (progress <= 0) PROGRESS_INITIAL else progress.coerceIn(1, PROGRESS_MAX)
+        val nowMs = System.currentTimeMillis()
+        val previous = lastProgressDispatchMap[notificationId]
+        if (!shouldDispatchProgressUpdate(previous?.first, previous?.second, normalizedProgress, nowMs)) {
+            return
+        }
+        lastProgressDispatchMap[notificationId] = normalizedProgress to nowMs
+
         val cancelPendingIntent =
             taskId?.let {
                 buildActionPendingIntent(
@@ -145,7 +173,7 @@ object NotificationUtil {
             .setSubText(context.getString(R.string.app_name))
             .setContentTitle(title)
             .setContentIntent(mainActivityPendingIntent)
-            .setProgress(PROGRESS_MAX, progress, progress <= 0)
+            .setProgress(PROGRESS_MAX, normalizedProgress, progress <= 0)
             .setOngoing(true)
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
@@ -172,7 +200,8 @@ object NotificationUtil {
         taskId: String,
         statusText: String = context.getString(R.string.notif_paused_text),
     ) {
-        if (!NOTIFICATION.getBoolean()) return
+        lastProgressDispatchMap.remove(notificationId)
+        if (!canPostNotifications()) return
         val resumePendingIntent =
             buildActionPendingIntent(
                 requestCodeSalt = 3,
@@ -194,8 +223,10 @@ object NotificationUtil {
             .setContentTitle(title)
             .setContentText(statusText)
             .setContentIntent(mainActivityPendingIntent)
+            .setProgress(0, 0, false)
             .setOngoing(false)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setGroup("DOWNLOADS_GROUP")
@@ -203,10 +234,11 @@ object NotificationUtil {
             .addAction(R.drawable.outline_cancel_24, context.getString(R.string.cancel), cancelPendingIntent)
             .build()
         notificationManager.notify(notificationId, notification)
+        postGroupSummaryNotification()
     }
 
     fun notifyWaitingForWifi() {
-        if (!NOTIFICATION.getBoolean()) return
+        if (!canPostNotifications()) return
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_seal)
             .setColor(COLOR_PROGRESS)
@@ -230,8 +262,11 @@ object NotificationUtil {
         intent: PendingIntent? = null,
     ) {
         Log.d(TAG, "finishNotification id: $notificationId, file: $filePath")
-        notificationManager.cancel(notificationId)
-        if (!NOTIFICATION.getBoolean()) return
+        lastProgressDispatchMap.remove(notificationId)
+        if (!canPostNotifications()) {
+            notificationManager.cancel(notificationId)
+            return
+        }
 
         val builder =
             NotificationCompat.Builder(context, CHANNEL_ID)
@@ -240,8 +275,10 @@ object NotificationUtil {
                 .setSubText(context.getString(R.string.app_name))
                 .setContentText(text ?: context.getString(R.string.notif_download_success))
                 .setContentIntent(intent ?: mainActivityPendingIntent)
+                .setProgress(0, 0, false)
                 .setOngoing(false)
                 .setAutoCancel(true)
+                .setOnlyAlertOnce(false)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
 
@@ -277,13 +314,14 @@ object NotificationUtil {
     }
 
     private fun postGroupSummaryNotification() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && canPostNotifications()) {
             val summaryNotification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setContentTitle(context.getString(R.string.app_name))
                 .setSmallIcon(R.drawable.ic_stat_seal)
                 .setColor(COLOR_PROGRESS)
                 .setGroup("DOWNLOADS_GROUP")
                 .setGroupSummary(true)
+                .setOnlyAlertOnce(true)
                 .setAutoCancel(true)
                 .build()
             notificationManager.notify(SUMMARY_NOTIFICATION_ID, summaryNotification)
@@ -295,6 +333,11 @@ object NotificationUtil {
         title: String? = null,
         text: String? = null,
     ) {
+        lastProgressDispatchMap.remove(notificationId)
+        if (!canPostNotifications()) {
+            notificationManager.cancel(notificationId)
+            return
+        }
         val builder =
             NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_seal)
@@ -303,6 +346,7 @@ object NotificationUtil {
                 .setProgress(0, 0, false)
                 .setAutoCancel(true)
                 .setOngoing(false)
+                .setOnlyAlertOnce(false)
                 .setStyle(null)
         title?.let { builder.setContentTitle(title) }
 
@@ -315,7 +359,7 @@ object NotificationUtil {
         text: String,
         intent: PendingIntent? = null,
     ) {
-        if (!NOTIFICATION.getBoolean()) return
+        if (!canPostNotifications()) return
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_seal)
             .setColor(COLOR_PROGRESS)
@@ -326,9 +370,11 @@ object NotificationUtil {
             .setContentIntent(intent ?: mainActivityPendingIntent)
             .setAutoCancel(true)
             .setOngoing(false)
+            .setGroup("DOWNLOADS_GROUP")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
 
         notificationManager.notify(id, builder.build())
+        postGroupSummaryNotification()
     }
 
     fun makeServiceNotification(intent: PendingIntent, text: String? = null): Notification {
@@ -350,6 +396,8 @@ object NotificationUtil {
                 .setContentTitle(context.getString(R.string.service_title))
                 .setContentText(text)
                 .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
                 .setContentIntent(intent)
                 .addAction(R.drawable.outline_cancel_24, context.getString(R.string.exit), exitPendingIntent)
                 .setForegroundServiceBehavior(FOREGROUND_SERVICE_IMMEDIATE)
@@ -362,21 +410,54 @@ object NotificationUtil {
             .setSmallIcon(R.drawable.ic_stat_seal)
             .setContentTitle(ctx.getString(R.string.service_title))
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(FOREGROUND_SERVICE_IMMEDIATE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
     }
 
     fun updateServiceNotificationForPlaylist(index: Int, itemCount: Int) {
-        if (!::serviceNotification.isInitialized) return
+        if (!canPostNotifications() || !::serviceNotification.isInitialized) return
         serviceNotification =
             NotificationCompat.Builder(context, serviceNotification)
                 .setContentTitle(context.getString(R.string.service_title) + " ($index/$itemCount)")
+                .setOnlyAlertOnce(true)
+                .setForegroundServiceBehavior(FOREGROUND_SERVICE_IMMEDIATE)
+                .build()
+        notificationManager.notify(SERVICE_NOTIFICATION_ID, serviceNotification)
+    }
+
+    fun updateServiceNotificationForQueue(
+        activeCount: Int,
+        completedCount: Int,
+        totalCount: Int,
+        currentTitle: String? = null,
+    ) {
+        if (!canPostNotifications() || (!com.junkfood.seal.App.isServiceRunning && !com.junkfood.seal.App.isStartingService)) {
+            return
+        }
+        val baseNotification =
+            if (::serviceNotification.isInitialized) serviceNotification
+            else makeServiceNotification(mainActivityPendingIntent)
+        val baseTitle = context.getString(R.string.service_title)
+        val title =
+            if (totalCount > 1) {
+                "$baseTitle ($completedCount/$totalCount)"
+            } else {
+                baseTitle
+            }
+        serviceNotification =
+            NotificationCompat.Builder(context, baseNotification)
+                .setContentTitle(title)
+                .setContentText(currentTitle?.takeIf { it.isNotBlank() })
+                .setOnlyAlertOnce(true)
+                .setForegroundServiceBehavior(FOREGROUND_SERVICE_IMMEDIATE)
                 .build()
         notificationManager.notify(SERVICE_NOTIFICATION_ID, serviceNotification)
     }
 
     fun cancelNotification(notificationId: Int) {
+        lastProgressDispatchMap.remove(notificationId)
         notificationManager.cancel(notificationId)
     }
 
@@ -387,7 +468,11 @@ object NotificationUtil {
         report: String,
         taskId: String? = null,
     ) {
-        if (!NOTIFICATION.getBoolean()) return
+        lastProgressDispatchMap.remove(notificationId)
+        if (!canPostNotifications()) {
+            notificationManager.cancel(notificationId)
+            return
+        }
 
         val reportPendingIntent = buildActionPendingIntent(
             requestCodeSalt = 6,
@@ -415,8 +500,10 @@ object NotificationUtil {
             .setContentTitle(title)
             .setContentText(context.getString(textId))
             .setStyle(NotificationCompat.BigTextStyle().bigText(context.getString(textId)))
+            .setProgress(0, 0, false)
             .setOngoing(false)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
             .setContentIntent(appPendingIntent)
             .setGroup("DOWNLOADS_GROUP")
 
@@ -440,8 +527,8 @@ object NotificationUtil {
             reportPendingIntent,
         )
 
-        notificationManager.cancel(notificationId)
         notificationManager.notify(notificationId, builder.build())
+        postGroupSummaryNotification()
     }
 
     fun makeNotificationForCustomCommand(
@@ -452,7 +539,14 @@ object NotificationUtil {
         templateName: String,
         taskUrl: String,
     ) {
-        if (!NOTIFICATION.getBoolean()) return
+        if (!canPostNotifications()) return
+        val normalizedProgress = if (progress <= 0) PROGRESS_INITIAL else progress.coerceIn(1, PROGRESS_MAX)
+        val nowMs = System.currentTimeMillis()
+        val previous = lastProgressDispatchMap[notificationId]
+        if (!shouldDispatchProgressUpdate(previous?.first, previous?.second, normalizedProgress, nowMs)) {
+            return
+        }
+        lastProgressDispatchMap[notificationId] = normalizedProgress to nowMs
 
         val pendingIntent = buildActionPendingIntent(
             requestCodeSalt = 1,
@@ -470,7 +564,8 @@ object NotificationUtil {
             )
             .setContentText(text)
             .setOngoing(true)
-            .setProgress(PROGRESS_MAX, progress, progress == -1)
+            .setOnlyAlertOnce(true)
+            .setProgress(PROGRESS_MAX, normalizedProgress, progress <= 0)
             .addAction(
                 R.drawable.outline_cancel_24,
                 context.getString(R.string.cancel),
@@ -480,11 +575,9 @@ object NotificationUtil {
     }
 
     fun cancelAllNotifications() {
+        lastProgressDispatchMap.clear()
         notificationManager.cancelAll()
     }
 
-    fun areNotificationsEnabled(): Boolean {
-        return if (Build.VERSION.SDK_INT <= 24) true
-        else notificationManager.areNotificationsEnabled()
-    }
+    fun areNotificationsEnabled(): Boolean = PermissionManager.areSystemNotificationsAllowed(context)
 }

@@ -76,6 +76,15 @@ class DownloadEngine(
     fun allowCellularOnceAndProcessQueue() =
         queueManager.allowCellularOnceAndProcessQueue()
 
+    fun pauseActiveForMissingBackgroundPermission() =
+        queueManager.pauseActiveForMissingBackgroundPermission()
+
+    fun onAppEnteredForeground() =
+        queueManager.onAppEnteredForeground()
+
+    fun hasTasksPausedForBackgroundPermission(): Boolean =
+        queueManager.hasTasksPausedForBackgroundPermission()
+
     fun flushBackup() =
         queueManager.flushBackupNow()
 }

@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.junkfood.seal.ui.common.LocalDarkTheme
 import com.junkfood.seal.ui.common.SettingsProvider
+import com.junkfood.seal.ui.page.download.rememberDownloadPermissionGate
 import com.junkfood.seal.ui.page.downloadv2.configure.Config
 import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialog
 import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel
@@ -29,6 +30,7 @@ import com.junkfood.seal.ui.page.downloadv2.configure.FormatPage
 import com.junkfood.seal.ui.page.downloadv2.configure.PlaylistSelectionPage
 import com.junkfood.seal.ui.theme.SealTheme
 import com.junkfood.seal.util.DownloadUtil
+import com.junkfood.seal.util.PermissionManager
 import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.extractSharedUrlAndConsume
 import com.junkfood.seal.util.matchUrlFromSharedText
@@ -130,6 +132,15 @@ class QuickDownloadActivity : ComponentActivity() {
                         viewModel.selectionStateFlow.collectAsStateWithLifecycle().value
 
                     var showDialog by remember { mutableStateOf(false) }
+                    val permissionGate = rememberDownloadPermissionGate(
+                        onBackgroundDenied = { this@QuickDownloadActivity.finish() },
+                    )
+                    val gatedPostAction: (Action) -> Unit = { action ->
+                        when (action) {
+                            Action.HideSheet, Action.Cancel, Action.Reset -> viewModel.postAction(action)
+                            else -> permissionGate.runWithPermissions(true) { viewModel.postAction(action) }
+                        }
+                    }
 
                     LaunchedEffect(sheetValue, selectionState) {
                         if (sheetValue == DownloadDialogViewModel.SheetValue.Expanded) {
@@ -172,7 +183,7 @@ class QuickDownloadActivity : ComponentActivity() {
                                 )
                                 finish()
                             },
-                            onActionPost = { viewModel.postAction(it) },
+                            onActionPost = gatedPostAction,
                         )
                     }
 
@@ -190,7 +201,7 @@ class QuickDownloadActivity : ComponentActivity() {
                         is SelectionState.PlaylistSelection -> {
                             PlaylistSelectionPage(
                                 state = selectionState,
-                                onActionPost = { viewModel.postAction(it) },
+                                onActionPost = gatedPostAction,
                                 onDismissRequest = {
                                     viewModel.postAction(Action.Reset)
                                     this.finish()

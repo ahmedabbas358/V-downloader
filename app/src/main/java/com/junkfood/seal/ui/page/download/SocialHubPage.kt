@@ -153,7 +153,8 @@ val platformCategories = listOf(
 fun SocialHubPage(
     modifier: Modifier = Modifier,
     onMenuOpen: () -> Unit,
-    dialogViewModel: DownloadDialogViewModel
+    dialogViewModel: DownloadDialogViewModel,
+    onPostAction: (DownloadDialogViewModel.Action) -> Unit = { dialogViewModel.postAction(it) },
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -186,7 +187,8 @@ fun SocialHubPage(
                 .padding(horizontal = 16.dp)
         ) {
             UniversalExtractorView(
-                dialogViewModel = dialogViewModel
+                dialogViewModel = dialogViewModel,
+                onPostAction = onPostAction,
             )
         }
     }
@@ -195,7 +197,8 @@ fun SocialHubPage(
 
 @Composable
 private fun UniversalExtractorView(
-    dialogViewModel: DownloadDialogViewModel
+    dialogViewModel: DownloadDialogViewModel,
+    onPostAction: (DownloadDialogViewModel.Action) -> Unit = { dialogViewModel.postAction(it) },
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -223,7 +226,7 @@ private fun UniversalExtractorView(
             else -> emptyList()
         }
         if (targetList.isNotEmpty()) {
-            dialogViewModel.postAction(DownloadDialogViewModel.Action.ShowSheet(targetList))
+            onPostAction(DownloadDialogViewModel.Action.ShowSheet(targetList))
             urlInput = ""
         } else {
             context.makeToast(context.getString(R.string.valid_url_prompt))
