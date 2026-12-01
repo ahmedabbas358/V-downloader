@@ -93,6 +93,11 @@ object DatabaseUtil {
         }
     }
 
+    suspend fun insertInfoSuspend(vararg infoList: DownloadedVideoInfo) =
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            infoList.forEach { dao.insertInfoDistinctByPath(it) }
+        }
+
     fun getDownloadHistoryFlow() = dao.getDownloadHistoryFlow()
 
     private suspend fun getDownloadHistory() = dao.getDownloadHistory()

@@ -282,15 +282,21 @@ fun FormatPage(
                     userModifiedSubTracks && !hasSelectedSubs ->
                         subtitleLanguage.takeIf { it.isNotBlank() }
                             ?: if (isSubtitleOnly) "all" else ""
-                    else -> subtitleLanguage.ifBlank { if (hasSelectedSubs) chosenSubs.joinToString(",") else "" }
-                }
-                val effectivePlaylistAutoSub = when {
-                    userModifiedSubTracks && selectedAutoCaptions.isNotEmpty() -> true
-                    userModifiedSubTracks && !hasSelectedSubs && !isSubtitleOnly -> false
-                    else -> autoSubtitle
+                    else -> subtitleLanguage.ifBlank {
+                        when {
+                            hasSelectedSubs -> chosenSubs.joinToString(",")
+                            isSubtitleOnly -> "all"
+                            else -> ""
+                        }
+                    }
                 }
                 val userDisabledAllSubsInMediaMode =
                     !isSubtitleOnly && userModifiedSubTracks && !hasSelectedSubs
+                val effectivePlaylistAutoSub = when {
+                    userModifiedSubTracks && selectedAutoCaptions.isNotEmpty() -> true
+                    userDisabledAllSubsInMediaMode -> false
+                    else -> autoSubtitle || autoTranslatedSubtitles
+                }
 
                 playlistTasks.forEach { taskWithState ->
                     val isSubOnlyTask = skipDownload || isSubtitleOnly || taskWithState.task.preferences.skipDownload

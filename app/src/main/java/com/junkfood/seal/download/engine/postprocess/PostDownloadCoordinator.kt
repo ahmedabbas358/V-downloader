@@ -16,6 +16,8 @@ import com.junkfood.seal.util.FileUtil.copyFilesToSdcard
 import com.junkfood.seal.util.VideoInfo
 import com.junkfood.seal.util.toHttpsUrl
 import java.io.File
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * PostDownloadCoordinator
@@ -214,6 +216,8 @@ object PostDownloadCoordinator {
 
         val processedPaths = if (isSubtitleOnly && existingFinalPaths.isEmpty() && finalPaths.isNotEmpty()) finalPaths else existingFinalPaths
 
+        currentCoroutineContext().ensureActive()
+
         // 7. Database History Insertion
         if (preferences.privateMode) {
             emptyList()
@@ -346,16 +350,16 @@ object PostDownloadCoordinator {
             ?.absolutePath
     }
 
-    private fun insertInfoIntoDownloadHistory(
+    private suspend fun insertInfoIntoDownloadHistory(
         videoInfo: VideoInfo,
         filePaths: List<String>,
     ): List<String> = filePaths.onEach {
-        DatabaseUtil.insertInfo(videoInfo.toDownloadedVideoInfo(videoPath = it))
+        DatabaseUtil.insertInfoSuspend(videoInfo.toDownloadedVideoInfo(videoPath = it))
     }
 
-    private fun insertSplitChapterIntoHistory(videoInfo: VideoInfo, filePaths: List<String>) =
+    private suspend fun insertSplitChapterIntoHistory(videoInfo: VideoInfo, filePaths: List<String>) =
         filePaths.onEach {
-            DatabaseUtil.insertInfo(
+            DatabaseUtil.insertInfoSuspend(
                 videoInfo.toDownloadedVideoInfo(videoPath = it).copy(videoTitle = it.getFileName())
             )
         }

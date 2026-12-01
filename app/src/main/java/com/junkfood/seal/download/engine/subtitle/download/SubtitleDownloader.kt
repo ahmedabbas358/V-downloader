@@ -373,7 +373,10 @@ object SubtitleDownloader {
 
                 val shouldWriteAutoSubs = preferences.autoSubtitle || preferences.autoTranslatedSubtitles
 
-                fun buildDirectRequest(clientChain: List<YoutubeClient>): YoutubeDLRequest =
+                fun buildDirectRequest(
+                    clientChain: List<YoutubeClient>,
+                    skipTranslated: Boolean = !shouldWriteAutoSubs,
+                ): YoutubeDLRequest =
                     YoutubeDLRequest(url).apply {
                         addOption("--skip-download")
                         addOption("--no-playlist")
@@ -394,7 +397,7 @@ object SubtitleDownloader {
 
                         val extractorArgs = YoutubeClientStrategy.buildExtractorArgs(
                             clientChain = clientChain,
-                            skipTranslatedSubs = !preferences.autoTranslatedSubtitles
+                            skipTranslatedSubs = skipTranslated,
                         )
                         addOption("--extractor-args", extractorArgs)
 
@@ -433,14 +436,20 @@ object SubtitleDownloader {
                     file.isFile && !file.name.endsWith(".part") && !file.name.endsWith(".ytdl") && !file.name.endsWith(".tmp") && file.length() > 10L
                 } ?: emptyList()
 
-                // Client-only fallback: if primary client returned 0 files, try alternate YouTube client chain
-                // STILL preserving the exact user-requested subLangs and caption options (never "--sub-langs all").
+                // Client-only fallback: prefer MWEB/TV_EMBED/WEB (which expose YouTube auto-translated tlang tracks
+                // unlike the Android client), still preserving exact user-requested subLangs.
                 if (tempFiles.isEmpty()) {
-                    Log.d(TAG, "Primary client extraction returned 0 files for '$subLangs', retrying alternate YouTube client...")
+                    Log.d(TAG, "Primary client extraction returned 0 files for '$subLangs', retrying MWEB/TV/WEB client chain...")
                     val altProcessId = "sub_direct_alt_${videoId}_${System.currentTimeMillis()}"
+                    val webCaptionChain = listOf(
+                        YoutubeClient.MWEB,
+                        YoutubeClient.TV_EMBED,
+                        YoutubeClient.WEB,
+                        YoutubeClient.DEFAULT,
+                    )
                     runCatching {
                         YoutubeDL.getInstance().execute(
-                            buildDirectRequest(YoutubeClientStrategy.getClientChainForAttempt(2)),
+                            buildDirectRequest(webCaptionChain, skipTranslated = !shouldWriteAutoSubs),
                             altProcessId,
                             null
                         )
@@ -689,6 +698,148 @@ object SubtitleDownloader {
             name.contains(".$lang.") || name.contains(".$lang-") || name.contains("-$lang.")
         }?.source ?: tracks.firstOrNull()?.source ?: SubtitleSource.UNKNOWN
     }
+
+    fun buildTranslatedTimedTextUrl(sourceTimedTextUrl: String, targetLang: String): String {
+        val cleanTarget = targetLang.trim()
+        val withFmt = if (sourceTimedTextUrl.contains("fmt=", ignoreCase = true)) {
+            sourceTimedTextUrl.replace(Regex("""fmt=[^&]+""", RegexOption.IGNORE_CASE), "fmt=vtt")
+        } else {
+            val sep = if (sourceTimedTextUrl.contains('?')) '&' else '?'
+            "$sourceTimedTextUrl${sep}fmt=vtt"
+        }
+        return if (withFmt.contains("tlang=", ignoreCase = true)) {
+            withFmt.replace(Regex("""tlang=[^&]+""", RegexOption.IGNORE_CASE), "tlang=$cleanTarget")
+        } else {
+            val sep = if (withFmt.contains('?')) '&' else '?'
+            "$withFmt${sep}tlang=$cleanTarget"
+        }
+    }
+
+    /**
+     * Synthesizes on-the-fly YouTube auto-translated [SubtitleTrack]s from available manual or
+     * automatic timedtext tracks when YouTube offers auto-translation for a requested language
+     * (e.g. translating an English course's captions to "ar") even if the pre-listed track map omitted it.
+     */
+    fun buildTranslatedFallbackTracks(
+        videoInfo: com.junkfood.seal.util.VideoInfo,
+        requestedLangs: String,
+    ): List<SubtitleTrack> {
+        val targetCodes = parseTargetLanguageCodes(requestedLangs)
+        if (targetCodes.isEmpty()) return emptyList()
+
+        // Prefer manual source timedtext track first, then original/English ASR timedtext track, then any ASR track.
+        val sourceCandidates = sequence {
+            videoInfo.subtitles.entries.sortedBy { if (it.key.startsWith("en", true)) 0 else 1 }.forEach {
+                yield(it.key to it.value)
+            }
+            videoInfo.automaticCaptions.entries
+                .sortedWith(
+                    compareBy<Map.Entry<String, List<com.junkfood.seal.util.SubtitleFormat>>> {
+                        if (it.value.any { f -> f.url.contains("tlang=", ignoreCase = true) }) 2
+                        else if (it.key.endsWith("-orig", ignoreCase = true) || it.key.startsWith("en", ignoreCase = true)) 0
+                        else 1
+                    }.thenBy { it.key.length }
+                )
+                .forEach { yield(it.key to it.value) }
+        }
+
+        val timedTextEntry = sourceCandidates.firstOrNull { (_, formats) ->
+            formats.any { it.url.contains("timedtext", ignoreCase = true) }
+        } ?: return emptyList()
+
+        val sourceFormat = timedTextEntry.second.firstOrNull { it.url.contains("timedtext", ignoreCase = true) }
+            ?: return emptyList()
+        return synthesizeTranslatedTracks(
+            sourceLang = timedTextEntry.first,
+            sourceUrl = sourceFormat.url,
+            baseFormat = sourceFormat,
+            targetCodes = targetCodes,
+        )
+    }
+
+    /**
+     * Synthesizes YouTube auto-translated [SubtitleTrack]s from an already-discovered track list
+     * (e.g. playlist items whose initial VideoInfo lacked track maps until on-demand discovery ran).
+     */
+    fun buildTranslatedFallbackTracksFromTracks(
+        tracks: List<SubtitleTrack>,
+        requestedLangs: String,
+    ): List<SubtitleTrack> {
+        val targetCodes = parseTargetLanguageCodes(requestedLangs)
+        if (targetCodes.isEmpty()) return emptyList()
+
+        val bestSource = tracks
+            .asSequence()
+            .mapNotNull { track ->
+                val fmt = track.formats.firstOrNull { it.url.contains("timedtext", ignoreCase = true) }
+                val rawUrl = fmt?.url ?: track.directUrl?.takeIf { it.contains("timedtext", ignoreCase = true) }
+                if (rawUrl.isNullOrBlank()) null else Triple(track, fmt, rawUrl)
+            }
+            .sortedWith(
+                compareBy<Triple<SubtitleTrack, com.junkfood.seal.util.SubtitleFormat?, String>> { (track, _, url) ->
+                    when {
+                        !track.isAutomatic && !track.isTranslated && !url.contains("tlang=", ignoreCase = true) -> 0
+                        !track.isTranslated && !url.contains("tlang=", ignoreCase = true) -> 1
+                        else -> 2
+                    }
+                }.thenBy { (track, _, _) ->
+                    when {
+                        track.isOriginal || track.languageCode.endsWith("-orig", ignoreCase = true) -> 0
+                        track.languageCode.startsWith("en", ignoreCase = true) -> 1
+                        else -> 2
+                    }
+                }.thenBy { (track, _, _) -> track.languageCode.length }
+            )
+            .firstOrNull() ?: return emptyList()
+
+        return synthesizeTranslatedTracks(
+            sourceLang = bestSource.first.languageCode,
+            sourceUrl = bestSource.third,
+            baseFormat = bestSource.second,
+            targetCodes = targetCodes,
+        )
+    }
+
+    private fun parseTargetLanguageCodes(requestedLangs: String): List<String> {
+        val trimmed = requestedLangs.trim()
+        if (trimmed.isEmpty() || trimmed.equals("all", ignoreCase = true) || trimmed.equals("none", ignoreCase = true)) {
+            return emptyList()
+        }
+        return trimmed.split(',')
+            .mapNotNull { token ->
+                val raw = token.trim()
+                if (raw.isEmpty() || raw.equals("all", ignoreCase = true) || raw.startsWith("^") || raw.contains("orig")) {
+                    null
+                } else {
+                    val base = raw.substringBefore('*').trimEnd('.', '-', '_').trim()
+                    if (base.isEmpty()) null else LanguageMatcher.normalizeLangCode(base)
+                }
+            }
+            .distinct()
+    }
+
+    private fun synthesizeTranslatedTracks(
+        sourceLang: String,
+        sourceUrl: String,
+        baseFormat: com.junkfood.seal.util.SubtitleFormat?,
+        targetCodes: List<String>,
+    ): List<SubtitleTrack> =
+        targetCodes.map { targetLang ->
+            val translatedUrl = buildTranslatedTimedTextUrl(sourceUrl, targetLang)
+            val synthesizedFormat = (baseFormat ?: com.junkfood.seal.util.SubtitleFormat(ext = "vtt", url = translatedUrl))
+                .copy(ext = "vtt", url = translatedUrl)
+            SubtitleTrack(
+                languageCode = targetLang,
+                languageName = targetLang,
+                originalLanguageCode = LanguageMatcher.getBaseLanguageCode(sourceLang),
+                isAutomatic = true,
+                isTranslated = true,
+                isOriginal = false,
+                formats = listOf(synthesizedFormat),
+                source = SubtitleSource.TRANSLATED,
+                directUrl = translatedUrl,
+            )
+        }
 
     private fun downloadTrackDirectlyViaHttp(
         track: SubtitleTrack,

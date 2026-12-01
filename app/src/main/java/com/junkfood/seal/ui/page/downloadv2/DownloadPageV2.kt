@@ -542,12 +542,33 @@ fun DownloadPageImplV2(
             if (clipTimestamp > 0L) {
                 lastHandledClipTimestamp = clipTimestamp
             }
+            // On Android 12+ (API 31+), inspect system TextClassifier confidence before calling getText()
+            // so plain non-URL text never triggers an OS "pasted from clipboard" popup or unnecessary scan.
+            if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    clipDesc != null &&
+                    clipDesc.classificationStatus == ClipDescription.CLASSIFICATION_COMPLETE
+            ) {
+                val urlScore =
+                    clipDesc.getConfidenceScore(android.view.textclassifier.TextClassifier.TYPE_URL)
+                if (urlScore < 0.5f) {
+                    detectedClipboardUrl = null
+                    return
+                }
+            }
         }
 
         val clipText = clipboardManager.getText()?.text.orEmpty()
         val matched = findURLsFromString(clipText, firstMatchOnly = true).firstOrNull().orEmpty()
         detectedClipboardUrl =
-            if (matched.isNotBlank() && !isUrlInQueueOrDismissed(matched)) {
+            if (
+                matched.isNotBlank() &&
+                    com.junkfood.seal.util.SocialMediaUrlNormalizer.isSmartBannerCandidate(
+                        url = matched,
+                        sourceTextLength = clipText.length,
+                    ) &&
+                    !isUrlInQueueOrDismissed(matched)
+            ) {
                 matched
             } else {
                 null

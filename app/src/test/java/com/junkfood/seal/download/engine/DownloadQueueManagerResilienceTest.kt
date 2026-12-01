@@ -127,4 +127,80 @@ class DownloadQueueManagerResilienceTest {
         assertFalse(DownloadQueueManager.isActiveOrQueued(Canceled(action = Download, isPaused = true)))
         assertFalse(DownloadQueueManager.isActiveOrQueued(Completed("/tmp/a.srt")))
     }
+
+    @Test
+    fun `shouldSkipDuplicateEnqueue and pause reconciliation guard against duplicate downloads`() {
+        val prefs = DownloadPreferences.EMPTY.copy(formatIdString = "137+140")
+        val existingTask = Task(url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=1", preferences = prefs)
+        val equivalentNew = Task(url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ", preferences = prefs)
+        val forcedNew = Task(
+            url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            preferences = prefs.copy(forceRedownload = true),
+        )
+        val completedState = Task.State(
+            downloadState = Completed("/storage/emulated/0/Download/video.mp4"),
+            videoInfo = null,
+            viewState = Task.ViewState(url = existingTask.url, title = "Video"),
+        )
+        val canceledState = Task.State(
+            downloadState = Canceled(action = Download, progress = 0.5f, isPaused = false),
+            videoInfo = null,
+            viewState = Task.ViewState(url = existingTask.url, title = "Video"),
+        )
+
+        assertTrue(
+            DownloadQueueManager.shouldSkipDuplicateEnqueue(
+                existingTask = existingTask,
+                existingState = completedState,
+                newTask = equivalentNew,
+                existingFileExists = true,
+            )
+        )
+        assertFalse(
+            DownloadQueueManager.shouldSkipDuplicateEnqueue(
+                existingTask = existingTask,
+                existingState = completedState,
+                newTask = equivalentNew,
+                existingFileExists = false,
+            )
+        )
+        assertFalse(
+            DownloadQueueManager.shouldSkipDuplicateEnqueue(
+                existingTask = existingTask,
+                existingState = completedState,
+                newTask = forcedNew,
+                existingFileExists = true,
+            )
+        )
+        assertFalse(
+            DownloadQueueManager.shouldSkipDuplicateEnqueue(
+                existingTask = existingTask,
+                existingState = canceledState,
+                newTask = equivalentNew,
+                existingFileExists = true,
+            )
+        )
+
+        assertTrue(
+            DownloadQueueManager.canReconcilePauseToCompleted(
+                state = Running(taskId = "t1", progress = 0.95f),
+                isPaused = true,
+                forceRedownload = false,
+            )
+        )
+        assertFalse(
+            DownloadQueueManager.canReconcilePauseToCompleted(
+                state = Running(taskId = "t1", progress = 0.45f),
+                isPaused = true,
+                forceRedownload = false,
+            )
+        )
+        assertFalse(
+            DownloadQueueManager.canReconcilePauseToCompleted(
+                state = Running(taskId = "t1", progress = 0.95f),
+                isPaused = false,
+                forceRedownload = false,
+            )
+        )
+    }
 }

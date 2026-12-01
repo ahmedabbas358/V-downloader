@@ -1,6 +1,7 @@
 package com.junkfood.seal.util
 
 import android.content.Context
+import android.content.Intent
 import android.widget.Toast
 import androidx.annotation.MainThread
 import androidx.compose.runtime.Composable
@@ -85,10 +86,17 @@ fun ClosedFloatingPointRange<Float>.toIntRange() =
 fun String?.toHttpsUrl(): String =
     this?.run { if (matches(Regex("^(http:).*"))) replaceFirst("http", "https") else this } ?: ""
 
-fun matchUrlFromClipboard(string: String, isMatchingMultiLink: Boolean = false): String {
+fun matchUrlFromClipboard(
+    string: String,
+    isMatchingMultiLink: Boolean = false,
+    showToastOnFailure: Boolean = false,
+): String {
     findURLsFromString(string, !isMatchingMultiLink).joinToString(separator = "\n").run {
-        if (isEmpty()) ToastUtil.makeToast(R.string.paste_fail_msg)
-        else ToastUtil.makeToast(R.string.paste_msg)
+        if (isEmpty()) {
+            if (showToastOnFailure) ToastUtil.makeToast(R.string.paste_fail_msg)
+        } else {
+            ToastUtil.makeToast(R.string.paste_msg)
+        }
         return this
     }
 }
@@ -97,6 +105,43 @@ fun matchUrlFromSharedText(s: String, showToastOnFailure: Boolean = false): Stri
     findURLsFromString(s, true).joinToString(separator = "\n").run {
         if (isEmpty() && showToastOnFailure) ToastUtil.makeToast(R.string.share_fail_msg)
         return this
+    }
+}
+
+fun Intent.isLaunchedFromHistory(): Boolean =
+    (flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+
+fun Intent.extractSharedUrlAndConsume(): String? {
+    if (isLaunchedFromHistory()) {
+        action = null
+        data = null
+        clipData = null
+        removeExtra(Intent.EXTRA_TEXT)
+        return null
+    }
+    return when (action) {
+        Intent.ACTION_VIEW -> {
+            dataString.also {
+                data = null
+                action = null
+            }
+        }
+
+        Intent.ACTION_SEND -> {
+            val sharedContent =
+                getStringExtra(Intent.EXTRA_TEXT)
+                    ?: clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.let { item ->
+                        item.text?.toString() ?: item.uri?.toString()
+                    }
+                    ?: getStringExtra(Intent.EXTRA_SUBJECT)
+            removeExtra(Intent.EXTRA_TEXT)
+            removeExtra(Intent.EXTRA_SUBJECT)
+            clipData = null
+            action = null
+            sharedContent?.let { matchUrlFromSharedText(it, showToastOnFailure = false) }
+        }
+
+        else -> null
     }
 }
 

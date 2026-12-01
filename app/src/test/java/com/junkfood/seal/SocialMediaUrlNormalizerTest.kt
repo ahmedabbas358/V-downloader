@@ -1,6 +1,8 @@
 package com.junkfood.seal.util
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SocialMediaUrlNormalizerTest {
@@ -50,5 +52,21 @@ class SocialMediaUrlNormalizerTest {
     fun `silent shared text matching returns empty without toasting for ordinary copied text`() {
         val result = matchUrlFromSharedText("هذا نص عربي منسوخ من تطبيق آخر بدون أي روابط 12345")
         assertEquals("", result)
+    }
+
+    @Test
+    fun `smart banner candidate rejects homepages local ips non-media files and long paragraphs`() {
+        assertTrue(SocialMediaUrlNormalizer.isSmartBannerCandidate("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+        assertTrue(SocialMediaUrlNormalizer.isSmartBannerCandidate("https://youtu.be/dQw4w9WgXcQ", sourceTextLength = 900))
+        assertTrue(SocialMediaUrlNormalizer.isSmartBannerCandidate("https://www.instagram.com/reel/C12345/"))
+        assertTrue(SocialMediaUrlNormalizer.isSmartBannerCandidate("https://vimeo.com/123456789"))
+
+        assertFalse(SocialMediaUrlNormalizer.isSmartBannerCandidate("https://www.youtube.com/"))
+        assertFalse(SocialMediaUrlNormalizer.isSmartBannerCandidate("https://google.com"))
+        assertFalse(SocialMediaUrlNormalizer.isSmartBannerCandidate("http://192.168.1.1/admin"))
+        assertFalse(SocialMediaUrlNormalizer.isSmartBannerCandidate("http://localhost:8080/video.mp4"))
+        assertFalse(SocialMediaUrlNormalizer.isSmartBannerCandidate("https://example.com/Main.kt"))
+        assertFalse(SocialMediaUrlNormalizer.isSmartBannerCandidate("https://example.com/report.pdf"))
+        assertFalse(SocialMediaUrlNormalizer.isSmartBannerCandidate("https://example.com/article/news", sourceTextLength = 800))
     }
 }

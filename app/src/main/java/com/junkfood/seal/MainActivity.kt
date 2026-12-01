@@ -15,7 +15,7 @@ import com.junkfood.seal.ui.page.AppEntry
 import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel
 import com.junkfood.seal.ui.theme.SealTheme
 import com.junkfood.seal.util.PreferenceUtil
-import com.junkfood.seal.util.matchUrlFromSharedText
+import com.junkfood.seal.util.extractSharedUrlAndConsume
 import com.junkfood.seal.util.setLanguage
 import kotlinx.coroutines.runBlocking
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -55,12 +55,6 @@ class MainActivity : AppCompatActivity() {
                         forceRedownload = forceRedownload,
                     )
                 )
-            } else if (intent.action == Intent.ACTION_SEND) {
-                android.widget.Toast.makeText(
-                    this,
-                    getString(R.string.invalid_url_skipped),
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
             }
         }
         setContent {
@@ -99,12 +93,6 @@ class MainActivity : AppCompatActivity() {
                     forceRedownload = forceRedownload,
                 )
             )
-        } else if (intent.action == Intent.ACTION_SEND && url != null) {
-            android.widget.Toast.makeText(
-                this,
-                getString(R.string.invalid_url_skipped),
-                android.widget.Toast.LENGTH_SHORT,
-            ).show()
         }
     }
 
@@ -115,30 +103,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun Intent.getSharedURL(): String? {
-        val intent = this
-
-        return when (intent.action) {
-            Intent.ACTION_VIEW -> {
-                intent.dataString.also { intent.data = null }
-            }
-
-            Intent.ACTION_SEND -> {
-                intent.getStringExtra(Intent.EXTRA_TEXT)?.let { sharedContent ->
-                    intent.removeExtra(Intent.EXTRA_TEXT)
-                    matchUrlFromSharedText(sharedContent).also { matchedUrl ->
-                        if (sharedUrlCached != matchedUrl) {
-                            sharedUrlCached = matchedUrl
-                        }
-                    }
-                }
-            }
-
-            else -> {
-                null
+    private fun Intent.getSharedURL(): String? =
+        extractSharedUrlAndConsume()?.also { matchedUrl ->
+            if (matchedUrl.isNotEmpty() && sharedUrlCached != matchedUrl) {
+                sharedUrlCached = matchedUrl
             }
         }
-    }
 
     companion object {
         private const val TAG = "MainActivity"

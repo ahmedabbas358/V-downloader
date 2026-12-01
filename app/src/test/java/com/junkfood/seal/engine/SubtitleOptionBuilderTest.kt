@@ -198,4 +198,49 @@ class SubtitleOptionBuilderTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun testTranslatedTimedTextUrlSynthesisAndFallbackTracks() {
+        val rawTimedText = "https://www.youtube.com/api/timedtext?v=abc123&lang=en&kind=asr&fmt=json3"
+        val translatedAr = SubtitleDownloader.buildTranslatedTimedTextUrl(rawTimedText, "ar")
+        assertTrue(translatedAr.contains("fmt=vtt"))
+        assertTrue(translatedAr.contains("tlang=ar"))
+        assertFalse(translatedAr.contains("fmt=json3"))
+
+        val replacedTlang = SubtitleDownloader.buildTranslatedTimedTextUrl("$rawTimedText&tlang=fr", "ar")
+        assertTrue(replacedTlang.contains("tlang=ar"))
+        assertFalse(replacedTlang.contains("tlang=fr"))
+
+        val videoInfo = com.junkfood.seal.util.VideoInfo(
+            id = "abc123",
+            title = "Pointers in C",
+            automaticCaptions = mapOf(
+                "en-orig" to listOf(com.junkfood.seal.util.SubtitleFormat(ext = "vtt", url = rawTimedText))
+            ),
+        )
+        val fallbackFromInfo = SubtitleDownloader.buildTranslatedFallbackTracks(videoInfo, "ar,ar-orig,ar-.*")
+        assertEquals(1, fallbackFromInfo.size)
+        val arTrack = fallbackFromInfo.first()
+        assertEquals("ar", arTrack.languageCode)
+        assertTrue(arTrack.isAutomatic)
+        assertTrue(arTrack.isTranslated)
+        assertEquals(com.junkfood.seal.download.engine.subtitle.model.SubtitleSource.TRANSLATED, arTrack.source)
+        assertTrue(arTrack.directUrl.orEmpty().contains("tlang=ar"))
+
+        val discovered = listOf(
+            com.junkfood.seal.download.engine.subtitle.model.SubtitleTrack(
+                languageCode = "en",
+                isAutomatic = true,
+                isOriginal = true,
+                formats = listOf(com.junkfood.seal.util.SubtitleFormat(ext = "srv3", url = rawTimedText)),
+                source = com.junkfood.seal.download.engine.subtitle.model.SubtitleSource.AUTO_GENERATED,
+                directUrl = rawTimedText,
+            )
+        )
+        val fallbackFromTracks = SubtitleDownloader.buildTranslatedFallbackTracksFromTracks(discovered, "ar,ar-orig,ar-.*")
+        assertEquals(1, fallbackFromTracks.size)
+        assertEquals("ar", fallbackFromTracks.first().languageCode)
+        assertTrue(fallbackFromTracks.first().directUrl.orEmpty().contains("tlang=ar"))
+        assertTrue(fallbackFromTracks.first().directUrl.orEmpty().contains("fmt=vtt"))
+    }
 }

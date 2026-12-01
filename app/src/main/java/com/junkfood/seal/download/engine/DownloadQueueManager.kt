@@ -79,8 +79,10 @@ class DownloadQueueManager(
     private val backupLock = Any()
     private val retryCountMap = mutableMapOf<String, Int>()
     private val priorityTaskIds = mutableSetOf<String>()
-    private val pausedForWifiTaskIds = mutableSetOf<String>()
-    private val forceRedownloadTaskIds = mutableSetOf<String>()
+    private val pausedForWifiTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val forceRedownloadTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val restartedTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val userCanceledTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     @Volatile
     private var allowMeteredOnce: Boolean = false
@@ -181,13 +183,28 @@ class DownloadQueueManager(
     fun enqueue(task: Task, state: Task.State? = null) {
         val duplicateEntry =
             taskStateMap.entries.firstOrNull { (existingTask, existingState) ->
-                isActiveOrQueued(existingState.downloadState) && isEquivalentTask(existingTask, task)
+                val completedPath = (existingState.downloadState as? Completed)?.filePath
+                val existingFileExists =
+                    !completedPath.isNullOrBlank() && java.io.File(completedPath).exists()
+                shouldSkipDuplicateEnqueue(
+                    existingTask = existingTask,
+                    existingState = existingState,
+                    newTask = task,
+                    existingFileExists = existingFileExists,
+                )
             }
         if (duplicateEntry != null) {
-            Log.d(TAG, "Skipping duplicate active task enqueue for ${task.url} (existing=${duplicateEntry.key.id})")
-            prioritize(duplicateEntry.key)
+            val dupState = duplicateEntry.value.downloadState
+            Log.d(
+                TAG,
+                "Skipping duplicate enqueue for ${task.url} (existing=${duplicateEntry.key.id}, state=${dupState::class.simpleName})",
+            )
+            if (isActiveOrQueued(dupState)) {
+                prioritize(duplicateEntry.key)
+            }
             return
         }
+        userCanceledTaskIds.remove(task.id)
         taskStateMap[task] = state ?: Task.State(
             downloadState = Idle,
             videoInfo = null,
@@ -209,6 +226,8 @@ class DownloadQueueManager(
             priorityTaskIds.remove(task.id)
             pausedForWifiTaskIds.remove(task.id)
             forceRedownloadTaskIds.remove(task.id)
+            restartedTaskIds.remove(task.id)
+            userCanceledTaskIds.remove(task.id)
             if (!taskStateMap.hasActiveTasks()) {
                 NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID)
                 App.stopServiceIfIdle()
@@ -219,7 +238,30 @@ class DownloadQueueManager(
     }
 
     fun cancel(task: Task, isPaused: Boolean = false): Boolean {
-        val currentState = taskStateMap[task]?.downloadState ?: return false
+        val currentEntry = taskStateMap[task] ?: return false
+        val currentState = currentEntry.downloadState
+        val isForced = task.preferences.forceRedownload || forceRedownloadTaskIds.contains(task.id)
+
+        if (!isPaused) {
+            userCanceledTaskIds.add(task.id)
+        } else if (canReconcilePauseToCompleted(currentState, isPaused = true, forceRedownload = isForced)) {
+            val completedOnDisk = checkExistingFile(task)
+            if (completedOnDisk != null) {
+                if (currentState is DownloadState.Cancelable) {
+                    runCatching { YoutubeDL.destroyProcessById(currentState.taskId) }
+                    currentState.job.cancel()
+                }
+                NotificationUtil.cancelNotification(task.id.hashCode())
+                NotificationUtil.cancelNotification(NotificationUtil.DEFAULT_NOTIFICATION_ID)
+                taskStateMap[task] = currentEntry.copy(downloadState = Completed(completedOnDisk))
+                if (!taskStateMap.hasActiveTasks()) {
+                    NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID)
+                    App.stopServiceIfIdle()
+                }
+                flushBackupNow()
+                return true
+            }
+        }
 
         val res = when (currentState) {
             is DownloadState.Cancelable -> {
@@ -229,7 +271,7 @@ class DownloadQueueManager(
                 NotificationUtil.cancelNotification(task.id.hashCode())
                 NotificationUtil.cancelNotification(NotificationUtil.DEFAULT_NOTIFICATION_ID)
 
-                taskStateMap[task] = taskStateMap[task]!!.copy(
+                taskStateMap[task] = currentEntry.copy(
                     downloadState = Canceled(
                         action = currentState.action,
                         progress = progress,
@@ -239,13 +281,13 @@ class DownloadQueueManager(
                 true
             }
             Idle -> {
-                taskStateMap[task] = taskStateMap[task]!!.copy(
+                taskStateMap[task] = currentEntry.copy(
                     downloadState = Canceled(action = FetchInfo, isPaused = isPaused)
                 )
                 true
             }
             ReadyWithInfo -> {
-                taskStateMap[task] = taskStateMap[task]!!.copy(
+                taskStateMap[task] = currentEntry.copy(
                     downloadState = Canceled(action = Download, isPaused = isPaused)
                 )
                 true
@@ -254,13 +296,7 @@ class DownloadQueueManager(
         }
 
         if (res) {
-            val hasActive = taskStateMap.values.any { state ->
-                state.downloadState is Running ||
-                    state.downloadState is FetchingInfo ||
-                    state.downloadState is Idle ||
-                    state.downloadState is ReadyWithInfo
-            }
-            if (!hasActive) {
+            if (!taskStateMap.hasActiveTasks()) {
                 NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID)
                 App.stopServiceIfIdle()
             }
@@ -273,7 +309,20 @@ class DownloadQueueManager(
         val state = taskStateMap[task] ?: return
         val currentDownloadState = state.downloadState
         if (currentDownloadState is DownloadState.Restartable) {
+            userCanceledTaskIds.remove(task.id)
             retryCountMap.remove(task.id)
+            val isForced = task.preferences.forceRedownload || forceRedownloadTaskIds.contains(task.id)
+            if (!isForced) {
+                val existingPath = checkExistingFile(task)
+                if (existingPath != null) {
+                    Log.d(TAG, "Restart found completed file on disk for ${task.id}: $existingPath")
+                    taskStateMap[task] = state.copy(downloadState = Completed(existingPath))
+                    flushBackupNow()
+                    processQueue()
+                    return
+                }
+            }
+            restartedTaskIds.add(task.id)
             val nextState = when (currentDownloadState.action) {
                 Download -> ReadyWithInfo
                 FetchInfo -> Idle
@@ -291,6 +340,8 @@ class DownloadQueueManager(
             currentDownloadState.job.cancel()
         }
         NotificationUtil.cancelNotification(task.id.hashCode())
+        userCanceledTaskIds.remove(task.id)
+        restartedTaskIds.remove(task.id)
         retryCountMap.remove(task.id)
         forceRedownloadTaskIds.add(task.id)
         taskStateMap[task] = state.copy(info = null, downloadState = Idle)
@@ -402,22 +453,43 @@ class DownloadQueueManager(
         }
     }
 
+    private suspend fun findExistingCompletedFilePath(
+        task: Task,
+        allowDiskLookupForSingleUrl: Boolean = false,
+    ): String? {
+        val shouldBypass =
+            task.preferences.forceRedownload || forceRedownloadTaskIds.contains(task.id)
+        if (shouldBypass) return null
+
+        val isSubOnly = task.preferences.skipDownload && task.preferences.downloadSubtitle
+        val dbPath =
+            DatabaseUtil.findCompletedFilePathForTask(
+                url = task.url,
+                createdAtMs = task.timeCreated,
+                expectSubtitle = isSubOnly,
+            )
+        if (dbPath != null) return dbPath
+
+        val hasCompletedEquivalent =
+            taskStateMap.entries.any { (other, st) ->
+                other.id != task.id &&
+                    isEquivalentTask(other, task) &&
+                    st.downloadState is Completed
+            }
+        val shouldCheckDisk =
+            allowDiskLookupForSingleUrl ||
+                task.type is TypeInfo.Playlist ||
+                task.preferences.useDownloadArchive ||
+                restartedTaskIds.contains(task.id) ||
+                hasCompletedEquivalent
+        return if (shouldCheckDisk) checkExistingFile(task) else null
+    }
+
     private suspend fun prepareTask(task: Task) {
         val state = taskStateMap[task] ?: return
-        if (state.downloadState != Idle) return
+        if (state.downloadState != Idle || userCanceledTaskIds.contains(task.id)) return
 
-        val shouldBypassExistingCheck = task.preferences.forceRedownload || forceRedownloadTaskIds.contains(task.id)
-        val isSubOnly = task.preferences.skipDownload && task.preferences.downloadSubtitle
-        val shouldCheckExisting = !shouldBypassExistingCheck && (task.type is TypeInfo.Playlist || task.preferences.useDownloadArchive)
-        val existingPath =
-            (if (shouldCheckExisting) checkExistingFile(task) else null)
-                ?: if (!shouldBypassExistingCheck) {
-                    DatabaseUtil.findCompletedFilePathForTask(
-                        url = task.url,
-                        createdAtMs = task.timeCreated,
-                        expectSubtitle = isSubOnly,
-                    )
-                } else null
+        val existingPath = findExistingCompletedFilePath(task)
         if (existingPath != null) {
             Log.d(TAG, "File already exists/completed, completing task ${task.id}: $existingPath")
             taskStateMap[task] = state.copy(downloadState = Completed(existingPath))
@@ -442,7 +514,13 @@ class DownloadQueueManager(
 
             result.onSuccess { videoInfo ->
                 val current = taskStateMap[task] ?: return@onSuccess
-                if (current.downloadState !is FetchingInfo || !isActive) return@onSuccess
+                if (
+                    current.downloadState !is FetchingInfo ||
+                        !isActive ||
+                        userCanceledTaskIds.contains(task.id)
+                ) {
+                    return@onSuccess
+                }
                 taskStateMap[task] = current.copy(
                     info = videoInfo,
                     downloadState = ReadyWithInfo,
@@ -450,7 +528,13 @@ class DownloadQueueManager(
                 )
                 processQueue()
             }.onFailure { throwable ->
-                if (throwable is YoutubeDL.CanceledException || throwable is CancellationException) return@onFailure
+                if (
+                    throwable is YoutubeDL.CanceledException ||
+                        throwable is CancellationException ||
+                        userCanceledTaskIds.contains(task.id)
+                ) {
+                    return@onFailure
+                }
                 val currentBeforeRetry = taskStateMap[task] ?: return@onFailure
                 if (currentBeforeRetry.downloadState !is FetchingInfo || !isActive) return@onFailure
 
@@ -463,7 +547,12 @@ class DownloadQueueManager(
                     Log.w(TAG, "Task ${task.id} info fetch failed ($retries/2). Retrying after ${backoffDelay}ms...")
                     delay(backoffDelay)
                     val current = taskStateMap[task]
-                    if (current != null && current.downloadState is FetchingInfo && isActive) {
+                    if (
+                        current != null &&
+                            current.downloadState is FetchingInfo &&
+                            isActive &&
+                            !userCanceledTaskIds.contains(task.id)
+                    ) {
                         taskStateMap[task] = current.copy(downloadState = Idle)
                         processQueue()
                     }
@@ -473,7 +562,13 @@ class DownloadQueueManager(
                 // Safe fallback for playlist items if all retries failed
                 if (task.type is TypeInfo.Playlist && task.url.isNotBlank()) {
                     val current = taskStateMap[task] ?: return@onFailure
-                    if (current.downloadState !is FetchingInfo || !isActive) return@onFailure
+                    if (
+                        current.downloadState !is FetchingInfo ||
+                            !isActive ||
+                            userCanceledTaskIds.contains(task.id)
+                    ) {
+                        return@onFailure
+                    }
                     val playlistType = task.type as TypeInfo.Playlist
                     val cleanTitle = current.viewState.title
                         .removePrefix("[Subtitle] ").ifBlank { "Track_${playlistType.index}" }
@@ -496,7 +591,13 @@ class DownloadQueueManager(
                 }
 
                 val current = taskStateMap[task] ?: return@onFailure
-                if (current.downloadState !is FetchingInfo || !isActive) return@onFailure
+                if (
+                    current.downloadState !is FetchingInfo ||
+                        !isActive ||
+                        userCanceledTaskIds.contains(task.id)
+                ) {
+                    return@onFailure
+                }
                 taskStateMap[task] = current.copy(
                     downloadState = Error(throwable = throwable, action = FetchInfo)
                 )
@@ -524,22 +625,13 @@ class DownloadQueueManager(
 
     private suspend fun startDownloadTask(task: Task) {
         val state = taskStateMap[task] ?: return
-        if (state.downloadState != ReadyWithInfo || state.videoInfo == null) return
+        if (state.downloadState != ReadyWithInfo || state.videoInfo == null || userCanceledTaskIds.contains(task.id)) return
 
         val isForcedRedownload = task.preferences.forceRedownload || forceRedownloadTaskIds.contains(task.id)
-        val isSubOnly = task.preferences.skipDownload && task.preferences.downloadSubtitle
-        val shouldCheckExisting = !isForcedRedownload && (task.type is TypeInfo.Playlist || task.preferences.useDownloadArchive)
-        val existingPath =
-            (if (shouldCheckExisting) checkExistingFile(task) else null)
-                ?: if (!isForcedRedownload) {
-                    DatabaseUtil.findCompletedFilePathForTask(
-                        url = task.url,
-                        createdAtMs = task.timeCreated,
-                        expectSubtitle = isSubOnly,
-                    )
-                } else null
+        val existingPath = findExistingCompletedFilePath(task)
         if (existingPath != null) {
             Log.d(TAG, "File already exists/completed, completing task ${task.id}: $existingPath")
+            restartedTaskIds.remove(task.id)
             taskStateMap[task] = state.copy(downloadState = Completed(existingPath))
             flushBackupNow()
             processQueue()
@@ -559,7 +651,7 @@ class DownloadQueueManager(
                 videoInfo = state.videoInfo!!, // guarded: null check is on line 351
                 onProgressUpdate = { progress, progressText ->
                     val current = taskStateMap[task] ?: return@executeDownload
-                    if (current.downloadState is Running) {
+                    if (current.downloadState is Running && !userCanceledTaskIds.contains(task.id)) {
                         taskStateMap[task] = current.copy(
                             downloadState = (current.downloadState as Running).copy(
                                 progress = progress,
@@ -580,9 +672,16 @@ class DownloadQueueManager(
 
             result.onSuccess { pathList ->
                 val currentBeforeWrite = taskStateMap[task] ?: return@onSuccess
-                if (currentBeforeWrite.downloadState !is Running || !isActive) return@onSuccess
+                if (
+                    currentBeforeWrite.downloadState !is Running ||
+                        !isActive ||
+                        userCanceledTaskIds.contains(task.id)
+                ) {
+                    return@onSuccess
+                }
 
                 forceRedownloadTaskIds.remove(task.id)
+                restartedTaskIds.remove(task.id)
                 val primaryPath = pathList.firstOrNull()
                 val updatedViewState =
                     if (primaryPath != null) {
@@ -651,7 +750,13 @@ class DownloadQueueManager(
 
                 processQueue()
             }.onFailure { throwable ->
-                if (throwable is YoutubeDL.CanceledException || throwable is CancellationException) return@onFailure
+                if (
+                    throwable is YoutubeDL.CanceledException ||
+                        throwable is CancellationException ||
+                        userCanceledTaskIds.contains(task.id)
+                ) {
+                    return@onFailure
+                }
                 val currentBeforeRetry = taskStateMap[task] ?: return@onFailure
                 if (currentBeforeRetry.downloadState !is Running || !isActive) return@onFailure
 
@@ -662,11 +767,16 @@ class DownloadQueueManager(
                 retryCountMap[task.id] = retries
 
                 if (task.preferences.skipDownload && task.preferences.downloadSubtitle && isNoSubs) {
-                    if (throwable !is com.junkfood.seal.download.engine.subtitle.model.SubtitleFailure.NoSubtitles && retries <= 1) {
+                    if (retries <= 1) {
                         Log.w(TAG, "No subtitles on first pass for ${task.id}, retrying with alternate discovery before skipping...")
                         delay(1000L)
                         val current = taskStateMap[task]
-                        if (current != null && current.downloadState is Running && isActive) {
+                        if (
+                            current != null &&
+                                current.downloadState is Running &&
+                                isActive &&
+                                !userCanceledTaskIds.contains(task.id)
+                        ) {
                             taskStateMap[task] = current.copy(downloadState = ReadyWithInfo)
                             processQueue()
                         }
@@ -674,8 +784,9 @@ class DownloadQueueManager(
                     }
                     Log.w(TAG, "No subtitles available for task ${task.id} after retry, marking as skipped.")
                     forceRedownloadTaskIds.remove(task.id)
+                    restartedTaskIds.remove(task.id)
                     val current = taskStateMap[task]
-                    if (current != null && current.downloadState is Running) {
+                    if (current != null && current.downloadState is Running && !userCanceledTaskIds.contains(task.id)) {
                         taskStateMap[task] = current.copy(
                             downloadState = Completed(null),
                             viewState = current.viewState.copy(title = "[No Subs] ${current.viewState.title}")
@@ -694,7 +805,12 @@ class DownloadQueueManager(
                     delay(backoffDelay)
 
                     val current = taskStateMap[task]
-                    if (current != null && current.downloadState is Running && isActive) {
+                    if (
+                        current != null &&
+                            current.downloadState is Running &&
+                            isActive &&
+                            !userCanceledTaskIds.contains(task.id)
+                    ) {
                         taskStateMap[task] = current.copy(downloadState = ReadyWithInfo)
                         processQueue()
                     }
@@ -704,7 +820,13 @@ class DownloadQueueManager(
                 // If this is a playlist item, attempt fallback task if available
                 if (task.type is TypeInfo.Playlist && !(task.type as TypeInfo.Playlist).isFallback) {
                     val latest = taskStateMap[task] ?: return@onFailure
-                    if (latest.downloadState !is Running || !isActive) return@onFailure
+                    if (
+                        latest.downloadState !is Running ||
+                            !isActive ||
+                            userCanceledTaskIds.contains(task.id)
+                    ) {
+                        return@onFailure
+                    }
                     val playlistType = task.type as TypeInfo.Playlist
                     val fallbackUrl = latest.viewState.url.ifEmpty { task.url }
                     val fallbackTask = task.copy(
@@ -719,6 +841,7 @@ class DownloadQueueManager(
                     if (oldState != null && oldState.videoInfo != null) {
                         if (isForcedRedownload) forceRedownloadTaskIds.add(fallbackTask.id)
                         forceRedownloadTaskIds.remove(task.id)
+                        restartedTaskIds.remove(task.id)
                         taskStateMap[fallbackTask] = oldState.copy(downloadState = ReadyWithInfo)
                         processQueue()
                         return@onFailure
@@ -727,8 +850,9 @@ class DownloadQueueManager(
 
                 // Permanent failure for this item: Mark as Error and gracefully advance to the next item
                 forceRedownloadTaskIds.remove(task.id)
+                restartedTaskIds.remove(task.id)
                 val current = taskStateMap[task] ?: return@onFailure
-                if (current.downloadState !is Running) return@onFailure
+                if (current.downloadState !is Running || userCanceledTaskIds.contains(task.id)) return@onFailure
                 taskStateMap[task] = current.copy(
                     downloadState = Error(throwable = throwable, action = Download)
                 )
@@ -902,16 +1026,8 @@ class DownloadQueueManager(
                 continue
             }
 
-            val isSubOnly = task.preferences.skipDownload && task.preferences.downloadSubtitle
             val completedPath =
-                DatabaseUtil.findCompletedFilePathForTask(
-                    url = task.url,
-                    createdAtMs = task.timeCreated,
-                    expectSubtitle = isSubOnly,
-                ) ?: if (task.type is TypeInfo.Playlist || task.preferences.useDownloadArchive) {
-                    checkExistingFile(task)
-                } else null
-
+                findExistingCompletedFilePath(task, allowDiskLookupForSingleUrl = true)
             val resolvedState = reconcileInterruptedDownloadState(previousState, completedPath)
             if (resolvedState != previousState) {
                 reconciledAny = true
@@ -919,8 +1035,20 @@ class DownloadQueueManager(
             taskList[task] = state.copy(downloadState = resolvedState)
         }
 
-        taskList.forEach { (task, state) ->
-            taskStateMap[task] = state
+        queueMutex.withLock {
+            taskList.forEach { (task, state) ->
+                val alreadyExists =
+                    taskStateMap.entries.any { (existingTask, existingState) ->
+                        existingTask.id == task.id ||
+                            (
+                                isEquivalentTask(existingTask, task) &&
+                                    (isActiveOrQueued(existingState.downloadState) || existingState.downloadState is Completed)
+                                )
+                    }
+                if (!alreadyExists) {
+                    taskStateMap[task] = state
+                }
+            }
         }
         if (reconciledAny) {
             flushBackupNow()
@@ -1112,6 +1240,33 @@ class DownloadQueueManager(
                 state == ReadyWithInfo ||
                 state is FetchingInfo ||
                 state is Running
+
+        internal fun shouldSkipDuplicateEnqueue(
+            existingTask: Task,
+            existingState: Task.State,
+            newTask: Task,
+            existingFileExists: Boolean,
+        ): Boolean {
+            if (!isEquivalentTask(existingTask, newTask)) return false
+            val downloadState = existingState.downloadState
+            if (isActiveOrQueued(downloadState)) return true
+            return downloadState is Completed &&
+                !newTask.preferences.forceRedownload &&
+                existingFileExists
+        }
+
+        internal fun canReconcilePauseToCompleted(
+            state: DownloadState,
+            isPaused: Boolean,
+            forceRedownload: Boolean,
+        ): Boolean {
+            if (!isPaused || forceRedownload) return false
+            return when (state) {
+                ReadyWithInfo -> true
+                is Running -> state.progress >= 0.85f
+                else -> false
+            }
+        }
 
         internal fun isEquivalentTask(a: Task, b: Task): Boolean {
             if (SocialMediaUrlNormalizer.normalizeUrl(a.url) != SocialMediaUrlNormalizer.normalizeUrl(b.url)) {

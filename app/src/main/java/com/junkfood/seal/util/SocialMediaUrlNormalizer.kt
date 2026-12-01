@@ -62,6 +62,101 @@ object SocialMediaUrlNormalizer {
         return list
     }
 
+    private val KNOWN_MEDIA_HOSTS = setOf(
+        "youtube.com",
+        "youtu.be",
+        "music.youtube.com",
+        "instagram.com",
+        "instagr.am",
+        "ddinstagram.com",
+        "tiktok.com",
+        "facebook.com",
+        "fb.watch",
+        "fb.com",
+        "fb.me",
+        "x.com",
+        "twitter.com",
+        "vxtwitter.com",
+        "fxtwitter.com",
+        "fixupx.com",
+        "threads.net",
+        "threads.com",
+        "reddit.com",
+        "redd.it",
+        "vimeo.com",
+        "dailymotion.com",
+        "dai.ly",
+        "twitch.tv",
+        "bilibili.com",
+        "b23.tv",
+        "pinterest.com",
+        "pin.it",
+        "soundcloud.com",
+        "spotify.com",
+        "vk.com",
+        "ok.ru",
+        "rumble.com",
+        "kick.com",
+        "odysee.com",
+        "streamable.com",
+        "imgur.com",
+        "bsky.app",
+        "snapchat.com",
+        "likee.video",
+        "kwai.com",
+        "xiaohongshu.com",
+        "xhslink.com",
+        "weibo.com",
+        "douyin.com",
+    )
+
+    private val NON_MEDIA_FILE_EXTENSIONS = setOf(
+        "txt", "json", "xml", "yaml", "yml", "kt", "java", "py", "js", "ts",
+        "c", "h", "cpp", "md", "apk", "zip", "rar", "7z", "pdf", "doc", "docx",
+        "xls", "xlsx", "ppt", "pptx", "csv", "log",
+    )
+
+    private val IPV4_REGEX = Regex("""^\d{1,3}(?:\.\d{1,3}){3}$""")
+
+    /**
+     * Returns true only when [url] (inside a clipboard string of length [sourceTextLength]) looks
+     * like an actionable media/video URL worth showing a non-intrusive clipboard suggestion banner for,
+     * rejecting local IPs, bare homepages, code/doc filenames, and incidental links inside long paragraphs.
+     */
+    fun isSmartBannerCandidate(url: String, sourceTextLength: Int = url.length): Boolean {
+        val clean = stripBidiAndPunctuation(url)
+        if (clean.isBlank() || clean.length > 2048 || clean.any { it.isWhitespace() }) return false
+        val normalized = normalizeUrl(clean)
+        if (
+            !normalized.startsWith("http://", ignoreCase = true) &&
+                !normalized.startsWith("https://", ignoreCase = true)
+        ) {
+            return false
+        }
+        return try {
+            val uri = URI(normalized)
+            val host = uri.host?.lowercase()?.removePrefix("www.") ?: return false
+            if (!host.contains('.') || host == "localhost" || host.endsWith(".local")) return false
+            if (IPV4_REGEX.matches(host)) return false
+
+            val path = uri.path.orEmpty()
+            val hasMeaningfulPath = path.length > 1
+            val hasQuery = !uri.rawQuery.isNullOrBlank()
+            val isKnownHost = KNOWN_MEDIA_HOSTS.any { known -> host == known || host.endsWith(".$known") }
+
+            if (isKnownHost) {
+                hasMeaningfulPath || hasQuery
+            } else {
+                if (sourceTextLength > 500) return false
+                if (!hasMeaningfulPath && !hasQuery) return false
+                val ext = path.substringAfterLast('/', "").substringAfterLast('.', "").lowercase()
+                ext.isEmpty() || ext !in NON_MEDIA_FILE_EXTENSIONS
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /**
      * Normalizes a social media URL into a clean canonical format that yt-dlp extractors can handle natively.
      */

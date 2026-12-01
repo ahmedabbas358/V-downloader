@@ -128,34 +128,32 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           files: app/build/outputs/apk/generic/release/*.apk
-          name: V-Downloader ${{ env.APP_VERSION }} — ثيم يوتيوب والإضاءة السينمائية وجاهزية Google Play
+          name: V-Downloader ${{ env.APP_VERSION }} — إصلاح الترجمة التلقائية واللصق الذكي وتكرار التحميل مع جاهزية Google Play
           tag_name: ${{ env.APP_VERSION }}
           target_commitish: ${{ github.sha }}
           draft: false
           prerelease: false
           make_latest: true
           body: |
-            # 🚀 V-Downloader ${{ env.APP_VERSION }} — ثيم يوتيوب الأبيض والليلي، الإضاءة السينمائية Ambient Mode، والمراجعة الهندسية الشاملة
+            # 🚀 V-Downloader ${{ env.APP_VERSION }} — إصلاحات الترجمة التلقائية الفورية، الحافظة الذكية، ومنع تكرار التحميل
 
-            > ⚡ **إصدار ${{ env.APP_VERSION }} يقدّم تصميماً متقناً مستوحى من YouTube بالوضعين الأبيض النقي (`#FFFFFF`) والداكن (`#0F0F0F` / `#000000`) مع إضاءة سينمائية تفاعلية (Ambient Mode)، وتطويراً شاملاً لمسارات الروابط والترجمة والإعدادات وجاهزية Google Play (`.aab`).**
+            > ⚡ **إصدار ${{ env.APP_VERSION }} يقدّم حلولاً جذرية لالتقاط الترجمة التلقائية المترجمة (Auto-Translated Captions) في قوائم التشغيل، وتنقية اكتشاف الروابط في الحافظة دون إشعارات مزعجة، ومنع تضارب الإلغاء أو تكرار التنزيل عند الخروج، مع ثيم YouTube والإضاءة السينمائية وجاهزية Google Play (`.aab`).**
 
             ---
 
-            ### ✨ أبرز التحسينات والتطويرات في هذا الإصدار:
+            ### ✨ أبرز التحسينات والإصلاحات في هذا الإصدار:
 
-            * 🎨 **ثيم YouTube الرسمي والألوان الديناميكية والإضاءة السينمائية (`Theme` & `AmbientLighting`)**:
-              - إضافة ثيم YouTube الكلاسيكي بالوضع الأبيض النقي (`#FFFFFF`) والوضع الليلي الفحمي (`#0F0F0F`) ووضع AMOLED الداكن النقي (`#000000`) مع تباين كامل لأيقونات شريط الحالة والتنقل (`Status/Nav Bar`) على كافة إصدارات أندرويد.
-              - إضافة الإضاءة السينمائية (`Ambient Mode`) المستوحاة من YouTube بتدرج لوني ناعم من الصورة المصغرة أو الفيديو في المشغل والمعاينة واختيار الصيغ وقوائم التشغيل وبطاقات الخيارات، مع خيار تفعيل/تعطيل مستقل في إعدادات المظهر.
-              - إصلاح تباين النصوص والبطاقات فوق الخلفيات الداكنة والفاتحة في قائمة التنزيل والمكتبة وسلايدر الفصول والمقاطع.
-            * 🔗 **تطوير مسار الروابط والاختيارات والترجمة الذكية (`DownloadDialogV2` / `FormatPage` / `TaskFactory`)**:
-              - منع إعادة إظهار تنبيهات الحافظة التلقائية بشكل مزعج واقتراح الروابط المنسوخة بذكاء دون إزعاج، وضمان عدم بدء أو تكرار تنزيل المهام الملغاة أثناء الخروج من التطبيق.
-              - إصلاح تنزيل ترجمات قوائم التشغيل بدقة للغة المختارة فقط دون تكرار أو خلط لغات غير محددة، وتوحيد عرض `"الكل / All languages"` وشرائح اللغات السريعة في الإعدادات السريعة ومحرر المهام ومزامنة القوائم.
-              - إصلاح أزرار القوائم المعطلة وتحديث الحالات التفاعلية الفورية (`booleanState`) عبر صفحات الإعدادات، ومنع تضارب أسماء ملفات قص الوسائط وتوقيت الترجمات.
-            * 🎛️ **تحسينات UI & UX عبر كامل التطبيق (`Player` / `Library` / `Drawer` / `Settings`)**:
-              - تطوير شاشات المعلومات والاختيار بعد وضع الرابط (`InputUrlDialog`, `FormatPage`, `PlaylistSelectionPage`, `ActionSheet`, `VideoDetailDrawer`) وتسهيل الوصول للتحكم العام في الأقسام.
-              - مراجعة دقة تخطيط `SearchBar` و`SocialHubPage` و`VideoListPage` و`DownloadPageV2` ودعم RTL الكامل.
-            * 🛡️ **اعتماد جاهزية النشر على Google Play (`playRelease` `.aab`)**:
-              - استيفاء سياسات Android 15 (`targetSdk = 35`) وGoogle Play Storage Permissions بإزالة `READ_MEDIA_VIDEO` و`READ_MEDIA_AUDIO` و`READ_MEDIA_IMAGES` و`MANAGE_EXTERNAL_STORAGE` و`REQUEST_INSTALL_PACKAGES` و`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` من حزمة `play`, والاعتماد الآمن على Scoped Storage وSAF (`OpenDocumentTree`), وتشديد أمان `WebViewPage` (`allowFileAccess = false`, `allowContentAccess = false`).
+            * 📝 **إصلاح تحميل الترجمة التلقائية والمترجمة آلياً (`SubtitleOrchestrator` / `SubtitleDownloader` / `SubtitleOptionBuilder`)**:
+              - تفعيل `autoSubtitle` و`autoTranslatedSubtitles` افتراضياً وتمريرهما بشكل متسق لقوائم التشغيل والمقاطع الفردية عبر `FormatPage` و`DownloadCommandBuilder`.
+              - تضمين مسار `YouTubeSubtitleProvider` واستراتيجية عملاء `MWEB / TV_EMBED / WEB` وتوليد روابط `timedtext` المترجمة (`&tlang=...&fmt=vtt`) عند الطلب لعناصر قوائم التشغيل، مع إعادة محاولة ذكية قبل تعليم أي مقطع بـ `[No Subs]`.
+            * 🧠 **معالجة ذكية غير مزعجة للحافظة والروابط المشتركة (`DownloadPageV2` / `QuickDownloadActivity` / `MainActivity` / `SocialMediaUrlNormalizer`)**:
+              - فحص تصنيف نظام أندرويد (`TextClassifier.TYPE_URL` على Android 12+) قبل قراءة الحافظة لمنع إشعار النظام المتكرر على النصوص العادية، مع فلتر `isSmartBannerCandidate` لرفض النصوص الطويلة وعناوين الـ IP المحلية والملفات غير المرئية والصفحات الرئيسية الفارغة.
+              - منع إعادة تشغيل نوايا المشاركة السابقة من سجل التطبيق (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`) وإلغاء التنبيهات المزعجة (`تعذر مطابقة عنوان URL من المحتوى المشترك`) عند عدم وجود رابط صالح.
+            * 🛡️ **منع تضارب الإلغاء عند الخروج وتكرار تنزيل المقاطع (`DownloadQueueManager` / `DownloadTaskExecutor` / `PostDownloadCoordinator`)**:
+              - حماية المهام الملغاة (`userCanceledTaskIds`) وفحوصات `ensureActive()` قبل إعادة المحاولة أو الحفظ، مع حفظ سجل قاعدة البيانات (`insertInfoSuspend`) قبل إعلان الاكتمال.
+              - تسوية المهام المتوقفة قرب الاكتمال وفحص الملفات الموجودة فعلياً على القرص لمنع تكرار تنزيل المقطع نفسه مرتين.
+            * 🎨 **ثيم YouTube الرسمي والألوان الديناميكية والإضاءة السينمائية وجاهزية Google Play (`playRelease` `.aab`)**:
+              - الحفاظ على ثيم YouTube الأبيض النقي (`#FFFFFF`) والداكن (`#0F0F0F` / `#000000`) والإضاءة السينمائية (`Ambient Mode`) وتوافق سياسات Google Play (`targetSdk = 35`).
 
             ---
 

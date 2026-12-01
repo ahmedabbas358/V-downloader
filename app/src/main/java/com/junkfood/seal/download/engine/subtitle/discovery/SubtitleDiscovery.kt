@@ -96,10 +96,10 @@ object SubtitleDiscovery {
     }
 
     private fun isTranslatedLanguageTag(langCode: String): Boolean {
-        // e.g. "en-ar" (English to Arabic translation), or containing "trans"
+        // e.g. "en-ar" (explicit translation markers), or containing "trans"
         return langCode.contains("->") ||
                 langCode.contains("_to_") ||
-                (langCode.contains("-") && !langCode.startsWith("zh-") && !langCode.startsWith("pt-") && !langCode.startsWith("ar-") && !langCode.startsWith("en-") && !langCode.endsWith("-orig"))
+                langCode.contains("trans", ignoreCase = true)
     }
 
     private fun isAutoTranslatedTrack(langCode: String, formats: List<SubtitleFormat>): Boolean {

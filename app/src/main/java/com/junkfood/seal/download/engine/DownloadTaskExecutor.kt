@@ -256,41 +256,42 @@ object DownloadTaskExecutor {
         var lastUpdateTime = 0L
         val discoveredPaths = mutableSetOf<String>()
 
-        val downloadExecResult = runCatching {
-            YoutubeDL.getInstance().execute(
-                request = request,
-                processId = task.id,
-                callback = { progressPercentage, _, text ->
-                    // Extract file path from this line (--newline guarantees one path per line)
-                    val extractedPath = extractPathFromLine(text)
-                    if (extractedPath != null) {
-                        discoveredPaths.add(extractedPath)
-                        Log.d(TAG, "Discovered path: $extractedPath")
-                    }
+        suspend fun runYoutubeDlPass(
+            passRequest: com.yausername.youtubedl_android.YoutubeDLRequest,
+            logPrefix: String,
+        ): Result<com.yausername.youtubedl_android.YoutubeDLResponse> {
+            currentCoroutineContext().ensureActive()
+            return runCatching {
+                YoutubeDL.getInstance().execute(
+                    request = passRequest,
+                    processId = task.id,
+                    callback = { progressPercentage, _, text ->
+                        val extractedPath = extractPathFromLine(text)
+                        if (extractedPath != null) {
+                            discoveredPaths.add(extractedPath)
+                            Log.d(TAG, "$logPrefix: $extractedPath")
+                        }
 
-                    val isMerging = text.contains("Merger", ignoreCase = true) ||
-                            text.contains("[ffmpeg]", ignoreCase = true) ||
-                            text.contains("Merging formats", ignoreCase = true) ||
-                            text.contains("ExtractAudio", ignoreCase = true) ||
-                            text.contains("VideoRemux", ignoreCase = true)
+                        val isMerging = text.contains("Merger", ignoreCase = true) ||
+                                text.contains("[ffmpeg]", ignoreCase = true) ||
+                                text.contains("Merging formats", ignoreCase = true) ||
+                                text.contains("ExtractAudio", ignoreCase = true) ||
+                                text.contains("VideoRemux", ignoreCase = true)
 
-                    val effectiveProgress = when {
-                        isMerging -> 0.95f
-                        else -> (progressPercentage / 100f).coerceIn(0f, 0.99f)
-                    }
-                    val effectiveText = when {
-                        isMerging -> appContext.getString(com.junkfood.seal.R.string.merging_audio_video)
-                        else -> text
-                    }
+                        val effectiveProgress = if (isMerging) 0.95f else (progressPercentage / 100f).coerceIn(0f, 0.99f)
+                        val effectiveText = if (isMerging) appContext.getString(com.junkfood.seal.R.string.merging_audio_video) else text
 
-                    val currentTime = System.currentTimeMillis()
-                    if (currentTime - lastUpdateTime > 200L || isMerging) {
-                        lastUpdateTime = currentTime
-                        onProgressUpdate(effectiveProgress, effectiveText)
+                        val currentTime = System.currentTimeMillis()
+                        if (currentTime - lastUpdateTime > 200L || isMerging) {
+                            lastUpdateTime = currentTime
+                            onProgressUpdate(effectiveProgress, effectiveText)
+                        }
                     }
-                }
-            )
+                )
+            }
         }
+
+        val downloadExecResult = runYoutubeDlPass(request, "Discovered path")
 
         if (downloadExecResult.isFailure) {
             val error = downloadExecResult.exceptionOrNull()
@@ -312,6 +313,7 @@ object DownloadTaskExecutor {
                  error?.message?.contains("Unable to extract", ignoreCase = true) == true ||
                  error?.message?.contains("Could not find tag for codec", ignoreCase = true) == true)) {
                 // Subtitle/embed failure during media download: retry without subtitles and embedding
+                currentCoroutineContext().ensureActive()
                 Log.w(TAG, "Subtitle/Embed failed (${error?.message}), retrying media-only...")
                 val fallbackPreferences = task.preferences.copy(
                     downloadSubtitle = false,
@@ -328,28 +330,7 @@ object DownloadTaskExecutor {
                     isFallback = isFallback,
                     appContext = appContext,
                 )
-                val retryResult = runCatching {
-                    YoutubeDL.getInstance().execute(
-                        request = fallbackRequest,
-                        processId = task.id,
-                        callback = { progressPercentage, _, text ->
-                            val extractedPath = extractPathFromLine(text)
-                            if (extractedPath != null) {
-                                discoveredPaths.add(extractedPath)
-                                Log.d(TAG, "Retry discovered path: $extractedPath")
-                            }
-                            val isMerging = text.contains("Merger", ignoreCase = true) ||
-                                    text.contains("[ffmpeg]", ignoreCase = true) ||
-                                    text.contains("Merging formats", ignoreCase = true)
-                            val effectiveProgress = if (isMerging) 0.95f else (progressPercentage / 100f).coerceIn(0f, 0.99f)
-                            val currentTime = System.currentTimeMillis()
-                            if (currentTime - lastUpdateTime > 200L || isMerging) {
-                                lastUpdateTime = currentTime
-                                onProgressUpdate(effectiveProgress, if (isMerging) appContext.getString(com.junkfood.seal.R.string.merging_audio_video) else text)
-                            }
-                        }
-                    )
-                }
+                val retryResult = runYoutubeDlPass(fallbackRequest, "Retry discovered path")
                 if (retryResult.isFailure) {
                     val retryErr = retryResult.exceptionOrNull()
                     if (retryErr is YoutubeDL.CanceledException || retryErr is CancellationException || !currentCoroutineContext().isActive) {
@@ -362,6 +343,7 @@ object DownloadTaskExecutor {
             } else if (error?.message?.contains("Video is private", ignoreCase = true) == true ||
                 error?.message?.contains("Private video", ignoreCase = true) == true ||
                 error?.message?.contains("Sign in", ignoreCase = true) == true) {
+                currentCoroutineContext().ensureActive()
                 Log.w(TAG, "Encountered player client restriction (${error.message}), retrying with fallback player clients...")
                 val clientFallbackRequest = DownloadCommandBuilder.buildDownloadRequest(
                     url = videoInfo.originalUrl ?: videoInfo.webpageUrl ?: task.url,
@@ -376,28 +358,7 @@ object DownloadTaskExecutor {
                 ).apply {
                     addOption("--extractor-args", "youtube:player_client=web,mweb,android,default,tv_embedded")
                 }
-                val retryClientResult = runCatching {
-                    YoutubeDL.getInstance().execute(
-                        request = clientFallbackRequest,
-                        processId = task.id,
-                        callback = { progressPercentage, _, text ->
-                            val extractedPath = extractPathFromLine(text)
-                            if (extractedPath != null) {
-                                discoveredPaths.add(extractedPath)
-                                Log.d(TAG, "Client retry discovered path: $extractedPath")
-                            }
-                            val isMerging = text.contains("Merger", ignoreCase = true) ||
-                                    text.contains("[ffmpeg]", ignoreCase = true) ||
-                                    text.contains("Merging formats", ignoreCase = true)
-                            val effectiveProgress = if (isMerging) 0.95f else (progressPercentage / 100f).coerceIn(0f, 0.99f)
-                            val currentTime = System.currentTimeMillis()
-                            if (currentTime - lastUpdateTime > 200L || isMerging) {
-                                lastUpdateTime = currentTime
-                                onProgressUpdate(effectiveProgress, if (isMerging) appContext.getString(com.junkfood.seal.R.string.merging_audio_video) else text)
-                            }
-                        }
-                    )
-                }
+                val retryClientResult = runYoutubeDlPass(clientFallbackRequest, "Client retry discovered path")
                 if (retryClientResult.isFailure) {
                     val clientErr = retryClientResult.exceptionOrNull()
                     if (clientErr is YoutubeDL.CanceledException || clientErr is CancellationException || !currentCoroutineContext().isActive) {

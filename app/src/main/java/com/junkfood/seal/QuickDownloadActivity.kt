@@ -30,6 +30,7 @@ import com.junkfood.seal.ui.page.downloadv2.configure.PlaylistSelectionPage
 import com.junkfood.seal.ui.theme.SealTheme
 import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.PreferenceUtil
+import com.junkfood.seal.util.extractSharedUrlAndConsume
 import com.junkfood.seal.util.matchUrlFromSharedText
 import com.junkfood.seal.util.setLanguage
 import kotlinx.coroutines.launch
@@ -48,34 +49,27 @@ class QuickDownloadActivity : ComponentActivity() {
             getSystemService(android.content.Context.CLIPBOARD_SERVICE)
                 as? android.content.ClipboardManager ?: return null
         if (!clipboardManager.hasPrimaryClip()) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val desc = clipboardManager.primaryClipDescription
+            if (
+                desc != null &&
+                    desc.classificationStatus == android.content.ClipDescription.CLASSIFICATION_COMPLETE &&
+                    desc.getConfidenceScore(android.view.textclassifier.TextClassifier.TYPE_URL) < 0.5f
+            ) {
+                return null
+            }
+        }
         val text = clipboardManager.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
         return matchUrlFromSharedText(text, showToastOnFailure = false).takeIf { it.isNotBlank() }
     }
 
     private fun Intent.getSharedURL(): String? {
-        val intent = this
-
-        return when (intent.action) {
-            Intent.ACTION_VIEW -> {
-                intent.dataString
-            }
-
-            Intent.ACTION_SEND -> {
-                intent.getStringExtra(Intent.EXTRA_TEXT)?.let { sharedContent ->
-                    intent.removeExtra(Intent.EXTRA_TEXT)
-                    matchUrlFromSharedText(sharedContent)
-                }
-            }
-
-            "com.junkfood.seal.action.QUICK_DOWNLOAD" -> {
-                pendingClipboardRead = true
-                readClipboardUrl()
-            }
-
-            else -> {
-                null
-            }
+        extractSharedUrlAndConsume()?.let { return it }
+        if (action == "com.junkfood.seal.action.QUICK_DOWNLOAD") {
+            pendingClipboardRead = true
+            return readClipboardUrl()
         }
+        return null
     }
 
     private var quickDownloadViewModel: DownloadDialogViewModel? = null
@@ -83,18 +77,10 @@ class QuickDownloadActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class, ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val launchedFromQuickTile = intent?.action == "com.junkfood.seal.action.QUICK_DOWNLOAD"
         intent.getSharedURL()?.let { sharedUrlCached = it }
 
-        val launchedFromQuickTile = intent?.action == "com.junkfood.seal.action.QUICK_DOWNLOAD"
         if (sharedUrlCached.isEmpty() && !launchedFromQuickTile) {
-            val failMsg =
-                if (intent?.action == Intent.ACTION_SEND) R.string.share_fail_msg
-                else R.string.paste_fail_msg
-            android.widget.Toast.makeText(
-                this,
-                getString(failMsg),
-                android.widget.Toast.LENGTH_SHORT,
-            ).show()
             finish()
             return
         }
@@ -237,13 +223,14 @@ class QuickDownloadActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         clipboardAttempted = false
+        val launchedFromQuickTile = intent.action == "com.junkfood.seal.action.QUICK_DOWNLOAD"
         val newUrl = intent.getSharedURL()
         if (!newUrl.isNullOrEmpty()) {
             sharedUrlCached = newUrl
             val forceRedownload = intent.getBooleanExtra("force_redownload", false)
             if (forceRedownload) intent.removeExtra("force_redownload")
             quickDownloadViewModel?.postAction(Action.ShowSheet(listOf(newUrl), forceRedownload = forceRedownload))
-        } else if (intent.action == "com.junkfood.seal.action.QUICK_DOWNLOAD") {
+        } else if (launchedFromQuickTile) {
             sharedUrlCached = ""
             quickDownloadViewModel?.postAction(Action.ShowSheet(null))
         }

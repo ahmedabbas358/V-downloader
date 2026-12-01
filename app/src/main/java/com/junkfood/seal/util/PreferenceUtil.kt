@@ -466,6 +466,8 @@ private val BooleanPreferenceDefaults =
         ENABLE_EXPERIMENTAL_FEATURES to false,
         AUTO_PLAYLIST_SYNC to false,
         ALLOW_REDOWNLOAD to false,
+        AUTO_SUBTITLE to true,
+        AUTO_TRANSLATED_SUBTITLES to true,
         AMBIENT_LIGHTING to true,
         YOUTUBE_THEME to false,
     )

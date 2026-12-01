@@ -74,7 +74,7 @@ object DownloadCommandBuilder {
                 url = normalizedUrl,
                 userAgentString = preferences.userAgentString,
                 acceptLanguage = preferences.subtitleLanguage,
-                skipTranslatedSubs = !preferences.autoTranslatedSubtitles,
+                skipTranslatedSubs = !preferences.autoTranslatedSubtitles && !preferences.autoSubtitle,
             )
 
             if (preferences.cookies) {
@@ -127,7 +127,7 @@ object DownloadCommandBuilder {
                 userAgentString = preferences.userAgentString,
                 appContext = appContext,
                 acceptLanguage = preferences.subtitleLanguage,
-                skipTranslatedSubs = !preferences.autoTranslatedSubtitles,
+                skipTranslatedSubs = !preferences.autoTranslatedSubtitles && !preferences.autoSubtitle,
             )
 
             // Network & Cookies

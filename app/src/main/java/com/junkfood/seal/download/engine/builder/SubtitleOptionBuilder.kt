@@ -151,7 +151,7 @@ object SubtitleOptionBuilder {
         autoSubtitle: Boolean = true,
         autoTranslatedSubtitles: Boolean = true,
     ): SubtitleOptions {
-        val shouldWriteAutoSubs = autoSubtitle
+        val shouldWriteAutoSubs = autoSubtitle || autoTranslatedSubtitles
         return SubtitleOptions(
             writeSubs = true,
             writeAutoSubs = shouldWriteAutoSubs,
@@ -172,7 +172,7 @@ object SubtitleOptionBuilder {
         autoTranslatedSubtitles: Boolean = false,
         embedSubtitle: Boolean = false,
     ): SubtitleOptions {
-        val shouldWriteAutoSubs = autoSubtitle
+        val shouldWriteAutoSubs = autoSubtitle || autoTranslatedSubtitles
         val rawFormat = getConvertSubsValue(convertSubtitle)
         val subFormat =
             if (embedSubtitle && convertSubtitle == CONVERT_LRC) "srt" else rawFormat
