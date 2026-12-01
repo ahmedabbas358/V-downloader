@@ -135,7 +135,12 @@ class SubtitleOrchestrator(
                 autoSubtitle = true,
                 autoTranslatedSubtitles = true,
             )
-            val discoveryRes = youtubeProvider.discover(url, discoveryPrefs, null)
+            val discoveryRes = youtubeProvider.discover(
+                url = url,
+                preferences = discoveryPrefs,
+                videoInfo = null,
+                bypassCache = true,
+            )
             if (discoveryRes is SubtitleDiscoveryResult.Success) {
                 val discoveredTracks = discoveryRes.inventory.allTracks
                 val matchedDiscovered = LanguageMatcher.matchTracks(

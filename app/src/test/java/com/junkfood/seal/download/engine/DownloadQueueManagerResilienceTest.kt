@@ -183,7 +183,14 @@ class DownloadQueueManagerResilienceTest {
 
         assertTrue(
             DownloadQueueManager.canReconcilePauseToCompleted(
-                state = Running(taskId = "t1", progress = 0.95f),
+                state = Running(taskId = "t1", progress = 0.99f),
+                isPaused = true,
+                forceRedownload = false,
+            )
+        )
+        assertFalse(
+            DownloadQueueManager.canReconcilePauseToCompleted(
+                state = Running(taskId = "t1", progress = 0.85f),
                 isPaused = true,
                 forceRedownload = false,
             )
@@ -197,10 +204,23 @@ class DownloadQueueManagerResilienceTest {
         )
         assertFalse(
             DownloadQueueManager.canReconcilePauseToCompleted(
-                state = Running(taskId = "t1", progress = 0.95f),
+                state = ReadyWithInfo,
+                isPaused = true,
+                forceRedownload = false,
+            )
+        )
+        assertFalse(
+            DownloadQueueManager.canReconcilePauseToCompleted(
+                state = Running(taskId = "t1", progress = 0.99f),
                 isPaused = false,
                 forceRedownload = false,
             )
         )
+
+        assertTrue(DownloadQueueManager.isIntermediateStreamFileName("Lecture [abc123].f137.mp4"))
+        assertTrue(DownloadQueueManager.isIntermediateStreamFileName("Lecture.f251.webm"))
+        assertTrue(DownloadQueueManager.isIntermediateStreamFileName("Lecture.temp.mp4"))
+        assertFalse(DownloadQueueManager.isIntermediateStreamFileName("Lecture [abc123].mp4"))
+        assertFalse(DownloadQueueManager.isIntermediateStreamFileName("Lecture.f137_final.mp4"))
     }
 }

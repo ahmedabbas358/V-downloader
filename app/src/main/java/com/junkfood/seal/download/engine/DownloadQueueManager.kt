@@ -312,7 +312,9 @@ class DownloadQueueManager(
             userCanceledTaskIds.remove(task.id)
             retryCountMap.remove(task.id)
             val isForced = task.preferences.forceRedownload || forceRedownloadTaskIds.contains(task.id)
-            if (!isForced) {
+            val canceledProgress = (currentDownloadState as? Canceled)?.progress
+            val safeToCheckPartialDisk = canceledProgress == null || canceledProgress >= 0.98f
+            if (!isForced && safeToCheckPartialDisk) {
                 val existingPath = checkExistingFile(task)
                 if (existingPath != null) {
                     Log.d(TAG, "Restart found completed file on disk for ${task.id}: $existingPath")
@@ -322,7 +324,11 @@ class DownloadQueueManager(
                     return
                 }
             }
-            restartedTaskIds.add(task.id)
+            if (safeToCheckPartialDisk) {
+                restartedTaskIds.add(task.id)
+            } else {
+                restartedTaskIds.remove(task.id)
+            }
             val nextState = when (currentDownloadState.action) {
                 Download -> ReadyWithInfo
                 FetchInfo -> Idle
@@ -1026,8 +1032,10 @@ class DownloadQueueManager(
                 continue
             }
 
+            val allowSingleUrlDiskLookup =
+                previousState !is Running || previousState.progress >= 0.98f
             val completedPath =
-                findExistingCompletedFilePath(task, allowDiskLookupForSingleUrl = true)
+                findExistingCompletedFilePath(task, allowDiskLookupForSingleUrl = allowSingleUrlDiskLookup)
             val resolvedState = reconcileInterruptedDownloadState(previousState, completedPath)
             if (resolvedState != previousState) {
                 reconciledAny = true
@@ -1157,10 +1165,13 @@ class DownloadQueueManager(
             if (!dir.exists() || !dir.isDirectory) continue
 
             val files = dir.listFiles()?.filter { file ->
+                val name = file.name
                 file.isFile &&
-                !file.name.endsWith(".part", ignoreCase = true) &&
-                !file.name.endsWith(".ytdl", ignoreCase = true) &&
-                !file.name.endsWith(".tmp", ignoreCase = true) &&
+                !name.endsWith(".part", ignoreCase = true) &&
+                !name.endsWith(".ytdl", ignoreCase = true) &&
+                !name.endsWith(".tmp", ignoreCase = true) &&
+                !name.endsWith(".temp", ignoreCase = true) &&
+                !isIntermediateStreamFileName(name) &&
                 file.length() > minSize
             } ?: emptyList()
 
@@ -1235,6 +1246,12 @@ class DownloadQueueManager(
     }
 
     companion object {
+        private val INTERMEDIATE_STREAM_FILE_REGEX =
+            Regex("""\.(?:f\d{2,5}|temp)\.[^.]+$""", RegexOption.IGNORE_CASE)
+
+        internal fun isIntermediateStreamFileName(fileName: String): Boolean =
+            INTERMEDIATE_STREAM_FILE_REGEX.containsMatchIn(fileName)
+
         internal fun isActiveOrQueued(state: DownloadState): Boolean =
             state == Idle ||
                 state == ReadyWithInfo ||
@@ -1261,11 +1278,7 @@ class DownloadQueueManager(
             forceRedownload: Boolean,
         ): Boolean {
             if (!isPaused || forceRedownload) return false
-            return when (state) {
-                ReadyWithInfo -> true
-                is Running -> state.progress >= 0.85f
-                else -> false
-            }
+            return state is Running && state.progress >= 0.98f
         }
 
         internal fun isEquivalentTask(a: Task, b: Task): Boolean {

@@ -22,7 +22,8 @@ interface SubtitleProvider {
     suspend fun discover(
         url: String,
         preferences: DownloadPreferences,
-        videoInfo: VideoInfo? = null
+        videoInfo: VideoInfo? = null,
+        bypassCache: Boolean = false,
     ): SubtitleDiscoveryResult
 
     /**

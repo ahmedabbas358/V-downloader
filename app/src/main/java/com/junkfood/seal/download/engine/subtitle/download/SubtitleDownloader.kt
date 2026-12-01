@@ -155,7 +155,12 @@ object SubtitleDownloader {
                     onProgress(SubtitleProgress.Downloading(missingTracks.joinToString(",") { it.languageCode }, 0.5f))
                     var allDirectOk = true
                     for (track in missingTracks) {
-                        val downloadedFile = downloadTrackDirectlyViaHttp(track, tempWorkDir, videoId)
+                        val downloadedFile = downloadTrackDirectlyViaHttp(
+                            track = track,
+                            tempWorkDir = tempWorkDir,
+                            videoId = videoId,
+                            useCookies = preferences.cookies,
+                        )
                         if (downloadedFile != null && SubtitleValidator.validateFile(downloadedFile).isSuccess) {
                             directDownloadedTempFiles.add(downloadedFile)
                         } else {
@@ -197,7 +202,7 @@ object SubtitleDownloader {
                         // Client strategy
                         val extractorArgs = YoutubeClientStrategy.buildExtractorArgs(
                             clientChain = clientChain,
-                            skipTranslatedSubs = !preferences.autoTranslatedSubtitles
+                            skipTranslatedSubs = !preferences.autoTranslatedSubtitles && !preferences.autoSubtitle
                         )
                         addOption("--extractor-args", extractorArgs)
 
@@ -418,11 +423,15 @@ object SubtitleDownloader {
                     }
 
                 val processId = "sub_direct_${videoId}_${System.currentTimeMillis()}"
-                YoutubeDL.getInstance().execute(
-                    buildDirectRequest(YoutubeClientStrategy.getClientChainForAttempt(1)),
-                    processId
-                ) { progress, _, _ ->
-                    onProgress(SubtitleProgress.Downloading(subLangs, 0.3f + (progress / 100f) * 0.5f))
+                runCatching {
+                    YoutubeDL.getInstance().execute(
+                        buildDirectRequest(YoutubeClientStrategy.getClientChainForAttempt(1)),
+                        processId
+                    ) { progress, _, _ ->
+                        onProgress(SubtitleProgress.Downloading(subLangs, 0.3f + (progress / 100f) * 0.5f))
+                    }
+                }.onFailure { th ->
+                    Log.w(TAG, "Primary direct subtitle extraction failed (${th.message}), continuing to client fallback...")
                 }
 
                 val cleanBaseTitle = FileUtil.cleanFileName(title)
@@ -844,7 +853,8 @@ object SubtitleDownloader {
     private fun downloadTrackDirectlyViaHttp(
         track: SubtitleTrack,
         tempWorkDir: File,
-        videoId: String
+        videoId: String,
+        useCookies: Boolean = false,
     ): File? {
         val vttFormat = track.formats.firstOrNull { it.ext == "vtt" || it.url.contains("fmt=vtt") }
         val anyFormat = track.formats.firstOrNull { it.url.isNotBlank() }
@@ -854,7 +864,8 @@ object SubtitleDownloader {
             if (rawUrl.contains("fmt=")) {
                 rawUrl.replace(Regex("""fmt=(?:srv\d|json3|ttml)"""), "fmt=vtt")
             } else {
-                "$rawUrl&fmt=vtt"
+                val sep = if (rawUrl.contains('?')) '&' else '?'
+                "$rawUrl${sep}fmt=vtt"
             }
         } else {
             rawUrl
@@ -862,38 +873,68 @@ object SubtitleDownloader {
         val ext = if (targetUrl.contains("fmt=vtt") || targetUrl.endsWith(".vtt")) "vtt" else (vttFormat?.ext ?: anyFormat?.ext ?: "vtt")
         val partFile = File(tempWorkDir, "${videoId}.${track.languageCode}.${ext}.part")
         val tempFile = File(tempWorkDir, "${videoId}.${track.languageCode}.${ext}")
-        return try {
-            val urlObj = java.net.URL(targetUrl)
-            val conn = urlObj.openConnection() as java.net.HttpURLConnection
+        val cookieHeader =
+            if (useCookies) {
+                runCatching { android.webkit.CookieManager.getInstance()?.getCookie(targetUrl) }
+                    .getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+
+        for (attempt in 1..2) {
+            var shouldRetry = false
             try {
-                conn.connectTimeout = 4000
-                conn.readTimeout = 4000
-                conn.setRequestProperty("User-Agent", NetworkOptionBuilder.MODERN_BROWSER_USER_AGENT)
-                conn.setRequestProperty("Accept-Language", SubtitleOptionBuilder.buildAcceptLanguageHeader(track.languageCode))
-                conn.connect()
-                if (conn.responseCode == 200) {
-                    conn.inputStream.use { input ->
-                        partFile.outputStream().use { output ->
-                            input.copyTo(output)
-                            output.fd.sync()
-                        }
+                val urlObj = java.net.URL(targetUrl)
+                val conn = urlObj.openConnection() as java.net.HttpURLConnection
+                try {
+                    conn.connectTimeout = 10_000
+                    conn.readTimeout = 15_000
+                    conn.instanceFollowRedirects = true
+                    conn.setRequestProperty("User-Agent", NetworkOptionBuilder.MODERN_BROWSER_USER_AGENT)
+                    conn.setRequestProperty("Accept-Language", SubtitleOptionBuilder.buildAcceptLanguageHeader(track.languageCode))
+                    if (targetUrl.contains("youtube.com", ignoreCase = true) || targetUrl.contains("youtu.be", ignoreCase = true)) {
+                        conn.setRequestProperty("Referer", "https://www.youtube.com/")
+                        conn.setRequestProperty("Origin", "https://www.youtube.com")
                     }
-                    if (partFile.exists() && partFile.length() > 20L && partFile.renameTo(tempFile)) {
-                        tempFile
-                    } else {
+                    if (!cookieHeader.isNullOrBlank()) {
+                        conn.setRequestProperty("Cookie", cookieHeader)
+                    }
+                    conn.connect()
+                    val code = conn.responseCode
+                    if (code == 200) {
+                        partFile.delete()
+                        conn.inputStream.use { input ->
+                            partFile.outputStream().use { output ->
+                                input.copyTo(output)
+                                output.fd.sync()
+                            }
+                        }
+                        if (partFile.exists() && partFile.length() > 20L && partFile.renameTo(tempFile)) {
+                            return tempFile
+                        }
                         partFile.delete()
                         tempFile.delete()
-                        null
+                        return null
                     }
-                } else {
-                    null
+                    Log.w(TAG, "Direct HTTP subtitle download HTTP $code for ${track.languageCode} (attempt $attempt)")
+                    shouldRetry = (code == 429 || code >= 500) && attempt < 2
+                } finally {
+                    conn.disconnect()
                 }
-            } finally {
-                conn.disconnect()
+            } catch (e: Exception) {
+                partFile.delete()
+                Log.w(TAG, "Direct HTTP subtitle download failed for ${track.languageCode} (attempt $attempt): ${e.message}")
+                shouldRetry = attempt < 2
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Direct HTTP subtitle download failed for ${track.languageCode}: ${e.message}")
-            null
+            if (shouldRetry) {
+                try {
+                    Thread.sleep(800L)
+                } catch (_: InterruptedException) {
+                    return null
+                }
+            }
         }
+        return null
     }
 }

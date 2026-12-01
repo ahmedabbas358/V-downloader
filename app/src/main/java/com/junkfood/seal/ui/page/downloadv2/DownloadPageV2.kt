@@ -209,6 +209,11 @@ private const val TAG = "DownloadPageV2"
  *   <string name="retry">Retry</string>
  */
 
+private object ClipboardSessionTracker {
+    @Volatile var lastInspectedTimestamp: Long = -1L
+    @Volatile var lastDetectedCandidateUrl: String? = null
+}
+
 enum class Filter {
     All,
     Downloading,
@@ -486,12 +491,17 @@ fun DownloadPageImplV2(
 
     var detectedClipboardUrl by remember { mutableStateOf<String?>(null) }
     var dismissedClipboardUrls by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var lastHandledClipTimestamp by rememberSaveable { mutableLongStateOf(-1L) }
+    var lastHandledClipTimestamp by rememberSaveable { mutableLongStateOf(ClipboardSessionTracker.lastInspectedTimestamp) }
     var isMeteredBlocked by remember { mutableStateOf(false) }
 
     fun dismissClipboardBanner(url: String) {
         val normalized = SocialMediaUrlNormalizer.normalizeUrl(url)
         dismissedClipboardUrls = (dismissedClipboardUrls + url + normalized).distinct().takeLast(20)
+        if (ClipboardSessionTracker.lastDetectedCandidateUrl == url ||
+            ClipboardSessionTracker.lastDetectedCandidateUrl == normalized
+        ) {
+            ClipboardSessionTracker.lastDetectedCandidateUrl = null
+        }
         detectedClipboardUrl = null
     }
 
@@ -532,15 +542,20 @@ fun DownloadPageImplV2(
             }
             val clipTimestamp =
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) clipDesc?.timestamp ?: -1L else -1L
-            if (clipTimestamp > 0L && clipTimestamp == lastHandledClipTimestamp) {
-                val existing = detectedClipboardUrl
-                if (existing != null && isUrlInQueueOrDismissed(existing)) {
-                    detectedClipboardUrl = null
-                }
+            if (
+                clipTimestamp > 0L &&
+                    (clipTimestamp == lastHandledClipTimestamp ||
+                        clipTimestamp == ClipboardSessionTracker.lastInspectedTimestamp)
+            ) {
+                lastHandledClipTimestamp = clipTimestamp
+                val existing = detectedClipboardUrl ?: ClipboardSessionTracker.lastDetectedCandidateUrl
+                detectedClipboardUrl =
+                    if (existing != null && !isUrlInQueueOrDismissed(existing)) existing else null
                 return
             }
             if (clipTimestamp > 0L) {
                 lastHandledClipTimestamp = clipTimestamp
+                ClipboardSessionTracker.lastInspectedTimestamp = clipTimestamp
             }
             // On Android 12+ (API 31+), inspect system TextClassifier confidence before calling getText()
             // so plain non-URL text never triggers an OS "pasted from clipboard" popup or unnecessary scan.
@@ -552,6 +567,7 @@ fun DownloadPageImplV2(
                 val urlScore =
                     clipDesc.getConfidenceScore(android.view.textclassifier.TextClassifier.TYPE_URL)
                 if (urlScore < 0.5f) {
+                    ClipboardSessionTracker.lastDetectedCandidateUrl = null
                     detectedClipboardUrl = null
                     return
                 }
@@ -560,16 +576,18 @@ fun DownloadPageImplV2(
 
         val clipText = clipboardManager.getText()?.text.orEmpty()
         val matched = findURLsFromString(clipText, firstMatchOnly = true).firstOrNull().orEmpty()
-        detectedClipboardUrl =
-            if (
-                matched.isNotBlank() &&
+        val validCandidate =
+            matched.takeIf {
+                it.isNotBlank() &&
                     com.junkfood.seal.util.SocialMediaUrlNormalizer.isSmartBannerCandidate(
-                        url = matched,
+                        url = it,
                         sourceTextLength = clipText.length,
-                    ) &&
-                    !isUrlInQueueOrDismissed(matched)
-            ) {
-                matched
+                    )
+            }
+        ClipboardSessionTracker.lastDetectedCandidateUrl = validCandidate
+        detectedClipboardUrl =
+            if (validCandidate != null && !isUrlInQueueOrDismissed(validCandidate)) {
+                validCandidate
             } else {
                 null
             }

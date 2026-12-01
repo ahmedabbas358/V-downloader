@@ -38,14 +38,19 @@ class YouTubeSubtitleProvider : SubtitleProvider {
     override suspend fun discover(
         url: String,
         preferences: DownloadPreferences,
-        videoInfo: VideoInfo?
+        videoInfo: VideoInfo?,
+        bypassCache: Boolean,
     ): SubtitleDiscoveryResult {
         val videoId = videoInfo?.id ?: YoutubeCompatibility.extractVideoId(url) ?: url
 
-        // 1. Check cache
-        val cached = SubtitleCache.get(videoId)
-        if (cached != null && cached.isNotEmpty()) {
-            return SubtitleDiscoveryResult.Success(cached)
+        if (bypassCache) {
+            SubtitleCache.invalidate(videoId)
+        } else {
+            // 1. Check cache
+            val cached = SubtitleCache.get(videoId)
+            if (cached != null && cached.isNotEmpty()) {
+                return SubtitleDiscoveryResult.Success(cached)
+            }
         }
 
         // 2. If VideoInfo was already provided and contains subtitles/automaticCaptions, discover directly
@@ -55,19 +60,31 @@ class YouTubeSubtitleProvider : SubtitleProvider {
             return SubtitleDiscoveryResult.Success(inventory)
         }
 
-        // 3. Otherwise, fetch structured JSON via coordinated extraction
+        // 3. Otherwise, fetch structured JSON via coordinated extraction, preferring web/mweb/tv_embedded
+        // on initial caption discovery because Android client strips auto-translated timedtext streams.
         val jobId = "discover_$videoId"
         val recoveryResult = SubtitleRecoveryManager.executeWithRecovery(
             jobId = jobId,
             videoId = videoId,
             operationName = "DiscoverSubtitles"
-        ) { _, clientChain ->
+        ) { attempt, clientChain ->
+            val effectiveChain = if (attempt == 1) {
+                listOf(
+                    com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.MWEB,
+                    com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.WEB,
+                    com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.TV_EMBED,
+                    com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.DEFAULT,
+                )
+            } else {
+                clientChain
+            }
             RequestCoordinator.withCoordinatedRequest {
                 val request = DownloadCommandBuilder.buildInfoFetchRequest(
                     url = url,
                     preferences = preferences,
                     playlistIndex = null,
-                    isFlatPlaylist = false
+                    isFlatPlaylist = false,
+                    youtubeClientChain = effectiveChain,
                 )
 
                 val response = YoutubeDL.getInstance().execute(request, jobId, null)
@@ -119,7 +136,7 @@ class YouTubeSubtitleProvider : SubtitleProvider {
         ) { _, clientChain ->
             RequestCoordinator.globalSubtitleMutex.withLock {
                 RequestCoordinator.withCoordinatedRequest {
-                    withTimeout(35_000L) {
+                    withTimeout(90_000L) {
                         val res = SubtitleDownloader.downloadSelectedTracks(
                             url = url,
                             videoId = videoId,

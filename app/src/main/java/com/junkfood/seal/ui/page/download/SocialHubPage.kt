@@ -383,7 +383,13 @@ private fun UniversalExtractorView(
                         val detected = com.junkfood.seal.util.SocialMediaUrlNormalizer.extractAndNormalizeUrls(clip, firstMatchOnly = true).firstOrNull()
                             ?: com.junkfood.seal.util.findURLsFromString(clip, firstMatchOnly = true).firstOrNull()
                             ?: clip
-                        if (detected.isNotBlank() && Patterns.WEB_URL.matcher(detected).matches()) {
+                        if (
+                            detected.isNotBlank() &&
+                                com.junkfood.seal.util.SocialMediaUrlNormalizer.isSmartBannerCandidate(
+                                    url = detected,
+                                    sourceTextLength = clip.length,
+                                )
+                        ) {
                             urlInput = detected
                             context.makeToast(context.getString(R.string.pasted_from_clipboard, detected))
                         } else {

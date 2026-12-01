@@ -58,6 +58,7 @@ object NetworkOptionBuilder {
         appContext: Context = context,
         acceptLanguage: String = "",
         skipTranslatedSubs: Boolean = false,
+        youtubeClientChain: List<com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient>? = null,
     ): YoutubeDLRequest = request.apply {
         val ua = userAgentString.ifBlank { MODERN_BROWSER_USER_AGENT }
         addOption("--user-agent", ua)
@@ -85,12 +86,18 @@ object NetworkOptionBuilder {
                 addOption("--add-header", "Referer: https://www.reddit.com/")
             }
             lowerUrl.contains("youtube.com") || lowerUrl.contains("youtu.be") -> {
-                addOption(
-                    "--extractor-args",
-                    com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClientStrategy.buildExtractorArgs(
-                        skipTranslatedSubs = skipTranslatedSubs
-                    )
-                )
+                val args =
+                    if (youtubeClientChain != null) {
+                        com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClientStrategy.buildExtractorArgs(
+                            clientChain = youtubeClientChain,
+                            skipTranslatedSubs = skipTranslatedSubs,
+                        )
+                    } else {
+                        com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClientStrategy.buildExtractorArgs(
+                            skipTranslatedSubs = skipTranslatedSubs
+                        )
+                    }
+                addOption("--extractor-args", args)
             }
         }
     }

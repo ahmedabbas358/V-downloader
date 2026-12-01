@@ -242,5 +242,16 @@ class SubtitleOptionBuilderTest {
         assertEquals("ar", fallbackFromTracks.first().languageCode)
         assertTrue(fallbackFromTracks.first().directUrl.orEmpty().contains("tlang=ar"))
         assertTrue(fallbackFromTracks.first().directUrl.orEmpty().contains("fmt=vtt"))
+
+        val mwebDiscoveryArgs =
+            com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClientStrategy.buildExtractorArgs(
+                clientChain = listOf(
+                    com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.MWEB,
+                    com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.WEB,
+                    com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.TV_EMBED,
+                ),
+                skipTranslatedSubs = false,
+            )
+        assertEquals("youtube:player_client=mweb,web,tv_embedded", mwebDiscoveryArgs)
     }
 }

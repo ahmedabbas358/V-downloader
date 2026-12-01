@@ -143,15 +143,15 @@ jobs:
 
             ### ✨ أبرز التحسينات والإصلاحات في هذا الإصدار:
 
-            * 📝 **إصلاح تحميل الترجمة التلقائية والمترجمة آلياً (`SubtitleOrchestrator` / `SubtitleDownloader` / `SubtitleOptionBuilder`)**:
+            * 📝 **إصلاح تحميل الترجمة التلقائية والمترجمة آلياً (`SubtitleOrchestrator` / `YouTubeSubtitleProvider` / `SubtitleDownloader`)**:
               - تفعيل `autoSubtitle` و`autoTranslatedSubtitles` افتراضياً وتمريرهما بشكل متسق لقوائم التشغيل والمقاطع الفردية عبر `FormatPage` و`DownloadCommandBuilder`.
-              - تضمين مسار `YouTubeSubtitleProvider` واستراتيجية عملاء `MWEB / TV_EMBED / WEB` وتوليد روابط `timedtext` المترجمة (`&tlang=...&fmt=vtt`) عند الطلب لعناصر قوائم التشغيل، مع إعادة محاولة ذكية قبل تعليم أي مقطع بـ `[No Subs]`.
+              - تمرير `clientChain` المخصّص (`MWEB / WEB / TV_EMBED`) عبر `YouTubeSubtitleProvider.discover` وتجاوز الكاش القديم أثناء الاسترداد، وتقوية تنزيل روابط `timedtext` المترجمة (`&tlang=...&fmt=vtt`) عبر HTTP بدعم الكوكيز و`Referer` وإعادة المحاولة التلقائية، وتأمين محاولة `yt-dlp` الأولى بـ `runCatching` للوصول لمحاولات الاسترداد دون فشل مبكر `[No Subs]`.
             * 🧠 **معالجة ذكية غير مزعجة للحافظة والروابط المشتركة (`DownloadPageV2` / `QuickDownloadActivity` / `MainActivity` / `SocialMediaUrlNormalizer`)**:
-              - فحص تصنيف نظام أندرويد (`TextClassifier.TYPE_URL` على Android 12+) قبل قراءة الحافظة لمنع إشعار النظام المتكرر على النصوص العادية، مع فلتر `isSmartBannerCandidate` لرفض النصوص الطويلة وعناوين الـ IP المحلية والملفات غير المرئية والصفحات الرئيسية الفارغة.
+              - فحص تصنيف نظام أندرويد (`TextClassifier.TYPE_URL` على Android 12+) والاحتفاظ بطابع الحافظة على مستوى الجلسة لمنع تكرار قراءة الحافظة أو إظهار إشعارات النظام على النصوص العادية، مع فلتر `isSmartBannerCandidate` لرفض النصوص الطويلة وعناوين الـ IP والملفات غير المرئية والصفحات الرئيسية الفارغة.
               - منع إعادة تشغيل نوايا المشاركة السابقة من سجل التطبيق (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`) وإلغاء التنبيهات المزعجة (`تعذر مطابقة عنوان URL من المحتوى المشترك`) عند عدم وجود رابط صالح.
             * 🛡️ **منع تضارب الإلغاء عند الخروج وتكرار تنزيل المقاطع (`DownloadQueueManager` / `DownloadTaskExecutor` / `PostDownloadCoordinator`)**:
               - حماية المهام الملغاة (`userCanceledTaskIds`) وفحوصات `ensureActive()` قبل إعادة المحاولة أو الحفظ، مع حفظ سجل قاعدة البيانات (`insertInfoSuspend`) قبل إعلان الاكتمال.
-              - تسوية المهام المتوقفة قرب الاكتمال وفحص الملفات الموجودة فعلياً على القرص لمنع تكرار تنزيل المقطع نفسه مرتين.
+              - استبعاد ملفات التدفقات الوسيطة قبل الدمج (`.f137.mp4` / `.temp`) وعدم تسوية أي مهمة متوقفة إلا بعد التحقق الدقيق من اكتمالها على القرص أو قاعدة البيانات، لمنع تكرار تنزيل المقطع نفسه مرتين.
             * 🎨 **ثيم YouTube الرسمي والألوان الديناميكية والإضاءة السينمائية وجاهزية Google Play (`playRelease` `.aab`)**:
               - الحفاظ على ثيم YouTube الأبيض النقي (`#FFFFFF`) والداكن (`#0F0F0F` / `#000000`) والإضاءة السينمائية (`Ambient Mode`) وتوافق سياسات Google Play (`targetSdk = 35`).
 

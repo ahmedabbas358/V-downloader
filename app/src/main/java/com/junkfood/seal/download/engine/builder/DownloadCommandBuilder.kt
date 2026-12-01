@@ -38,6 +38,7 @@ object DownloadCommandBuilder {
         preferences: DownloadPreferences,
         playlistIndex: Int? = null,
         isFlatPlaylist: Boolean = false,
+        youtubeClientChain: List<com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient>? = null,
     ): YoutubeDLRequest {
         val normalizedUrl = com.junkfood.seal.util.SocialMediaUrlNormalizer.normalizeUrl(url)
         val request = YoutubeDLRequest(normalizedUrl)
@@ -75,6 +76,7 @@ object DownloadCommandBuilder {
                 userAgentString = preferences.userAgentString,
                 acceptLanguage = preferences.subtitleLanguage,
                 skipTranslatedSubs = !preferences.autoTranslatedSubtitles && !preferences.autoSubtitle,
+                youtubeClientChain = youtubeClientChain,
             )
 
             if (preferences.cookies) {
