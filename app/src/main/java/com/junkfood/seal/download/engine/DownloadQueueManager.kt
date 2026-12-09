@@ -38,6 +38,7 @@ import com.junkfood.seal.util.NOTIFICATION
 import com.junkfood.seal.util.NotificationUtil
 import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
+import com.junkfood.seal.util.PreferenceUtil.getString
 import com.junkfood.seal.util.SocialMediaUrlNormalizer
 import com.junkfood.seal.util.VideoInfo
 import com.yausername.youtubedl_android.YoutubeDL
@@ -1188,10 +1189,9 @@ class DownloadQueueManager(
         }
 
         taskStateMap[task] = state.copy(
-            downloadState = Running(job = job, taskId = executionProcessId)
+            downloadState = Running(job = job, taskId = task.id)
         )
         job.start()
-        return true
     }
 
     private fun checkPlaylistCompletion(completedTask: Task) {

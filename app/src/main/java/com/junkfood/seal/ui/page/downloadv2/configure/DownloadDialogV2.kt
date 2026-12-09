@@ -282,6 +282,7 @@ fun DownloadDialog(
                 }
             },
             onNavigateToCookieGeneratorPage = onNavigateToCookieGeneratorPage,
+            onOpenProUpgrade = onOpenProUpgrade,
             onActionPost = onActionPost,
         )
     }
@@ -489,6 +490,7 @@ private fun DownloadDialogContent(
     onPreferencesUpdate: (DownloadUtil.DownloadPreferences) -> Unit,
     onPresetEdit: (DownloadType?) -> Unit,
     onNavigateToCookieGeneratorPage: (String) -> Unit = {},
+    onOpenProUpgrade: () -> Unit = {},
     onActionPost: (Action) -> Unit,
 ) {
     AnimatedContent(

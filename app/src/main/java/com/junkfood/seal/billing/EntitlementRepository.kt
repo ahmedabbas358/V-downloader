@@ -93,9 +93,6 @@ object EntitlementRuntimeBridge {
     fun clampConcurrency(requested: Int): Int =
         repository()?.activeMaxConcurrentDownloads(requested) ?: requested.coerceAtLeast(1)
 
-    fun canUseFeature(feature: ProFeature): Boolean =
-        repository()?.hasAccess(feature) ?: true
-
     fun tryConsumeQuota(resource: QuotaResource, amount: Int = 1): DailyQuotaEngine.QuotaDecision =
         repository()?.tryConsumeDailyQuota(resource, amount)
             ?: DailyQuotaEngine.QuotaDecision.Allowed(0, Int.MAX_VALUE, Int.MAX_VALUE)
