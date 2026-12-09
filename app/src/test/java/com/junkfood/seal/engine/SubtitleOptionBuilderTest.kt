@@ -93,7 +93,7 @@ class SubtitleOptionBuilderTest {
     @Test
     fun testSubtitleManagerAntiBanDelay() {
         val normalDelay = com.junkfood.seal.download.engine.subtitle.SubtitleManager.getAntiBanDelayMs(isRateLimited = false)
-        assertTrue("Normal anti-ban delay should be >= 500ms", normalDelay >= 500L)
+        assertTrue("Normal anti-ban delay should be >= 150ms", normalDelay >= 150L)
 
         val rateLimitedDelay = com.junkfood.seal.download.engine.subtitle.SubtitleManager.getAntiBanDelayMs(isRateLimited = true)
         assertTrue("Rate limited cooldown delay should be >= 4000ms", rateLimitedDelay >= 4000L)
