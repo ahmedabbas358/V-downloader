@@ -142,7 +142,8 @@ class QuickDownloadActivity : ComponentActivity() {
                         }
                     }
 
-                    LaunchedEffect(sheetValue, selectionState) {
+                    val configureUrlKey = (state as? DownloadDialogViewModel.SheetState.Configure)?.urlList
+                    LaunchedEffect(sheetValue, selectionState, configureUrlKey) {
                         if (sheetValue == DownloadDialogViewModel.SheetValue.Expanded) {
                             preferences = DownloadUtil.DownloadPreferences.createFromPreferences()
                             showDialog = true

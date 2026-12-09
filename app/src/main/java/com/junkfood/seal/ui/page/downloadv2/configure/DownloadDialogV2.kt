@@ -159,10 +159,13 @@ import com.junkfood.seal.util.DownloadType.entries
 import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.EMBED_SUBTITLE
 import androidx.compose.material3.minimumInteractiveComponentSize
-import com.junkfood.seal.util.NOT_CONVERT
+import com.junkfood.seal.util.DEFAULT
 import com.junkfood.seal.util.EXTRACT_AUDIO
 import com.junkfood.seal.util.FORMAT_SELECTION
+import com.junkfood.seal.util.FORMAT_SORTING
 import com.junkfood.seal.util.KEEP_SUBTITLE_FILES
+import com.junkfood.seal.util.NOT_CONVERT
+import com.junkfood.seal.util.NOT_SPECIFIED
 import com.junkfood.seal.util.PLAYLIST_NUMBERING
 import com.junkfood.seal.util.PreferenceStrings
 import com.junkfood.seal.util.PreferenceUtil
@@ -268,11 +271,7 @@ fun DownloadDialog(
                     Audio -> showAudioPresetDialog = true
                     Video -> showVideoPresetDialog = true
                     DownloadType.Subtitle -> showSubtitlePresetDialog = true
-                    Playlist -> if (preferences.extractAudio) {
-                        showAudioPresetDialog = true
-                    } else {
-                        showVideoPresetDialog = true
-                    }
+                    Playlist -> showVideoPresetDialog = true
                     else -> {}
                 }
             },
@@ -311,6 +310,7 @@ fun DownloadDialog(
             onFormatSelect = { format = it },
             onDismissRequest = { showVideoPresetDialog = false },
             onSave = {
+                FORMAT_SORTING.updateBoolean(false)
                 VIDEO_FORMAT.updateInt(format)
                 VIDEO_QUALITY.updateInt(res)
                 val updated = DownloadUtil.DownloadPreferences.createFromPreferences()
@@ -343,11 +343,15 @@ fun DownloadDialog(
             onPreferredSelect = { preferredFormat = it },
             onDismissRequest = { showAudioPresetDialog = false },
             onSave = {
-                AUDIO_QUALITY.updateInt(quality)
+                FORMAT_SORTING.updateBoolean(false)
+                val effectiveQuality = if (customPreset) quality else NOT_SPECIFIED
+                val effectiveFormat = if (customPreset) preferredFormat else DEFAULT
+                val effectiveConvert = if (customPreset) convertAudio else false
+                AUDIO_QUALITY.updateInt(effectiveQuality)
                 USE_CUSTOM_AUDIO_PRESET.updateBoolean(customPreset)
                 AUDIO_CONVERSION_FORMAT.updateInt(conversionFmt)
-                AUDIO_CONVERT.updateBoolean(convertAudio)
-                AUDIO_FORMAT.updateInt(preferredFormat)
+                AUDIO_CONVERT.updateBoolean(effectiveConvert)
+                AUDIO_FORMAT.updateInt(effectiveFormat)
                 val updated = DownloadUtil.DownloadPreferences.createFromPreferences()
                 onPreferencesUpdate(updated.copy(forceRedownload = preferences.forceRedownload))
             },
@@ -1680,7 +1684,7 @@ private fun Preset(
             Video -> PreferenceStrings.getVideoPresetText(preference)
             DownloadType.Subtitle -> PreferenceStrings.getSubtitlePresetText(preference)
             Command -> stringResource(R.string.custom_command)
-            Playlist -> stringResource(R.string.preset_format_selection_desc)
+            Playlist -> PreferenceStrings.getVideoPresetText(preference)
             else -> ""
         }
 

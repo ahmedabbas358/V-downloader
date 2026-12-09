@@ -266,8 +266,9 @@ fun AmbientGlowBox(
         fallbackColor = fallbackColor,
     )
 
-    val primaryAlpha = ((if (isDark) 0.36f else 0.13f) * intensity).coerceIn(0f, 0.55f)
-    val secondaryAlpha = ((if (isDark) 0.22f else 0.08f) * intensity).coerceIn(0f, 0.40f)
+    val primaryAlpha = ((if (isDark) 0.42f else 0.16f) * intensity).coerceIn(0f, 0.62f)
+    val secondaryAlpha = ((if (isDark) 0.26f else 0.11f) * intensity).coerceIn(0f, 0.45f)
+    val rimAlpha = ((if (isDark) 0.14f else 0.06f) * intensity).coerceIn(0f, 0.28f)
 
     Box(
         modifier = modifier.drawBehind {
@@ -277,22 +278,92 @@ fun AmbientGlowBox(
                 brush = Brush.radialGradient(
                     colors = listOf(
                         glowPrimary.copy(alpha = primaryAlpha),
-                        glowPrimary.copy(alpha = primaryAlpha * 0.38f),
+                        glowPrimary.copy(alpha = primaryAlpha * 0.42f),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.35f, size.height * topBias),
-                    radius = maxDim * 0.85f,
+                    center = Offset(size.width * 0.30f, size.height * topBias),
+                    radius = maxDim * 0.92f,
                 )
             )
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
                         glowSecondary.copy(alpha = secondaryAlpha),
-                        glowSecondary.copy(alpha = secondaryAlpha * 0.35f),
+                        glowSecondary.copy(alpha = secondaryAlpha * 0.38f),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.72f, size.height * (topBias + 0.15f).coerceAtMost(0.85f)),
-                    radius = maxDim * 0.78f,
+                    center = Offset(size.width * 0.76f, size.height * (topBias + 0.18f).coerceAtMost(0.86f)),
+                    radius = maxDim * 0.84f,
+                )
+            )
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        glowPrimary.copy(alpha = rimAlpha),
+                        Color.Transparent,
+                    ),
+                    endY = size.height * 0.45f,
+                )
+            )
+        },
+        content = content,
+    )
+}
+
+/**
+ * Full-screen atmospheric cinema backdrop providing subtle theme-synced ambient light blooms
+ * behind translucent glass surfaces and navigation chrome without compromising readability.
+ */
+@Composable
+fun CinematicAmbientBackdrop(
+    modifier: Modifier = Modifier,
+    enabled: Boolean = LocalAmbientLighting.current,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val isDark = LocalDarkTheme.current.isDarkTheme()
+    val colorScheme = MaterialTheme.colorScheme
+    val primaryGlow = colorScheme.primary
+    val tertiaryGlow = colorScheme.tertiary
+    val secondaryGlow = colorScheme.secondary
+
+    val topAuraAlpha = if (isDark) 0.16f else 0.08f
+    val bottomAuraAlpha = if (isDark) 0.13f else 0.06f
+    val midWashAlpha = if (isDark) 0.07f else 0.04f
+
+    Box(
+        modifier = modifier.drawBehind {
+            if (!enabled || size.width <= 0f || size.height <= 0f) return@drawBehind
+            val maxDim = size.maxDimension
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primaryGlow.copy(alpha = topAuraAlpha),
+                        primaryGlow.copy(alpha = topAuraAlpha * 0.35f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(size.width * 0.15f, size.height * 0.06f),
+                    radius = maxDim * 0.72f,
+                )
+            )
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        tertiaryGlow.copy(alpha = bottomAuraAlpha),
+                        tertiaryGlow.copy(alpha = bottomAuraAlpha * 0.3f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(size.width * 0.88f, size.height * 0.86f),
+                    radius = maxDim * 0.68f,
+                )
+            )
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        secondaryGlow.copy(alpha = midWashAlpha),
+                        Color.Transparent,
+                    ),
+                    center = Offset(size.width * 0.82f, size.height * 0.24f),
+                    radius = maxDim * 0.55f,
                 )
             )
         },

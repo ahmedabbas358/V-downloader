@@ -83,12 +83,14 @@ object DownloadUtil {
         playlistIndex: Int? = null,
         taskKey: String? = null,
         preferences: DownloadPreferences = DownloadPreferences.createFromPreferences(),
+        applyPresetFormatSelector: Boolean = false,
     ): Result<VideoInfo> {
         val request = DownloadCommandBuilder.buildInfoFetchRequest(
             url = url,
             preferences = preferences,
             playlistIndex = playlistIndex,
             isFlatPlaylist = false,
+            applyPresetFormatSelector = applyPresetFormatSelector,
         )
 
         val result = runCatching {
@@ -153,24 +155,35 @@ object DownloadUtil {
         if (result.isFailure) {
             val th = result.exceptionOrNull()
             val msg = th?.message.orEmpty()
+            val isRequestedFormatError = msg.contains("Requested format", ignoreCase = true)
             val shouldRetryWithFallbackClients =
-                YoutubeCompatibility.isYouTubeUrl(url) &&
-                    th !is YoutubeDL.CanceledException &&
+                th !is YoutubeDL.CanceledException &&
                     th !is kotlinx.coroutines.CancellationException &&
-                    (msg.contains("Video is private", ignoreCase = true) ||
-                        msg.contains("Private video", ignoreCase = true) ||
-                        msg.contains("Sign in", ignoreCase = true) ||
-                        msg.contains("Precondition check failed", ignoreCase = true) ||
-                        msg.contains("Failed to extract", ignoreCase = true) ||
-                        msg.contains("403", ignoreCase = true) ||
-                        msg.contains("Requested format", ignoreCase = true))
+                    (
+                        (YoutubeCompatibility.isYouTubeUrl(url) &&
+                            (msg.contains("Video is private", ignoreCase = true) ||
+                                msg.contains("Private video", ignoreCase = true) ||
+                                msg.contains("Sign in", ignoreCase = true) ||
+                                msg.contains("Precondition check failed", ignoreCase = true) ||
+                                msg.contains("Failed to extract", ignoreCase = true) ||
+                                msg.contains("403", ignoreCase = true) ||
+                                isRequestedFormatError)) ||
+                            (applyPresetFormatSelector && isRequestedFormatError)
+                    )
             if (shouldRetryWithFallbackClients) {
                 val fallbackRequest = DownloadCommandBuilder.buildInfoFetchRequest(
                     url = url,
                     preferences = preferences,
                     playlistIndex = playlistIndex,
                     isFlatPlaylist = false,
-                    youtubeClientChain = YoutubeClientStrategy.getFallbackClientChain(),
+                    youtubeClientChain =
+                        if (YoutubeCompatibility.isYouTubeUrl(url)) {
+                            YoutubeClientStrategy.getFallbackClientChain()
+                        } else {
+                            null
+                        },
+                    applyPresetFormatSelector =
+                        if (isRequestedFormatError) false else applyPresetFormatSelector,
                 )
                 val fallbackResult = runCatching {
                     val response = YoutubeDL.getInstance().execute(fallbackRequest, taskKey, null)

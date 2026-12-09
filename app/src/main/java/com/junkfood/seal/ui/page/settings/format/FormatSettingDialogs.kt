@@ -5,6 +5,8 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.HighQuality
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Settings
@@ -92,12 +95,14 @@ import com.junkfood.seal.util.DEFAULT
 import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.FORMAT_COMPATIBILITY
 import com.junkfood.seal.util.FORMAT_QUALITY
+import com.junkfood.seal.util.FORMAT_SORTING
 import com.junkfood.seal.util.M4A
 import com.junkfood.seal.util.NOT_CONVERT
 import com.junkfood.seal.util.NOT_SPECIFIED
 import com.junkfood.seal.util.OPUS
 import com.junkfood.seal.util.PreferenceStrings
 import com.junkfood.seal.util.PreferenceUtil
+import com.junkfood.seal.util.PreferenceUtil.getInt
 import com.junkfood.seal.util.PreferenceUtil.updateBoolean
 import com.junkfood.seal.util.PreferenceUtil.updateInt
 import com.junkfood.seal.util.PreferenceUtil.updateString
@@ -105,6 +110,7 @@ import com.junkfood.seal.util.RES_HIGHEST
 import com.junkfood.seal.util.RES_LOWEST
 import com.junkfood.seal.util.SUBTITLE_LANGUAGE
 import com.junkfood.seal.util.ULTRA_LOW
+import com.junkfood.seal.util.USE_CUSTOM_AUDIO_PRESET
 import com.junkfood.seal.util.getStringDefault
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -181,6 +187,7 @@ fun VideoFormatPreferenceSelectField(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun VideoQuickSettingsDialog(
     videoResolution: Int,
@@ -210,28 +217,44 @@ fun VideoQuickSettingsDialog(
             }
         },
         text = {
-            Column {
-                LazyColumn() {
-                    item { DialogSubtitle(text = stringResource(R.string.video_format_preference)) }
-                    for (i in listOf(FORMAT_COMPATIBILITY, FORMAT_QUALITY)) {
-                        item {
-                            DialogSingleChoiceItemVariant(
-                                modifier = Modifier,
-                                title = PreferenceStrings.getVideoFormatLabel(i),
-                                desc = PreferenceStrings.getVideoFormatDescComp(i),
-                                selected = videoFormatPreference == i,
-                            ) {
-                                onFormatSelect(i)
-                            }
-                        }
-                    }
-                    item { DialogSubtitle(text = stringResource(R.string.video_resolution)) }
-                    item {
-                        VideoResolutionSelectField(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            videoResolution = videoResolution,
-                            onSelect = onResolutionSelect,
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                DialogSubtitle(text = stringResource(R.string.video_resolution))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    for (i in RES_HIGHEST..RES_LOWEST) {
+                        val isSelected = videoResolution == i
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { onResolutionSelect(i) },
+                            label = { Text(PreferenceStrings.getVideoResolutionDesc(i)) },
+                            leadingIcon =
+                                if (isSelected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                         )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                DialogSubtitle(text = stringResource(R.string.video_format_preference))
+                for (i in listOf(FORMAT_COMPATIBILITY, FORMAT_QUALITY)) {
+                    DialogSingleChoiceItemVariant(
+                        modifier = Modifier,
+                        title = PreferenceStrings.getVideoFormatLabel(i),
+                        desc = PreferenceStrings.getVideoFormatDescComp(i),
+                        selected = videoFormatPreference == i,
+                    ) {
+                        onFormatSelect(i)
                     }
                 }
             }
@@ -434,15 +457,18 @@ fun AudioQuickSettingsDialog(
                                     )
                                 ),
                             action = {
-                                if (useCustomAudioPreset) {
-                                    Spacer(Modifier.width(8.dp))
-                                    VerticalDivider(Modifier.height(32.dp))
-                                    IconButton(onClick = { editingPreset = true }) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Settings,
-                                            contentDescription = stringResource(R.string.edit),
-                                        )
+                                Spacer(Modifier.width(8.dp))
+                                VerticalDivider(Modifier.height(32.dp))
+                                IconButton(
+                                    onClick = {
+                                        onCustomPresetToggle(true)
+                                        editingPreset = true
                                     }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Settings,
+                                        contentDescription = stringResource(R.string.edit),
+                                    )
                                 }
                             },
                         )
@@ -642,6 +668,9 @@ fun AudioFormatDialog(onDismissRequest: () -> Unit) {
         confirmButton = {
             ConfirmButton {
                 AUDIO_FORMAT.updateInt(audioFormat)
+                FORMAT_SORTING.updateBoolean(false)
+                val hasQuality = AUDIO_QUALITY.getInt() != NOT_SPECIFIED
+                USE_CUSTOM_AUDIO_PRESET.updateBoolean(audioFormat != DEFAULT || hasQuality)
                 onDismissRequest()
             }
         },
@@ -676,6 +705,9 @@ fun AudioQualityDialog(onDismissRequest: () -> Unit) {
         confirmButton = {
             ConfirmButton {
                 AUDIO_QUALITY.updateInt(audioQuality)
+                FORMAT_SORTING.updateBoolean(false)
+                val hasFormat = AUDIO_FORMAT.getInt() != DEFAULT
+                USE_CUSTOM_AUDIO_PRESET.updateBoolean(audioQuality != NOT_SPECIFIED || hasFormat)
                 onDismissRequest()
             }
         },

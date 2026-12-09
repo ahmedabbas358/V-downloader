@@ -1,0 +1,300 @@
+package com.junkfood.seal.ui.component
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.junkfood.seal.R
+import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
+import com.junkfood.seal.ui.common.LocalDarkTheme
+import com.junkfood.seal.ui.common.LocalGlassEffects
+import com.junkfood.seal.ui.common.Route
+import com.junkfood.seal.ui.common.cinematicGlass
+
+private data class BottomNavDestination(
+    val route: String,
+    val labelRes: Int,
+    val a11yLabelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val badgeCount: Int = 0,
+)
+
+@Composable
+fun GlassBottomNavigationBar(
+    currentRoute: String?,
+    currentTopDestination: String?,
+    activeDownloadCount: Int = 0,
+    runningTaskCount: Int = 0,
+    onNavigateToRoute: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val view = LocalView.current
+    val isDark = LocalDarkTheme.current.isDarkTheme()
+    val glassEnabled = LocalGlassEffects.current
+    val pillShape = RoundedCornerShape(28.dp)
+
+    val destinations =
+        remember(activeDownloadCount, runningTaskCount) {
+            listOf(
+                BottomNavDestination(
+                    route = Route.HOME,
+                    labelRes = R.string.nav_queue,
+                    a11yLabelRes = R.string.download_queue,
+                    selectedIcon = Icons.Filled.Download,
+                    unselectedIcon = Icons.Outlined.Download,
+                    badgeCount = activeDownloadCount,
+                ),
+                BottomNavDestination(
+                    route = Route.SOCIAL_HUB,
+                    labelRes = R.string.nav_hub,
+                    a11yLabelRes = R.string.social_hub_nav,
+                    selectedIcon = Icons.Filled.Explore,
+                    unselectedIcon = Icons.Outlined.Explore,
+                ),
+                BottomNavDestination(
+                    route = Route.DOWNLOADS,
+                    labelRes = R.string.nav_library,
+                    a11yLabelRes = R.string.downloads_history,
+                    selectedIcon = Icons.Filled.VideoLibrary,
+                    unselectedIcon = Icons.Outlined.VideoLibrary,
+                ),
+                BottomNavDestination(
+                    route = Route.TASK_LIST,
+                    labelRes = R.string.nav_tasks,
+                    a11yLabelRes = R.string.running_tasks,
+                    selectedIcon = Icons.Filled.Terminal,
+                    unselectedIcon = Icons.Outlined.Terminal,
+                    badgeCount = runningTaskCount,
+                ),
+                BottomNavDestination(
+                    route = Route.SETTINGS_PAGE,
+                    labelRes = R.string.nav_settings,
+                    a11yLabelRes = R.string.settings,
+                    selectedIcon = Icons.Filled.Settings,
+                    unselectedIcon = Icons.Outlined.Settings,
+                ),
+            )
+        }
+
+    val barContainerColor =
+        when {
+            glassEnabled && isDark -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
+            glassEnabled && !isDark -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f)
+            isDark -> MaterialTheme.colorScheme.surfaceContainer
+            else -> MaterialTheme.colorScheme.surfaceContainerLowest
+        }
+
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .shadow(
+                        elevation = if (glassEnabled) 14.dp else 8.dp,
+                        shape = pillShape,
+                        ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f),
+                        spotColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.16f),
+                    )
+                    .cinematicGlass(
+                        cornerRadius = 28.dp,
+                        backgroundColor = barContainerColor,
+                        accentGlowAlpha = 0.12f,
+                    )
+                    .padding(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            destinations.forEach { dest ->
+                val activeTarget = currentRoute ?: currentTopDestination
+                val isSelected =
+                    if (dest.route == Route.SETTINGS_PAGE) {
+                        activeTarget == Route.SETTINGS_PAGE || activeTarget == Route.SETTINGS
+                    } else {
+                        activeTarget == dest.route
+                    }
+                GlassBottomNavItem(
+                    destination = dest,
+                    isSelected = isSelected,
+                    onClick = {
+                        view.slightHapticFeedback()
+                        val targetRoute =
+                            if (dest.route == Route.SETTINGS_PAGE) Route.SETTINGS else dest.route
+                        onNavigateToRoute(targetRoute)
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassBottomNavItem(
+    destination: BottomNavDestination,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val indicatorWidth by
+        animateDpAsState(
+            targetValue = if (isSelected) 54.dp else 0.dp,
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "navIndicatorWidth",
+        )
+    val contentColor by
+        animateColorAsState(
+            targetValue =
+                if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            animationSpec = tween(durationMillis = 180),
+            label = "navItemContent",
+        )
+    val labelColor by
+        animateColorAsState(
+            targetValue =
+                if (isSelected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            animationSpec = tween(durationMillis = 180),
+            label = "navItemLabel",
+        )
+
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Column(
+        modifier =
+            modifier
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(22.dp))
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(bounded = true),
+                    role = Role.Tab,
+                    onClick = onClick,
+                ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            modifier = Modifier.height(30.dp).width(58.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (indicatorWidth > 2.dp) {
+                Box(
+                    modifier =
+                        Modifier
+                            .width(indicatorWidth)
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f))
+                )
+            }
+            val iconVector =
+                if (isSelected) destination.selectedIcon else destination.unselectedIcon
+            if (destination.badgeCount > 0) {
+                BadgedBox(
+                    badge = {
+                        Badge(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ) {
+                            Text(
+                                text =
+                                    if (destination.badgeCount > 99) "99+"
+                                    else destination.badgeCount.toString(),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                            )
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = iconVector,
+                        contentDescription = stringResource(destination.a11yLabelRes),
+                        tint = contentColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            } else {
+                Icon(
+                    imageVector = iconVector,
+                    contentDescription = stringResource(destination.a11yLabelRes),
+                    tint = contentColor,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = stringResource(destination.labelRes),
+            style =
+                MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+            color = labelColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

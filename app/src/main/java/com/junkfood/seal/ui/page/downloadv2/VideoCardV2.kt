@@ -337,10 +337,14 @@ fun VideoCardV2(
     onButtonClick: () -> Unit,
 ) {
     val isDark = LocalDarkTheme.current.isDarkTheme()
+    val glassEnabled = com.junkfood.seal.ui.common.LocalGlassEffects.current
     val containerColor =
-        if (isSelected) MaterialTheme.colorScheme.secondaryContainer
-        else MaterialTheme.colorScheme.run {
-            if (isDark) surfaceContainer else surfaceContainerLowest
+        when {
+            isSelected -> MaterialTheme.colorScheme.secondaryContainer
+            glassEnabled && isDark -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f)
+            glassEnabled && !isDark -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f)
+            isDark -> MaterialTheme.colorScheme.surfaceContainer
+            else -> MaterialTheme.colorScheme.surfaceContainerLowest
         }
     val contentColor =
         if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer
@@ -354,6 +358,8 @@ fun VideoCardV2(
         shape = MaterialTheme.shapes.large,
         border = when {
             isSelected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+            glassEnabled && isDark -> BorderStroke(0.85.dp, Color.White.copy(alpha = 0.14f))
+            glassEnabled && !isDark -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
             !isDark -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
             else -> null
         },

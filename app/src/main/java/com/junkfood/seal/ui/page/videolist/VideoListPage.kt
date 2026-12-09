@@ -13,7 +13,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -76,6 +79,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -93,6 +97,7 @@ import com.junkfood.seal.database.backup.BackupUtil.BackupDestination.Clipboard
 import com.junkfood.seal.database.backup.BackupUtil.BackupDestination.File
 import com.junkfood.seal.database.backup.BackupUtil.toJsonString
 import com.junkfood.seal.database.backup.BackupUtil.toURLListString
+import com.junkfood.seal.ui.common.LocalBottomNavBarPadding
 import com.junkfood.seal.database.objects.DownloadedVideoInfo
 import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
 import com.junkfood.seal.ui.common.LocalWindowWidthState
@@ -465,7 +470,7 @@ fun VideoListPage(
                 enter = expandVertically(),
                 exit = shrinkVertically(),
             ) {
-                BottomAppBar(modifier = Modifier) {
+                BottomAppBar(modifier = Modifier.padding(bottom = LocalBottomNavBarPadding.current)) {
                     val selectAllText = stringResource(R.string.select_all)
                     TriStateCheckbox(
                         modifier = Modifier.semantics { this.contentDescription = selectAllText },
@@ -541,11 +546,18 @@ fun VideoListPage(
                 else -> 1
             }
         val span: (LazyGridItemSpanScope) -> GridItemSpan = { GridItemSpan(cellCount) }
+        val bottomNavPadding = LocalBottomNavBarPadding.current
         LazyVerticalGrid(
             columns = GridCells.Fixed(cellCount),
             modifier = Modifier,
             state = lazyGridState,
-            contentPadding = innerPadding,
+            contentPadding =
+                PaddingValues(
+                    start = innerPadding.calculateStartPadding(LocalLayoutDirection.current),
+                    top = innerPadding.calculateTopPadding(),
+                    end = innerPadding.calculateEndPadding(LocalLayoutDirection.current),
+                    bottom = innerPadding.calculateBottomPadding() + bottomNavPadding + 16.dp,
+                ),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(if (viewState.isGridView) 4.dp else 0.dp),
         ) {

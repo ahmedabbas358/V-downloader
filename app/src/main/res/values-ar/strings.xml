@@ -930,4 +930,18 @@
     <string name="notif_perm_background_warning">يتوقف التنزيل تلقائياً عند مغادرة التطبيق لأن إذن الإشعارات للعمل في الخلفية غير ممنوح.</string>
     <string name="grant_permission">منح الإذن</string>
     <string name="quick_download_requires_perm">تم منع التحميل في الخلفية: يتطلب العمل خارج التطبيق منح إذن الإشعارات.</string>
+    <string name="glass_effects">واجهة زجاجية متطورة (Glassmorphism)</string>
+    <string name="glass_effects_desc">بطاقات شفافة بتأثيرات الزجاج المصقول، إطارات مضيئة، وشريط تنقل سفلي زجاجي</string>
+    <string name="cinema_theme_preset">أنماط الثيمات السينمائية</string>
+    <string name="cinema_theme_preset_desc">مجموعات ألوان سينمائية متباينة بإضاءة محيطة متناغمة</string>
+    <string name="theme_preset_adaptive">تلقائي / الافتراضي</string>
+    <string name="theme_preset_midnight_cinema">سينما منتصف الليل</string>
+    <string name="theme_preset_emerald_frost">صقيع الزمرد</string>
+    <string name="theme_preset_crimson_studio">استوديو القرمزي</string>
+    <string name="theme_preset_amethyst_aurora">شفق الجمشت</string>
+    <string name="nav_queue">الانتظار</string>
+    <string name="nav_hub">المنصات</string>
+    <string name="nav_library">المكتبة</string>
+    <string name="nav_tasks">المهام</string>
+    <string name="nav_settings">الإعدادات</string>
 </resources>

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -19,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.common.LocalAmbientLighting
 import com.junkfood.seal.ui.common.LocalDarkTheme
+import com.junkfood.seal.ui.common.LocalGlassEffects
 import com.junkfood.seal.ui.common.LocalYouTubeTheme
 import com.junkfood.seal.ui.component.BackButton
 import com.junkfood.seal.ui.component.PreferenceSingleChoiceItem
@@ -105,6 +107,16 @@ fun DarkThemePreferences(onNavigateBack: () -> Unit) {
                         icon = Icons.Outlined.AutoAwesome,
                         isChecked = isAmbientLighting,
                         onClick = { PreferenceUtil.switchAmbientLighting() },
+                    )
+                }
+                item {
+                    val isGlassEffects = LocalGlassEffects.current
+                    PreferenceSwitchVariant(
+                        title = stringResource(R.string.glass_effects),
+                        description = stringResource(R.string.glass_effects_desc),
+                        icon = Icons.Outlined.BlurOn,
+                        isChecked = isGlassEffects,
+                        onClick = { PreferenceUtil.switchGlassEffects() },
                     )
                 }
             }

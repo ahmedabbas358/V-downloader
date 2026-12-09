@@ -28,23 +28,40 @@ import com.junkfood.seal.util.SUBTITLE_LANGUAGE
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 /**
  * SubtitleDownloader
  *
  * Implements high-speed, multi-strategy downloading and stream-level extraction of subtitle tracks.
  * Key strategies:
- * 1. Direct CDN HTTP Streaming Download when format URLs are available.
+ * 1. Direct CDN HTTP Streaming Download when format URLs are available (pooled OkHttpClient).
  * 2. Specialized yt-dlp execution (--skip-download, direct subtitle extraction) with client fallbacks.
  * 3. Atomic file writes and deep syntax validation.
  */
 object SubtitleDownloader {
 
     private const val TAG = "SubtitleDownloader"
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .writeTimeout(8, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
 
     suspend fun downloadSelectedTracks(
         url: String,
@@ -154,25 +171,37 @@ object SubtitleDownloader {
                 val tracksWithUrls = missingTracks.filter { it.directUrl != null || it.formats.any { f -> f.url.isNotBlank() } }
                 if (tracksWithUrls.size == missingTracks.size) {
                     onProgress(SubtitleProgress.Downloading(missingTracks.joinToString(",") { it.languageCode }, 0.5f))
-                    var allDirectOk = true
-                    for (track in missingTracks) {
-                        val downloadedFile = downloadTrackDirectlyViaHttp(
-                            track = track,
-                            tempWorkDir = tempWorkDir,
-                            videoId = videoId,
-                            useCookies = preferences.cookies,
-                        )
-                        if (downloadedFile != null && SubtitleValidator.validateFile(downloadedFile).isSuccess) {
-                            directDownloadedTempFiles.add(downloadedFile)
-                        } else {
-                            allDirectOk = false
-                            break
+                    val downloadedResults =
+                        coroutineScope {
+                            missingTracks
+                                .map { track ->
+                                    async {
+                                        val downloadedFile =
+                                            downloadTrackDirectlyViaHttp(
+                                                track = track,
+                                                tempWorkDir = tempWorkDir,
+                                                videoId = videoId,
+                                                useCookies = preferences.cookies,
+                                            )
+                                        if (
+                                            downloadedFile != null &&
+                                                SubtitleValidator.validateFile(downloadedFile).isSuccess
+                                        ) {
+                                            downloadedFile
+                                        } else {
+                                            downloadedFile?.delete()
+                                            null
+                                        }
+                                    }
+                                }
+                                .awaitAll()
                         }
-                    }
-                    if (allDirectOk && directDownloadedTempFiles.size == missingTracks.size) {
+                    val successfulFiles = downloadedResults.filterNotNull()
+                    if (successfulFiles.size == missingTracks.size) {
+                        directDownloadedTempFiles.addAll(successfulFiles)
                         directDownloadSucceeded = true
                     } else {
-                        directDownloadedTempFiles.forEach { it.delete() }
+                        successfulFiles.forEach { it.delete() }
                         directDownloadedTempFiles.clear()
                     }
                 }
@@ -190,6 +219,7 @@ object SubtitleDownloader {
 
                     val request = YoutubeDLRequest(url).apply {
                         addOption("--skip-download")
+                        addOption("--ignore-no-formats-error")
                         addOption("--no-playlist")
                         addOption("--no-mtime")
                         addOption("--force-overwrites")
@@ -198,7 +228,7 @@ object SubtitleDownloader {
                         if (hasAutoTrack) addOption("--write-auto-subs")
 
                         addOption("--sub-langs", targetLangs)
-                        addOption("--sub-format", "best/vtt/srt/ass/lrc/srv3/srv2/srv1")
+                        addOption("--sub-format", "vtt/srt/best/ass/lrc/srv3/srv2/srv1")
 
                         // Client strategy
                         val extractorArgs = YoutubeClientStrategy.buildExtractorArgs(
@@ -224,7 +254,7 @@ object SubtitleDownloader {
                         if (preferences.proxy) {
                             NetworkOptionBuilder.applyProxy(this, preferences.proxyUrl)
                         }
-                        NetworkOptionBuilder.applyNetworkResilience(this, preferences.forceIpv4, preferences.debug)
+                        NetworkOptionBuilder.applyNetworkResilience(this, preferences.forceIpv4, preferences.debug, isInfoFetch = true)
 
                         // Output to temp working directory in cacheDir
                         addOption("-P", tempWorkDir.absolutePath)
@@ -390,6 +420,7 @@ object SubtitleDownloader {
                 ): YoutubeDLRequest =
                     YoutubeDLRequest(url).apply {
                         addOption("--skip-download")
+                        addOption("--ignore-no-formats-error")
                         addOption("--no-playlist")
                         addOption("--no-mtime")
                         addOption("--force-overwrites")
@@ -398,8 +429,13 @@ object SubtitleDownloader {
                             addOption("--write-auto-subs")
                         }
                         addOption("--sub-langs", subLangs)
-                        addOption("--sub-format", "best/vtt/srt/ass/lrc/srv3/srv2/srv1")
-                        if (targetFormatStr.isNotEmpty()) {
+                        addOption("--sub-format", "vtt/srt/best/ass/lrc/srv3/srv2/srv1")
+                        // Prefer pure-Kotlin SubtitleConverter for SRT/VTT to avoid invoking FFmpeg inside yt-dlp
+                        val requiresExternalConvert =
+                            targetFormatStr.isNotEmpty() &&
+                                configuredTargetFormat != SubtitleOutputFormat.SRT &&
+                                configuredTargetFormat != SubtitleOutputFormat.VTT
+                        if (requiresExternalConvert) {
                             addOption("--convert-subs", targetFormatStr)
                         }
                         addOption("--add-header", "Accept-Language: " + SubtitleOptionBuilder.buildAcceptLanguageHeader(rawLang))
@@ -412,8 +448,10 @@ object SubtitleDownloader {
                         )
                         addOption("--extractor-args", extractorArgs)
 
-                        FFmpegManager.getFFmpegExecutable(appContext)?.let { ffmpegFile ->
-                            addOption("--ffmpeg-location", ffmpegFile.absolutePath)
+                        if (requiresExternalConvert) {
+                            FFmpegManager.getFFmpegExecutable(appContext)?.let { ffmpegFile ->
+                                addOption("--ffmpeg-location", ffmpegFile.absolutePath)
+                            }
                         }
 
                         if (preferences.cookies) {
@@ -427,7 +465,7 @@ object SubtitleDownloader {
                         if (preferences.proxy) {
                             NetworkOptionBuilder.applyProxy(this, preferences.proxyUrl)
                         }
-                        NetworkOptionBuilder.applyNetworkResilience(this, preferences.forceIpv4, preferences.debug)
+                        NetworkOptionBuilder.applyNetworkResilience(this, preferences.forceIpv4, preferences.debug, isInfoFetch = true)
 
                         addOption("-P", tempWorkDir.absolutePath)
                         addOption("-o", OutputTemplateBuilder.BASENAME)
@@ -863,7 +901,7 @@ object SubtitleDownloader {
             )
         }
 
-    private fun downloadTrackDirectlyViaHttp(
+    private suspend fun downloadTrackDirectlyViaHttp(
         track: SubtitleTrack,
         tempWorkDir: File,
         videoId: String,
@@ -895,29 +933,29 @@ object SubtitleDownloader {
                 null
             }
 
+        val requestBuilder = Request.Builder()
+            .url(targetUrl)
+            .header("User-Agent", NetworkOptionBuilder.MODERN_BROWSER_USER_AGENT)
+            .header("Accept-Language", SubtitleOptionBuilder.buildAcceptLanguageHeader(track.languageCode))
+        if (targetUrl.contains("youtube.com", ignoreCase = true) || targetUrl.contains("youtu.be", ignoreCase = true)) {
+            requestBuilder
+                .header("Referer", "https://www.youtube.com/")
+                .header("Origin", "https://www.youtube.com")
+        }
+        if (!cookieHeader.isNullOrBlank()) {
+            requestBuilder.header("Cookie", cookieHeader)
+        }
+        val httpRequest = requestBuilder.build()
+
         for (attempt in 1..2) {
             var shouldRetry = false
             try {
-                val urlObj = java.net.URL(targetUrl)
-                val conn = urlObj.openConnection() as java.net.HttpURLConnection
-                try {
-                    conn.connectTimeout = 10_000
-                    conn.readTimeout = 15_000
-                    conn.instanceFollowRedirects = true
-                    conn.setRequestProperty("User-Agent", NetworkOptionBuilder.MODERN_BROWSER_USER_AGENT)
-                    conn.setRequestProperty("Accept-Language", SubtitleOptionBuilder.buildAcceptLanguageHeader(track.languageCode))
-                    if (targetUrl.contains("youtube.com", ignoreCase = true) || targetUrl.contains("youtu.be", ignoreCase = true)) {
-                        conn.setRequestProperty("Referer", "https://www.youtube.com/")
-                        conn.setRequestProperty("Origin", "https://www.youtube.com")
-                    }
-                    if (!cookieHeader.isNullOrBlank()) {
-                        conn.setRequestProperty("Cookie", cookieHeader)
-                    }
-                    conn.connect()
-                    val code = conn.responseCode
-                    if (code == 200) {
+                httpClient.newCall(httpRequest).execute().use { response ->
+                    val code = response.code
+                    if (response.isSuccessful) {
+                        val body = response.body ?: return null
                         partFile.delete()
-                        conn.inputStream.use { input ->
+                        body.byteStream().use { input ->
                             partFile.outputStream().use { output ->
                                 input.copyTo(output)
                                 output.fd.sync()
@@ -932,8 +970,6 @@ object SubtitleDownloader {
                     }
                     Log.w(TAG, "Direct HTTP subtitle download HTTP $code for ${track.languageCode} (attempt $attempt)")
                     shouldRetry = (code == 429 || code >= 500) && attempt < 2
-                } finally {
-                    conn.disconnect()
                 }
             } catch (e: Exception) {
                 partFile.delete()
@@ -941,11 +977,7 @@ object SubtitleDownloader {
                 shouldRetry = attempt < 2
             }
             if (shouldRetry) {
-                try {
-                    Thread.sleep(800L)
-                } catch (_: InterruptedException) {
-                    return null
-                }
+                delay(300L)
             }
         }
         return null

@@ -68,6 +68,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.junkfood.seal.R
+import com.junkfood.seal.ui.common.LocalBottomNavBarPadding
+import com.junkfood.seal.ui.common.cinematicGlass
 import com.junkfood.seal.ui.common.hapticClickable
 import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel
 import com.junkfood.seal.util.makeToast
@@ -233,22 +235,25 @@ private fun UniversalExtractorView(
         }
     }
 
+    val bottomNavPadding = LocalBottomNavBarPadding.current
+
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Adaptive(100.dp),
         modifier = Modifier.fillMaxSize().imePadding(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 100.dp),
+        contentPadding = PaddingValues(bottom = 28.dp + bottomNavPadding),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // Universal Extractor Card
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    tonalElevation = 1.dp,
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .cinematicGlass(cornerRadius = 22.dp, accentGlowAlpha = 0.12f),
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color.Transparent,
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

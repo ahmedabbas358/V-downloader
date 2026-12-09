@@ -142,6 +142,7 @@ object DownloadTaskExecutor {
                 playlistIndex = playlistIndex,
                 taskKey = task.id,
                 preferences = task.preferences,
+                applyPresetFormatSelector = !task.preferences.skipDownload,
             )
 
             if (executionRes.isSuccess) {

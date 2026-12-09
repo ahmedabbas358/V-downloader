@@ -83,12 +83,15 @@ import com.junkfood.seal.util.AUDIO_CONVERT
 import com.junkfood.seal.util.AUDIO_FORMAT
 import com.junkfood.seal.util.AUDIO_QUALITY
 import com.junkfood.seal.util.CONVERT_SUBTITLE
+import com.junkfood.seal.util.DEFAULT
 import com.junkfood.seal.util.DownloadType
 import com.junkfood.seal.util.DownloadType.Audio
 import com.junkfood.seal.util.DownloadType.Video
 import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.EXTRACT_AUDIO
 import com.junkfood.seal.util.FORMAT_SELECTION
+import com.junkfood.seal.util.FORMAT_SORTING
+import com.junkfood.seal.util.NOT_SPECIFIED
 import com.junkfood.seal.util.PlaylistResult
 import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
@@ -289,6 +292,7 @@ fun PlaylistSelectionPage(
             onFormatSelect = { format = it },
             onDismissRequest = { showVideoPresetDialog = false },
             onSave = {
+                FORMAT_SORTING.updateBoolean(false)
                 VIDEO_FORMAT.updateInt(format)
                 VIDEO_QUALITY.updateInt(res)
                 preferences = DownloadUtil.DownloadPreferences.createFromPreferences()
@@ -321,11 +325,15 @@ fun PlaylistSelectionPage(
             onPreferredSelect = { preferredFormat = it },
             onDismissRequest = { showAudioPresetDialog = false },
             onSave = {
-                AUDIO_QUALITY.updateInt(quality)
+                FORMAT_SORTING.updateBoolean(false)
+                val effectiveQuality = if (customPreset) quality else NOT_SPECIFIED
+                val effectiveFormat = if (customPreset) preferredFormat else DEFAULT
+                val effectiveConvert = if (customPreset) convertAudio else false
+                AUDIO_QUALITY.updateInt(effectiveQuality)
                 USE_CUSTOM_AUDIO_PRESET.updateBoolean(customPreset)
                 AUDIO_CONVERSION_FORMAT.updateInt(conversionFmt)
-                AUDIO_CONVERT.updateBoolean(convertAudio)
-                AUDIO_FORMAT.updateInt(preferredFormat)
+                AUDIO_CONVERT.updateBoolean(effectiveConvert)
+                AUDIO_FORMAT.updateInt(effectiveFormat)
                 preferences = DownloadUtil.DownloadPreferences.createFromPreferences()
                     .copy(forceRedownload = preferences.forceRedownload)
             },

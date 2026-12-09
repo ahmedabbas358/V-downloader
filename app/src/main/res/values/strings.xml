@@ -916,4 +916,18 @@
     <string name="notif_perm_background_warning">Downloads pause automatically when you leave the app because background notification permission is not granted.</string>
     <string name="grant_permission">Grant permission</string>
     <string name="quick_download_requires_perm">Background download blocked: notification permission is required to download outside the app.</string>
+    <string name="glass_effects">Frosted Glassmorphism UI</string>
+    <string name="glass_effects_desc">Translucent frosted glass cards, specular highlights, and floating glass navigation bar</string>
+    <string name="cinema_theme_preset">Cinematic Theme Style</string>
+    <string name="cinema_theme_preset_desc">Curated high-contrast studio and ambient cinema color palettes</string>
+    <string name="theme_preset_adaptive">Adaptive / Default</string>
+    <string name="theme_preset_midnight_cinema">Midnight Cinema</string>
+    <string name="theme_preset_emerald_frost">Emerald Frost</string>
+    <string name="theme_preset_crimson_studio">Crimson Studio</string>
+    <string name="theme_preset_amethyst_aurora">Amethyst Aurora</string>
+    <string name="nav_queue">Queue</string>
+    <string name="nav_hub">Hub</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_tasks">Tasks</string>
+    <string name="nav_settings">Settings</string>
 </resources>

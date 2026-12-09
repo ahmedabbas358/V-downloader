@@ -332,10 +332,16 @@ fun DownloadFormatPreferences(onNavigateBack: () -> Unit, navigateToSubtitlePage
         },
     )
     if (showAudioFormatDialog) {
-        AudioFormatDialog { showAudioFormatDialog = false }
+        AudioFormatDialog {
+            isFormatSortingEnabled = false
+            showAudioFormatDialog = false
+        }
     }
     if (showAudioQualityDialog) {
-        AudioQualityDialog { showAudioQualityDialog = false }
+        AudioQualityDialog {
+            isFormatSortingEnabled = false
+            showAudioQualityDialog = false
+        }
     }
     if (showAudioConvertDialog) {
         AudioConversionDialog(
@@ -352,6 +358,8 @@ fun DownloadFormatPreferences(onNavigateBack: () -> Unit, navigateToSubtitlePage
             videoQuality = videoQuality,
             onDismissRequest = { showVideoQualityDialog = false },
         ) {
+            FORMAT_SORTING.updateBoolean(false)
+            isFormatSortingEnabled = false
             videoQuality = it
             VIDEO_QUALITY.updateInt(it)
         }
@@ -361,6 +369,8 @@ fun DownloadFormatPreferences(onNavigateBack: () -> Unit, navigateToSubtitlePage
             videoFormatPreference = videoFormat,
             onDismissRequest = { showVideoFormatDialog = false },
         ) {
+            FORMAT_SORTING.updateBoolean(false)
+            isFormatSortingEnabled = false
             PreferenceUtil.encodeInt(VIDEO_FORMAT, it)
             videoFormat = it
         }

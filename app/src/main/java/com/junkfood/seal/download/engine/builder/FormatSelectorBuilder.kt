@@ -1,6 +1,7 @@
 package com.junkfood.seal.download.engine.builder
 
 import androidx.annotation.CheckResult
+import com.junkfood.seal.util.DEFAULT
 import com.junkfood.seal.util.DownloadUtil.DownloadPreferences
 import com.junkfood.seal.util.FORMAT_COMPATIBILITY
 import com.junkfood.seal.util.FORMAT_QUALITY
@@ -8,6 +9,7 @@ import com.junkfood.seal.util.HIGH
 import com.junkfood.seal.util.LOW
 import com.junkfood.seal.util.M4A
 import com.junkfood.seal.util.MEDIUM
+import com.junkfood.seal.util.NOT_SPECIFIED
 import com.junkfood.seal.util.OPUS
 import com.junkfood.seal.util.ULTRA_LOW
 import com.junkfood.seal.util.connectWithDelimiter
@@ -101,17 +103,35 @@ object FormatSelectorBuilder {
      *   7 = Worst
      */
     fun buildResolutionSelector(resolution: Int): String {
-        return when (resolution) {
-            1 -> "bv*[height<=2160]+ba/b[height<=2160]/bv*+ba/b/best"
-            2 -> "bv*[height<=1440]+ba/b[height<=1440]/bv*+ba/b/best"
-            3 -> "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b/best"
-            4 -> "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b/best"
-            5 -> "bv*[height<=480]+ba/b[height<=480]/bv*+ba/b/best"
-            6 -> "bv*[height<=360]+ba/b[height<=360]/bv*+ba/b/best"
-            7 -> "wv*+wa/w/b/best"
-            else -> "bv*+ba/b"
-        }
+        val maxDim =
+            when (resolution) {
+                1 -> 2160
+                2 -> 1440
+                3 -> 1080
+                4 -> 720
+                5 -> 480
+                6 -> 360
+                7 -> return "wv*+wa/w/b/best"
+                else -> return "bv*+ba/b"
+            }
+        return buildOrientationAwareSelector(maxDim)
     }
+
+    private fun buildOrientationAwareSelector(maxDim: Int): String =
+        listOf(
+                "bv*[aspect_ratio>=1][height<=$maxDim]+ba",
+                "bv*[aspect_ratio<1][width<=$maxDim]+ba",
+                "b[aspect_ratio>=1][height<=$maxDim]",
+                "b[aspect_ratio<1][width<=$maxDim]",
+                "bv*[height<=$maxDim]+ba",
+                "bv*[width<=$maxDim]+ba",
+                "b[height<=$maxDim]",
+                "b[width<=$maxDim]",
+                "bv*+ba",
+                "b",
+                "best",
+            )
+            .joinToString("/")
 
     /**
      * Builds a format selector for playlist items with a maximum height constraint.
@@ -130,7 +150,9 @@ object FormatSelectorBuilder {
     @CheckResult
     fun toAudioFormatSorter(preferences: DownloadPreferences): String =
         preferences.run {
-            if (!useCustomAudioPreset) return@run ""
+            if (!useCustomAudioPreset && audioFormat == DEFAULT && audioQuality == NOT_SPECIFIED) {
+                return@run ""
+            }
             val format =
                 when (audioFormat) {
                     M4A -> "acodec:aac"
@@ -173,11 +195,7 @@ object FormatSelectorBuilder {
                     7 -> "+res"
                     else -> ""
                 }
-            val sorter = if (videoFormat == FORMAT_COMPATIBILITY) {
-                connectWithDelimiter(format, res, delimiter = ",")
-            } else {
-                connectWithDelimiter(res, format, delimiter = ",")
-            }
+            val sorter = connectWithDelimiter(res, format, delimiter = ",")
             return@run sorter
         }
 

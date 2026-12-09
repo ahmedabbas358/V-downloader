@@ -1,6 +1,11 @@
 package com.junkfood.seal.ui.page
 
 import android.webkit.CookieManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -12,6 +17,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.unit.sp
@@ -43,11 +50,16 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.navigation
 import com.junkfood.seal.App
+import com.junkfood.seal.CustomCommandRunner
 import com.junkfood.seal.R
 import com.junkfood.seal.download.DownloaderV2
+import com.junkfood.seal.download.Task
 import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
+import com.junkfood.seal.ui.common.LocalBottomNavBarPadding
 import com.junkfood.seal.ui.common.LocalWindowWidthState
 import com.junkfood.seal.ui.common.Route
+import com.junkfood.seal.ui.component.GlassBottomNavigationBar
+import com.junkfood.seal.ui.theme.CinematicAmbientBackdrop
 import com.junkfood.seal.ui.common.animatedComposable
 import com.junkfood.seal.ui.common.animatedComposableVariant
 import com.junkfood.seal.ui.common.arg
@@ -110,6 +122,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
     val view = LocalView.current
     val windowWidth = LocalWindowWidthState.current
     val sheetState by dialogViewModel.sheetStateFlow.collectAsStateWithLifecycle()
+    val sheetValue by dialogViewModel.sheetValueFlow.collectAsStateWithLifecycle()
     val cookiesViewModel: CookiesViewModel = koinViewModel()
     val downloader: DownloaderV2 = koinInject()
     val permissionGate = rememberDownloadPermissionGate(
@@ -208,86 +221,110 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
         }
     }
 
+    val navigateToTopDestination: (String) -> Unit = { route ->
+        val activeRoute = navController.currentDestination?.route
+        val isAlreadyAtTarget =
+            activeRoute == route ||
+                (route == Route.SETTINGS && activeRoute == Route.SETTINGS_PAGE)
+        if (!isAlreadyAtTarget) {
+            runCatching {
+                if (
+                    route == Route.SETTINGS &&
+                        navController.currentBackStackEntry?.destination?.parent?.route == Route.SETTINGS
+                ) {
+                    navController.popBackStack(Route.SETTINGS_PAGE, inclusive = false)
+                } else {
+                    val isTopLevel = route in TopDestinations
+                    navController.navigate(route) {
+                        launchSingleTop = true
+                        if (isTopLevel) {
+                            restoreState = true
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val isTopRoute = currentRoute in TopDestinations
+    val showBottomNav =
+        windowWidth != WindowWidthSizeClass.Expanded &&
+            isTopRoute &&
+            drawerState.targetValue != DrawerValue.Open &&
+            sheetValue != DownloadDialogViewModel.SheetValue.Expanded
+
+    val taskStateMap = downloader.getTaskStateMap()
+    val activeDownloadCount =
+        taskStateMap.count { (_, taskState) ->
+            taskState.downloadState is Task.DownloadState.Running ||
+                taskState.downloadState is Task.DownloadState.FetchingInfo
+        }
+    val runningTaskCount =
+        CustomCommandRunner.mutableTaskList.values.count {
+            it.state is CustomCommandRunner.CustomCommandTask.State.Running
+        }
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            BackHandler(enabled = drawerState.isOpen) {
-                scope.launch { runCatching { drawerState.close() } }
-            }
-            NavigationDrawer(
-            windowWidth = windowWidth,
-            drawerState = drawerState,
-            currentRoute = currentRoute,
-            currentTopDestination = currentTopDestination,
-            showQuickSettings = true,
-            gesturesEnabled = currentRoute == Route.HOME || currentRoute == Route.SOCIAL_HUB,
-            onDismissRequest = { runCatching { drawerState.close() } },
-            onNavigateToRoute = { route ->
-                val activeRoute = navController.currentDestination?.route
-                val isAlreadyAtTarget =
-                    activeRoute == route ||
-                        (route == Route.SETTINGS && activeRoute == Route.SETTINGS_PAGE)
-                if (!isAlreadyAtTarget) {
-                    runCatching {
-                        if (
-                            route == Route.SETTINGS &&
-                                navController.currentBackStackEntry?.destination?.parent?.route == Route.SETTINGS
-                        ) {
-                            navController.popBackStack(Route.SETTINGS_PAGE, inclusive = false)
-                        } else {
-                            val isTopLevel = route in TopDestinations
-                            navController.navigate(route) {
-                                launchSingleTop = true
-                                if (isTopLevel) {
-                                    restoreState = true
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+        CinematicAmbientBackdrop(modifier = Modifier.fillMaxSize()) {
+            CompositionLocalProvider(
+                LocalBottomNavBarPadding provides if (showBottomNav) 76.dp else 0.dp
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    BackHandler(enabled = drawerState.isOpen) {
+                        scope.launch { runCatching { drawerState.close() } }
+                    }
+                    NavigationDrawer(
+                        windowWidth = windowWidth,
+                        drawerState = drawerState,
+                        currentRoute = currentRoute,
+                        currentTopDestination = currentTopDestination,
+                        showQuickSettings = true,
+                        gesturesEnabled = currentRoute == Route.HOME || currentRoute == Route.SOCIAL_HUB,
+                        onDismissRequest = { runCatching { drawerState.close() } },
+                        onNavigateToRoute = navigateToTopDestination,
+                        footer = {
+                            Surface(
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = if (versionReport.startsWith("v", ignoreCase = true)) versionReport else "v$versionReport",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Surface(
+                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Text(
+                                            text = "Ready",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
                                     }
                                 }
                             }
-                        }
-                    }
-                }
-            },
-            footer = {
-                Surface(
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        },
                     ) {
-                        Text(
-                            text = if (versionReport.startsWith("v", ignoreCase = true)) versionReport else "v$versionReport",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Surface(
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer
+                        NavHost(
+                            modifier = Modifier.align(Alignment.Center),
+                            navController = navController,
+                            startDestination = Route.HOME,
                         ) {
-                            Text(
-                                text = "Ready",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-            },
-        ) {
-            NavHost(
-                modifier = Modifier.align(Alignment.Center),
-                navController = navController,
-                startDestination = Route.HOME,
-            ) {
                 animatedComposable(Route.HOME) {
                     DownloadPageV2(
                         dialogViewModel = dialogViewModel,
@@ -391,20 +428,36 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 )
             }
 
-            AppUpdater()
-            YtdlpUpdater()
+                    AppUpdater()
+                    YtdlpUpdater()
+                }
+                AnimatedVisibility(
+                    visible = showBottomNav,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                ) {
+                    GlassBottomNavigationBar(
+                        currentRoute = currentRoute,
+                        currentTopDestination = currentTopDestination,
+                        activeDownloadCount = activeDownloadCount,
+                        runningTaskCount = runningTaskCount,
+                        onNavigateToRoute = navigateToTopDestination,
+                    )
+                }
+            }
         }
 
         var preferences by remember {
             mutableStateOf(DownloadUtil.DownloadPreferences.createFromPreferences())
         }
-        val sheetValue by dialogViewModel.sheetValueFlow.collectAsStateWithLifecycle()
         val state by dialogViewModel.sheetStateFlow.collectAsStateWithLifecycle()
         val selectionState by dialogViewModel.selectionStateFlow.collectAsStateWithLifecycle()
         var showDialog by remember { mutableStateOf(false) }
         val dialogSheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
     
-        LaunchedEffect(sheetValue) {
+        val configureUrlKey = (state as? DownloadDialogViewModel.SheetState.Configure)?.urlList
+        LaunchedEffect(sheetValue, configureUrlKey) {
             if (sheetValue == DownloadDialogViewModel.SheetValue.Expanded) {
                 preferences = DownloadUtil.DownloadPreferences.createFromPreferences()
                 showDialog = true

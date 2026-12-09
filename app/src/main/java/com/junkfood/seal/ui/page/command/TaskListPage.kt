@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -65,6 +68,7 @@ import com.junkfood.seal.CustomCommandRunner
 import com.junkfood.seal.R
 import com.junkfood.seal.database.objects.CommandTemplate
 import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
+import com.junkfood.seal.ui.common.LocalBottomNavBarPadding
 import com.junkfood.seal.ui.common.intState
 import com.junkfood.seal.ui.component.BackButton
 import com.junkfood.seal.ui.component.ClearButton
@@ -99,6 +103,8 @@ fun TaskListPage(onNavigateBack: () -> Unit, onNavigateToDetail: (Int) -> Unit) 
             initialValue = ModalBottomSheetValue.Hidden,
         )
 
+    val bottomNavPadding = LocalBottomNavBarPadding.current
+
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -123,7 +129,7 @@ fun TaskListPage(onNavigateBack: () -> Unit, onNavigateToDetail: (Int) -> Unit) 
                         sheetState.show()
                     }
                 },
-                modifier = Modifier.padding(vertical = 18.dp, horizontal = 6.dp),
+                modifier = Modifier.padding(bottom = bottomNavPadding).padding(vertical = 18.dp, horizontal = 6.dp),
             ) {
                 Icon(Icons.Outlined.Add, stringResource(id = R.string.new_task))
             }
@@ -131,8 +137,14 @@ fun TaskListPage(onNavigateBack: () -> Unit, onNavigateToDetail: (Int) -> Unit) 
     ) { paddings ->
         val clipboardManager = LocalClipboardManager.current
         LazyColumn(
-            modifier = Modifier.padding(paddings),
-            contentPadding = PaddingValues(24.dp),
+            modifier = Modifier,
+            contentPadding =
+                PaddingValues(
+                    start = paddings.calculateStartPadding(LocalLayoutDirection.current) + 24.dp,
+                    top = paddings.calculateTopPadding() + 24.dp,
+                    end = paddings.calculateEndPadding(LocalLayoutDirection.current) + 24.dp,
+                    bottom = paddings.calculateBottomPadding() + bottomNavPadding + 88.dp,
+                ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(

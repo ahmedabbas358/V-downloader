@@ -40,10 +40,41 @@ class FormatSelectorBuilderTest {
         // 720p
         val res720p = FormatSelectorBuilder.buildResolutionSelector(4)
         assertTrue("720p selector must include height constraint and audio merge", res720p.contains("height<=720") && res720p.contains("+ba"))
+        assertTrue(
+            "720p selector must include portrait width<=720 fallback before unrestricted best",
+            res720p.contains("width<=720") && res720p.indexOf("width<=720") < res720p.lastIndexOf("/bv*+ba"),
+        )
 
         // Default (Best)
         val resBest = FormatSelectorBuilder.buildResolutionSelector(0)
         assertEquals("bv*+ba/b", resBest)
+    }
+
+    @Test
+    fun testVideoFormatSorterPrioritizesChosenResolutionOverCodec() {
+        val compatPrefs = com.junkfood.seal.util.DownloadUtil.DownloadPreferences.EMPTY.copy(
+            videoFormat = com.junkfood.seal.util.FORMAT_COMPATIBILITY,
+            videoResolution = 4, // 720p
+        )
+        val compatSorter = FormatSelectorBuilder.toVideoFormatSorter(compatPrefs)
+        assertEquals("res:720,proto,vcodec:h264,ext", compatSorter)
+    }
+
+    @Test
+    fun testAudioFormatSorterHonorsExplicitSettingsEvenWithoutCustomFlag() {
+        val bestDefault = com.junkfood.seal.util.DownloadUtil.DownloadPreferences.EMPTY.copy(
+            useCustomAudioPreset = false,
+            audioFormat = com.junkfood.seal.util.DEFAULT,
+            audioQuality = com.junkfood.seal.util.NOT_SPECIFIED,
+        )
+        assertEquals("", FormatSelectorBuilder.toAudioFormatSorter(bestDefault))
+
+        val mediumExplicit = com.junkfood.seal.util.DownloadUtil.DownloadPreferences.EMPTY.copy(
+            useCustomAudioPreset = false,
+            audioFormat = com.junkfood.seal.util.DEFAULT,
+            audioQuality = com.junkfood.seal.util.MEDIUM,
+        )
+        assertEquals("abr~128", FormatSelectorBuilder.toAudioFormatSorter(mediumExplicit))
     }
 
     @Test

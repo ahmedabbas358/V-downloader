@@ -572,11 +572,12 @@ class DownloadQueueManager(
         val maxConcurrent = PreferenceUtil.getMaxConcurrentDownloads().coerceAtLeast(1)
 
         while (taskStateMap.countRunning() < maxConcurrent) {
-            // Subtitles MUST execute strictly one-by-one (concurrency = 1) to avoid YouTube 429 rate limits
+            // Allow up to 2 concurrent subtitle tasks matching RequestCoordinator's controlled pool
             val runningSubtitleCount = taskStateMap.count { (task, state) ->
                 (state.downloadState is Running || state.downloadState is FetchingInfo) &&
                 task.preferences.skipDownload && task.preferences.downloadSubtitle
             }
+            val maxConcurrentSubtitles = maxConcurrent.coerceAtMost(2)
 
             val pendingEntry = taskStateMap.entries
                 .sortedWith(
@@ -594,7 +595,7 @@ class DownloadQueueManager(
                     val isPending = state.downloadState == ReadyWithInfo || state.downloadState == Idle
                     val isSubtitle = task.preferences.skipDownload && task.preferences.downloadSubtitle
                     if (isPending) {
-                        if (isSubtitle && runningSubtitleCount > 0) false else true
+                        if (isSubtitle && runningSubtitleCount >= maxConcurrentSubtitles) false else true
                     } else {
                         false
                     }
@@ -905,12 +906,6 @@ class DownloadQueueManager(
 
                 checkPlaylistCompletion(task)
 
-                // If this is a subtitle playlist task, apply polite pacing delay before the next item to prevent YouTube ban
-                val isSubtitlePlaylist = task.preferences.skipDownload && task.type is TypeInfo.Playlist
-                if (isSubtitlePlaylist) {
-                    delay(SubtitleManager.getAntiBanDelayMs(isRateLimited = false))
-                }
-
                 processQueue()
             }.onFailure { throwable ->
                 if (
@@ -930,22 +925,7 @@ class DownloadQueueManager(
                 retryCountMap[task.id] = retries
 
                 if (task.preferences.skipDownload && task.preferences.downloadSubtitle && isNoSubs) {
-                    if (retries <= 1) {
-                        Log.w(TAG, "No subtitles on first pass for ${task.id}, retrying with alternate discovery before skipping...")
-                        delay(1000L)
-                        val current = taskStateMap[task]
-                        if (
-                            current != null &&
-                                current.downloadState is Running &&
-                                isActive &&
-                                !userCanceledTaskIds.contains(task.id)
-                        ) {
-                            taskStateMap[task] = current.copy(downloadState = ReadyWithInfo)
-                            processQueue()
-                        }
-                        return@onFailure
-                    }
-                    Log.w(TAG, "No subtitles available for task ${task.id} after retry, marking as skipped.")
+                    Log.w(TAG, "No subtitles available for task ${task.id}, marking as skipped.")
                     forceRedownloadTaskIds.remove(task.id)
                     restartedTaskIds.remove(task.id)
                     NotificationUtil.cancelNotification(task.id.hashCode())

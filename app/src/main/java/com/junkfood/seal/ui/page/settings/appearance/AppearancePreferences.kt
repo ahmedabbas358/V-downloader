@@ -2,18 +2,23 @@ package com.junkfood.seal.ui.page.settings.appearance
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -23,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.Contrast
@@ -59,15 +65,20 @@ import com.google.android.material.color.DynamicColors
 import com.junkfood.seal.R
 import com.junkfood.seal.download.Task
 import com.junkfood.seal.ui.common.LocalAmbientLighting
+import com.junkfood.seal.ui.common.LocalCinemaThemePreset
 import com.junkfood.seal.ui.common.LocalDarkTheme
 import com.junkfood.seal.ui.common.LocalDynamicColorSwitch
+import com.junkfood.seal.ui.common.LocalGlassEffects
 import com.junkfood.seal.ui.common.LocalPaletteStyleIndex
 import com.junkfood.seal.ui.common.LocalSeedColor
 import com.junkfood.seal.ui.common.LocalYouTubeTheme
 import com.junkfood.seal.ui.common.Route
+import com.junkfood.seal.ui.common.cinematicGlass
 import com.junkfood.seal.ui.theme.AmbientGlowBox
+import com.junkfood.seal.ui.theme.CinemaThemePresetId
 import com.junkfood.seal.ui.component.BackButton
 import com.junkfood.seal.ui.component.PreferenceItem
+import com.junkfood.seal.ui.component.PreferenceSubtitle
 import com.junkfood.seal.ui.component.PreferenceSwitch
 import com.junkfood.seal.ui.component.PreferenceSwitchWithDivider
 import com.junkfood.seal.ui.page.downloadv2.ActionButton
@@ -126,11 +137,14 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                 val downloadState = Task.DownloadState.Running(Job(), "", 0.8f)
                 AmbientGlowBox(
                     model = image,
-                    modifier = Modifier.fillMaxWidth(),
-                    intensity = 1.0f,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .cinematicGlass(cornerRadius = 26.dp, accentGlowAlpha = 0.14f),
+                    intensity = 1.15f,
                 ) {
                     VideoCardV2(
-                        modifier = Modifier.padding(18.dp).clearAndSetSemantics {},
+                        modifier = Modifier.padding(14.dp).clearAndSetSemantics {},
                         title = stringResource(R.string.video_title_sample_text),
                         uploader = stringResource(R.string.video_creator_sample_text),
                         thumbnailModel = image,
@@ -142,6 +156,7 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                         },
                     ) {}
                 }
+                Spacer(Modifier.height(6.dp))
                 val pageCount = ColorList.size + 1
 
                 val pagerState =
@@ -208,6 +223,16 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                     indicatorSize = 6.dp,
                 )
                 val isYouTubeTheme = LocalYouTubeTheme.current
+                val currentCinemaPreset = LocalCinemaThemePreset.current
+                PreferenceSubtitle(text = stringResource(R.string.cinema_theme_preset))
+                CinemaThemePresetStrip(
+                    selectedPreset = currentCinemaPreset,
+                    isDynamicColorEnabled = LocalDynamicColorSwitch.current,
+                    isYouTubeTheme = isYouTubeTheme,
+                    onSelectPreset = { presetId ->
+                        PreferenceUtil.selectCinemaThemePreset(presetId)
+                    },
+                )
                 PreferenceSwitch(
                     title = stringResource(id = R.string.youtube_theme_title),
                     description = stringResource(id = R.string.youtube_theme_desc),
@@ -222,6 +247,14 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                     icon = Icons.Outlined.AutoAwesome,
                     isChecked = isAmbientLighting,
                     onClick = { PreferenceUtil.switchAmbientLighting() },
+                )
+                val isGlassEffects = LocalGlassEffects.current
+                PreferenceSwitch(
+                    title = stringResource(id = R.string.glass_effects),
+                    description = stringResource(id = R.string.glass_effects_desc),
+                    icon = Icons.Outlined.BlurOn,
+                    isChecked = isGlassEffects,
+                    onClick = { PreferenceUtil.switchGlassEffects() },
                 )
                 if (DynamicColors.isDynamicColorAvailable()) {
                     PreferenceSwitch(
@@ -255,6 +288,87 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
             }
         },
     )
+}
+
+@Composable
+private fun CinemaThemePresetStrip(
+    selectedPreset: Int,
+    isDynamicColorEnabled: Boolean,
+    isYouTubeTheme: Boolean,
+    onSelectPreset: (Int) -> Unit,
+) {
+    val presets = remember {
+        listOf(
+            Triple(CinemaThemePresetId.ADAPTIVE, R.string.theme_preset_adaptive, Pair(Color(0xFF94A3B8), Color(0xFF475569))),
+            Triple(CinemaThemePresetId.MIDNIGHT_CINEMA, R.string.theme_preset_midnight_cinema, Pair(Color(0xFF93C5FD), Color(0xFF1D3B6E))),
+            Triple(CinemaThemePresetId.EMERALD_FROST, R.string.theme_preset_emerald_frost, Pair(Color(0xFF6EE7B7), Color(0xFF114B39))),
+            Triple(CinemaThemePresetId.CRIMSON_STUDIO, R.string.theme_preset_crimson_studio, Pair(Color(0xFFFF8A9B), Color(0xFF631426))),
+            Triple(CinemaThemePresetId.AMETHYST_AURORA, R.string.theme_preset_amethyst_aurora, Pair(Color(0xFFC4B5FD), Color(0xFF3F237D))),
+        )
+    }
+
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(presets, key = { it.first }) { (id, labelRes, swatchPair) ->
+            val isSelected =
+                !isDynamicColorEnabled &&
+                    !isYouTubeTheme &&
+                    selectedPreset == id
+            Surface(
+                onClick = { onSelectPreset(id) },
+                shape = RoundedCornerShape(16.dp),
+                color =
+                    if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                border =
+                    BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color =
+                            if (isSelected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    ),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier.size(20.dp)
+                                .clip(CircleShape)
+                                .background(swatchPair.second)
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier.size(11.dp)
+                                    .align(Alignment.BottomEnd)
+                                    .clip(CircleShape)
+                                    .background(swatchPair.first)
+                        )
+                    }
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.labelLarge,
+                        color =
+                            if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Outlined.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

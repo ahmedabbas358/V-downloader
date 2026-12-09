@@ -17,8 +17,6 @@ import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeCompatibility
 import com.junkfood.seal.util.DownloadUtil.DownloadPreferences
 import com.junkfood.seal.util.VideoInfo
 import com.yausername.youtubedl_android.YoutubeDL
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -69,21 +67,20 @@ class YouTubeSubtitleProvider : SubtitleProvider {
             operationName = "DiscoverSubtitles"
         ) { attempt, clientChain ->
             val effectiveChain = if (attempt == 1) {
+                clientChain
+            } else {
                 listOf(
                     com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.MWEB,
                     com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.TV_SAMSUNG,
-                    com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.TV_DOWNGRADED,
                     com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.WEB_EMBEDDED,
                     com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.DEFAULT,
                     com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.EXCLUDE_WEB,
                 )
-            } else {
-                clientChain
             }
             RequestCoordinator.withCoordinatedRequest {
                 val request = DownloadCommandBuilder.buildInfoFetchRequest(
                     url = url,
-                    preferences = preferences,
+                    preferences = preferences.copy(skipDownload = true),
                     playlistIndex = null,
                     isFlatPlaylist = false,
                     youtubeClientChain = effectiveChain,
@@ -136,25 +133,19 @@ class YouTubeSubtitleProvider : SubtitleProvider {
             videoId = videoId,
             operationName = "DownloadSubtitles"
         ) { _, clientChain ->
-            RequestCoordinator.globalSubtitleMutex.withLock {
-                RequestCoordinator.withCoordinatedRequest {
-                    withTimeout(90_000L) {
-                        val res = SubtitleDownloader.downloadSelectedTracks(
-                            url = url,
-                            videoId = videoId,
-                            title = resolvedTitle,
-                            tracks = tracks,
-                            destinationDir = destinationDir,
-                            preferences = preferences,
-                            clientChain = clientChain,
-                            playlistIndex = playlistIndex,
-                            onProgress = onProgress
-                        ).getOrThrow()
-                        if (playlistIndex > 0) {
-                            delay(RequestCoordinator.getPacingDelayMs())
-                        }
-                        res
-                    }
+            RequestCoordinator.withCoordinatedRequest {
+                withTimeout(60_000L) {
+                    SubtitleDownloader.downloadSelectedTracks(
+                        url = url,
+                        videoId = videoId,
+                        title = resolvedTitle,
+                        tracks = tracks,
+                        destinationDir = destinationDir,
+                        preferences = preferences,
+                        clientChain = clientChain,
+                        playlistIndex = playlistIndex,
+                        onProgress = onProgress
+                    ).getOrThrow()
                 }
             }
         }

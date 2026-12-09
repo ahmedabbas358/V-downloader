@@ -145,6 +145,7 @@ import com.junkfood.seal.download.Task.DownloadState.Idle
 import com.junkfood.seal.download.Task.DownloadState.ReadyWithInfo
 import com.junkfood.seal.download.Task.DownloadState.Running
 import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
+import com.junkfood.seal.ui.common.LocalBottomNavBarPadding
 import com.junkfood.seal.ui.common.LocalDarkTheme
 import com.junkfood.seal.ui.common.LocalFixedColorRoles
 import com.junkfood.seal.ui.common.LocalWindowWidthState
@@ -780,6 +781,8 @@ fun DownloadPageImplV2(
         }
     }
 
+    val bottomNavPadding = LocalBottomNavBarPadding.current
+
     Scaffold(
         modifier = modifier.fillMaxSize().statusBarsPadding(),
         containerColor = Color.Transparent,
@@ -788,7 +791,7 @@ fun DownloadPageImplV2(
         floatingActionButton = {
             if (isSelectionMode) {
                 Box(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = bottomNavPadding),
                     contentAlignment = Alignment.Center
                 ) {
                     SelectionBottomBar(
@@ -828,7 +831,7 @@ fun DownloadPageImplV2(
                 }
             } else {
                 FABs(
-                    modifier = Modifier,
+                    modifier = Modifier.padding(bottom = bottomNavPadding),
                     downloadCallback = downloadCallback,
                     syncCallback = {
                         playlistSyncInitialUrl = ""
@@ -1089,7 +1092,11 @@ fun DownloadPageImplV2(
                     columns = GridCells.Adaptive(240.dp),
                     contentPadding =
                         windowInsetsPadding +
-                            PaddingValues(start = 20.dp, end = 20.dp, bottom = 128.dp),
+                            PaddingValues(
+                                start = 20.dp,
+                                end = 20.dp,
+                                bottom = 128.dp + bottomNavPadding,
+                            ),
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
                     if (taskDownloadStateMap.isNotEmpty()) {

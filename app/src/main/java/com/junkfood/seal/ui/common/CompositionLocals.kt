@@ -13,6 +13,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.junkfood.seal.ui.theme.DEFAULT_SEED_COLOR
 import com.junkfood.seal.ui.theme.FixedColorRoles
 import com.junkfood.seal.util.DarkThemePreference
@@ -29,6 +30,9 @@ val LocalDynamicColorSwitch = compositionLocalOf { false }
 val LocalPaletteStyleIndex = compositionLocalOf { 0 }
 val LocalYouTubeTheme = compositionLocalOf { false }
 val LocalAmbientLighting = compositionLocalOf { true }
+val LocalGlassEffects = compositionLocalOf { true }
+val LocalCinemaThemePreset = compositionLocalOf { 0 }
+val LocalBottomNavBarPadding = compositionLocalOf { 0.dp }
 val LocalFixedColorRoles = staticCompositionLocalOf {
     FixedColorRoles.fromColorSchemes(
         lightColors = lightColorScheme(),
@@ -58,6 +62,8 @@ fun SettingsProvider(windowWidthSizeClass: WindowWidthSizeClass, content: @Compo
             LocalDynamicColorSwitch provides isDynamicColorEnabled,
             LocalYouTubeTheme provides isYouTubeThemeEnabled,
             LocalAmbientLighting provides isAmbientLightingEnabled,
+            LocalGlassEffects provides isGlassEffectsEnabled,
+            LocalCinemaThemePreset provides cinemaThemePreset,
             content = content,
         )
     }

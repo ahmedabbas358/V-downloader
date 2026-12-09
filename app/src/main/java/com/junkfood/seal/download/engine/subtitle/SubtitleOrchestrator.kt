@@ -43,44 +43,51 @@ class SubtitleOrchestrator(
         val videoId = videoInfo?.id ?: YoutubeCompatibility.extractVideoId(url) ?: "video"
         val resolvedTitle = videoInfo?.title ?: preferences.newTitle
 
-        // Anti-ban pacing for playlist subtitle items (index > 0 means it's a playlist item)
-        if (playlistIndex > 0) {
-            val delay = com.junkfood.seal.download.engine.subtitle.resilience.RequestCoordinator.getPacingDelayMs(false)
-            kotlinx.coroutines.delay(delay)
-        }
-
         val rawLang = preferences.subtitleLanguage.ifBlank {
             com.junkfood.seal.util.SUBTITLE_LANGUAGE.getString().ifBlank { "all" }
         }
         val allowAutoFallback = preferences.autoSubtitle || preferences.autoTranslatedSubtitles
 
-        // 1. Structured Discovery & Direct Stream Download if VideoInfo is available
-        if (videoInfo != null && (videoInfo.subtitles.isNotEmpty() || videoInfo.automaticCaptions.isNotEmpty())) {
-            val inventory = com.junkfood.seal.download.engine.subtitle.discovery.SubtitleDiscovery.discoverInventory(videoInfo)
+        // 0. Fast-path helper to match and download from a SubtitleInventory via pooled OkHttp
+        suspend fun tryDownloadFromTracks(tracks: List<SubtitleTrack>, prefs: DownloadPreferences): SubtitleDownloadResult.Success? {
+            if (tracks.isEmpty()) return null
             val matchedTracks = LanguageMatcher.matchTracks(
                 requestedLangs = rawLang,
-                availableTracks = inventory.allTracks,
+                availableTracks = tracks,
                 policy = SubtitleTypePolicy.ANY,
-                allowAutoCaptions = allowAutoFallback,
-                allowTranslatedSubtitles = allowAutoFallback,
-            )
-            if (matchedTracks.isNotEmpty()) {
-                val providerRes = youtubeProvider.downloadTracks(
-                    url = url,
-                    videoId = videoId,
-                    tracks = matchedTracks,
-                    destinationDir = destinationDir,
-                    preferences = preferences,
-                    videoTitle = resolvedTitle,
-                    playlistIndex = playlistIndex,
-                    onProgress = onProgress
-                )
-                if (providerRes is SubtitleDownloadResult.Success && providerRes.downloadedFiles.isNotEmpty()) {
-                    return providerRes
+                allowAutoCaptions = allowAutoFallback || prefs.autoSubtitle,
+                allowTranslatedSubtitles = allowAutoFallback || prefs.autoTranslatedSubtitles,
+            ).ifEmpty {
+                if (allowAutoFallback && !rawLang.equals("all", ignoreCase = true) && !rawLang.equals("none", ignoreCase = true)) {
+                    com.junkfood.seal.download.engine.subtitle.download.SubtitleDownloader
+                        .buildTranslatedFallbackTracksFromTracks(tracks, rawLang)
+                } else {
+                    emptyList()
                 }
             }
+            if (matchedTracks.isEmpty()) return null
+            val providerRes = youtubeProvider.downloadTracks(
+                url = url,
+                videoId = videoId,
+                tracks = matchedTracks,
+                destinationDir = destinationDir,
+                preferences = prefs,
+                videoTitle = resolvedTitle,
+                playlistIndex = playlistIndex,
+                onProgress = onProgress,
+            )
+            return if (providerRes is SubtitleDownloadResult.Success && providerRes.downloadedFiles.isNotEmpty()) {
+                providerRes
+            } else {
+                null
+            }
+        }
 
-            // 1b. Synthesize direct YouTube auto-translated timedtext stream from available source track
+        // 1. Check existing precomputed VideoInfo OR in-memory SubtitleCache before spawning yt-dlp
+        if (videoInfo != null && (videoInfo.subtitles.isNotEmpty() || videoInfo.automaticCaptions.isNotEmpty())) {
+            val inventory = com.junkfood.seal.download.engine.subtitle.discovery.SubtitleDiscovery.discoverInventory(videoInfo)
+            tryDownloadFromTracks(inventory.allTracks, preferences)?.let { return it }
+
             if (allowAutoFallback) {
                 val translatedTracks = com.junkfood.seal.download.engine.subtitle.download.SubtitleDownloader
                     .buildTranslatedFallbackTracks(videoInfo, rawLang)
@@ -93,17 +100,41 @@ class SubtitleOrchestrator(
                         preferences = preferences,
                         videoTitle = resolvedTitle,
                         playlistIndex = playlistIndex,
-                        onProgress = onProgress
+                        onProgress = onProgress,
                     )
                     if (translatedRes is SubtitleDownloadResult.Success && translatedRes.downloadedFiles.isNotEmpty()) {
                         return translatedRes
                     }
                 }
             }
+        } else if (!preferences.forceRedownload) {
+            val cached = com.junkfood.seal.download.engine.subtitle.cache.SubtitleCache.get(videoId)
+            if (cached != null && cached.isNotEmpty()) {
+                tryDownloadFromTracks(cached.allTracks, preferences)?.let { return it }
+            }
         }
 
-        // 2. Direct Fast Execution: single yt-dlp pass with auto-subs and manual subs
-        onProgress(SubtitleProgress.Downloading(rawLang.ifBlank { "ar,en" }, 0.3f))
+        // 2. For YouTube URLs without cached tracks, run ONE fast discovery + parallel OkHttp download
+        //    instead of multiple cascading yt-dlp extraction passes.
+        if (YoutubeCompatibility.isYouTubeUrl(url)) {
+            onProgress(SubtitleProgress.Downloading(rawLang.ifBlank { "ar,en" }, 0.25f))
+            val discoveryPrefs = preferences.copy(
+                autoSubtitle = preferences.autoSubtitle || allowAutoFallback,
+                autoTranslatedSubtitles = preferences.autoTranslatedSubtitles || allowAutoFallback,
+            )
+            val discoveryRes = youtubeProvider.discover(
+                url = url,
+                preferences = discoveryPrefs,
+                videoInfo = null,
+                bypassCache = false,
+            )
+            if (discoveryRes is SubtitleDiscoveryResult.Success) {
+                tryDownloadFromTracks(discoveryRes.inventory.allTracks, discoveryPrefs)?.let { return it }
+            }
+        }
+
+        // 3. Direct Fallback Execution (covers non-YouTube extractors or direct HTTP failures)
+        onProgress(SubtitleProgress.Downloading(rawLang.ifBlank { "ar,en" }, 0.45f))
         val directRes = com.junkfood.seal.download.engine.subtitle.download.SubtitleDownloader.downloadSubtitlesDirectly(
             url = url,
             videoId = videoId,
@@ -111,7 +142,7 @@ class SubtitleOrchestrator(
             destinationDir = destinationDir,
             preferences = preferences,
             playlistIndex = playlistIndex,
-            onProgress = onProgress
+            onProgress = onProgress,
         )
 
         val directFiles = directRes.getOrNull()
@@ -119,58 +150,8 @@ class SubtitleOrchestrator(
             return SubtitleDownloadResult.Success(
                 downloadedFiles = directFiles,
                 tracks = emptyList(),
-                executionTimeMs = System.currentTimeMillis() - startTime
+                executionTimeMs = System.currentTimeMillis() - startTime,
             )
-        }
-
-        // 2b. YouTube Discovery + On-Demand Auto-Translation Fallback (especially for playlist items
-        // whose precomputed VideoInfo had empty track maps or stale timedtext URLs)
-        if (
-            allowAutoFallback &&
-                !rawLang.equals("all", ignoreCase = true) &&
-                !rawLang.equals("none", ignoreCase = true) &&
-                YoutubeCompatibility.isYouTubeUrl(url)
-        ) {
-            val discoveryPrefs = preferences.copy(
-                autoSubtitle = true,
-                autoTranslatedSubtitles = true,
-            )
-            val discoveryRes = youtubeProvider.discover(
-                url = url,
-                preferences = discoveryPrefs,
-                videoInfo = null,
-                bypassCache = true,
-            )
-            if (discoveryRes is SubtitleDiscoveryResult.Success) {
-                val discoveredTracks = discoveryRes.inventory.allTracks
-                val matchedDiscovered = LanguageMatcher.matchTracks(
-                    requestedLangs = rawLang,
-                    availableTracks = discoveredTracks,
-                    policy = SubtitleTypePolicy.ANY,
-                    allowAutoCaptions = true,
-                    allowTranslatedSubtitles = true,
-                ).ifEmpty {
-                    com.junkfood.seal.download.engine.subtitle.download.SubtitleDownloader
-                        .buildTranslatedFallbackTracksFromTracks(discoveredTracks, rawLang)
-                }
-                if (matchedDiscovered.isNotEmpty()) {
-                    val discoveredDownloadRes = youtubeProvider.downloadTracks(
-                        url = url,
-                        videoId = videoId,
-                        tracks = matchedDiscovered,
-                        destinationDir = destinationDir,
-                        preferences = discoveryPrefs,
-                        videoTitle = resolvedTitle,
-                        playlistIndex = playlistIndex,
-                        onProgress = onProgress,
-                    )
-                    if (discoveredDownloadRes is SubtitleDownloadResult.Success &&
-                        discoveredDownloadRes.downloadedFiles.isNotEmpty()
-                    ) {
-                        return discoveredDownloadRes
-                    }
-                }
-            }
         }
 
         // 3. Check if subtitle files already exist in destination (unless forced re-download)

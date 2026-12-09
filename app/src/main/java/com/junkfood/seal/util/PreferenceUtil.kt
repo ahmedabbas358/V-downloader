@@ -95,6 +95,8 @@ const val MAX_RATE = "max_rate"
 private const val HIGH_CONTRAST = "high_contrast"
 private const val YOUTUBE_THEME = "youtube_theme"
 private const val AMBIENT_LIGHTING = "ambient_lighting"
+private const val GLASS_EFFECTS = "glass_effects"
+private const val CINEMA_THEME_PRESET = "cinema_theme_preset"
 const val QUEUE_VIEW_OPTIONS = "queue_view_options"
 const val QUEUE_SORT_OPTION = "queue_sort_option"
 const val LIBRARY_GRID_VIEW = "library_grid_view"
@@ -470,6 +472,7 @@ private val BooleanPreferenceDefaults =
         AUTO_TRANSLATED_SUBTITLES to true,
         AMBIENT_LIGHTING to true,
         YOUTUBE_THEME to false,
+        GLASS_EFFECTS to true,
     )
 
 private val IntPreferenceDefaults =
@@ -479,6 +482,7 @@ private val IntPreferenceDefaults =
         MAX_CONCURRENT_DOWNLOADS to 3,
         LANGUAGE to SYSTEM_DEFAULT,
         PALETTE_STYLE to 0,
+        CINEMA_THEME_PRESET to 0,
         DARK_THEME_VALUE to DarkThemePreference.FOLLOW_SYSTEM,
         WELCOME_DIALOG to 1,
         AUDIO_CONVERSION_FORMAT to NOT_SPECIFIED,
@@ -678,6 +682,8 @@ object PreferenceUtil {
         val paletteStyleIndex: Int = 0,
         val isYouTubeThemeEnabled: Boolean = false,
         val isAmbientLightingEnabled: Boolean = true,
+        val isGlassEffectsEnabled: Boolean = true,
+        val cinemaThemePreset: Int = 0,
     )
 
     fun getMaxDownloadRate(): String = MAX_RATE.getString()
@@ -696,6 +702,8 @@ object PreferenceUtil {
                 paletteStyleIndex = kv.decodeInt(PALETTE_STYLE, 0),
                 isYouTubeThemeEnabled = kv.decodeBool(YOUTUBE_THEME, false),
                 isAmbientLightingEnabled = kv.decodeBool(AMBIENT_LIGHTING, true),
+                isGlassEffectsEnabled = kv.decodeBool(GLASS_EFFECTS, true),
+                cinemaThemePreset = kv.decodeInt(CINEMA_THEME_PRESET, 0),
             )
         )
     val AppSettingsStateFlow = mutableAppSettingsStateFlow.asStateFlow()
@@ -723,10 +731,15 @@ object PreferenceUtil {
     fun modifyThemeSeedColor(colorArgb: Int, paletteStyleIndex: Int) {
         applicationScope.launch(Dispatchers.IO) {
             mutableAppSettingsStateFlow.update {
-                it.copy(seedColor = colorArgb, paletteStyleIndex = paletteStyleIndex)
+                it.copy(
+                    seedColor = colorArgb,
+                    paletteStyleIndex = paletteStyleIndex,
+                    cinemaThemePreset = 0,
+                )
             }
             kv.encode(THEME_COLOR, colorArgb)
             kv.encode(PALETTE_STYLE, paletteStyleIndex)
+            kv.encode(CINEMA_THEME_PRESET, 0)
         }
     }
 
@@ -738,10 +751,14 @@ object PreferenceUtil {
                 it.copy(
                     isDynamicColorEnabled = enabled,
                     isYouTubeThemeEnabled = if (enabled) false else it.isYouTubeThemeEnabled,
+                    cinemaThemePreset = if (enabled) 0 else it.cinemaThemePreset,
                 )
             }
             kv.encode(DYNAMIC_COLOR, enabled)
-            if (enabled) kv.encode(YOUTUBE_THEME, false)
+            if (enabled) {
+                kv.encode(YOUTUBE_THEME, false)
+                kv.encode(CINEMA_THEME_PRESET, 0)
+            }
         }
     }
 
@@ -753,10 +770,14 @@ object PreferenceUtil {
                 it.copy(
                     isYouTubeThemeEnabled = enabled,
                     isDynamicColorEnabled = if (enabled) false else it.isDynamicColorEnabled,
+                    cinemaThemePreset = if (enabled) 0 else it.cinemaThemePreset,
                 )
             }
             kv.encode(YOUTUBE_THEME, enabled)
-            if (enabled) kv.encode(DYNAMIC_COLOR, false)
+            if (enabled) {
+                kv.encode(DYNAMIC_COLOR, false)
+                kv.encode(CINEMA_THEME_PRESET, 0)
+            }
         }
     }
 
@@ -766,6 +787,33 @@ object PreferenceUtil {
         applicationScope.launch(Dispatchers.IO) {
             mutableAppSettingsStateFlow.update { it.copy(isAmbientLightingEnabled = enabled) }
             kv.encode(AMBIENT_LIGHTING, enabled)
+        }
+    }
+
+    fun switchGlassEffects(
+        enabled: Boolean = !mutableAppSettingsStateFlow.value.isGlassEffectsEnabled
+    ) {
+        applicationScope.launch(Dispatchers.IO) {
+            mutableAppSettingsStateFlow.update { it.copy(isGlassEffectsEnabled = enabled) }
+            kv.encode(GLASS_EFFECTS, enabled)
+        }
+    }
+
+    fun selectCinemaThemePreset(presetIndex: Int) {
+        val coerced = presetIndex.coerceIn(0, 4)
+        applicationScope.launch(Dispatchers.IO) {
+            mutableAppSettingsStateFlow.update {
+                it.copy(
+                    cinemaThemePreset = coerced,
+                    isYouTubeThemeEnabled = if (coerced > 0) false else it.isYouTubeThemeEnabled,
+                    isDynamicColorEnabled = if (coerced > 0) false else it.isDynamicColorEnabled,
+                )
+            }
+            kv.encode(CINEMA_THEME_PRESET, coerced)
+            if (coerced > 0) {
+                kv.encode(YOUTUBE_THEME, false)
+                kv.encode(DYNAMIC_COLOR, false)
+            }
         }
     }
 
@@ -936,7 +984,7 @@ object PreferenceStrings {
                     }
                 }
 
-                !useCustomAudioPreset -> {
+                !useCustomAudioPreset && audioFormat == DEFAULT && audioQuality == NOT_SPECIFIED -> {
                     stringResource(R.string.best_quality)
                 }
 

@@ -85,4 +85,21 @@ class YouTubeThemeAndAmbientTest {
         val lightHct = Hct.fromInt(lightPrimary)
         assertTrue("Light ambient tone should be bright/airy", lightHct.tone >= 65.0)
     }
+
+    @Test
+    fun buildCinematicColorScheme_returnsCuratedSchemesAndRespectsOledContrast() {
+        assertEquals(null, buildCinematicColorScheme(CinemaThemePresetId.ADAPTIVE, isDarkTheme = true))
+        val midnight = buildCinematicColorScheme(CinemaThemePresetId.MIDNIGHT_CINEMA, isDarkTheme = true)
+        assertTrue(midnight != null)
+        val oledCrimson =
+            buildCinematicColorScheme(
+                CinemaThemePresetId.CRIMSON_STUDIO,
+                isDarkTheme = true,
+                isHighContrast = true,
+            )
+        assertEquals(Color.Black, oledCrimson?.background)
+        val lightAurora =
+            buildCinematicColorScheme(CinemaThemePresetId.AMETHYST_AURORA, isDarkTheme = false)
+        assertNotEquals(Color.Black, lightAurora?.background)
+    }
 }

@@ -41,6 +41,7 @@ object DownloadCommandBuilder {
         playlistIndex: Int? = null,
         isFlatPlaylist: Boolean = false,
         youtubeClientChain: List<com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient>? = null,
+        applyPresetFormatSelector: Boolean = false,
     ): YoutubeDLRequest {
         val normalizedUrl = com.junkfood.seal.util.SocialMediaUrlNormalizer.normalizeUrl(url)
         val request = YoutubeDLRequest(normalizedUrl)
@@ -53,6 +54,13 @@ object DownloadCommandBuilder {
                 playlistIndex = playlistIndex,
                 isFlatPlaylist = isFlatPlaylist,
             )
+
+            if (preferences.skipDownload) {
+                addOption("--ignore-no-formats-error")
+            }
+            buildInfoFetchFormatOptions(preferences, applyPresetFormatSelector).forEach { (flag, value) ->
+                if (value != null) addOption(flag, value) else addOption(flag)
+            }
 
             if (preferences.restrictFilenames) {
                 addOption("--restrict-filenames")
@@ -81,6 +89,45 @@ object DownloadCommandBuilder {
             NetworkOptionBuilder.applyNetworkResilience(this, preferences.forceIpv4, preferences.debug, isInfoFetch = true)
         }
         return request
+    }
+
+    internal fun buildInfoFetchFormatOptions(
+        preferences: DownloadPreferences,
+        applyPresetFormatSelector: Boolean,
+    ): List<Pair<String, String?>> = buildList {
+        if (preferences.skipDownload || !applyPresetFormatSelector) return@buildList
+        if (preferences.extractAudio) {
+            if (preferences.formatIdString.isNotEmpty()) {
+                add("-f" to preferences.formatIdString)
+            } else {
+                add("-f" to "bestaudio/best")
+                val audioSorter = FormatSelectorBuilder.toAudioFormatSorter(preferences)
+                val resolvedSorter =
+                    if (preferences.formatSorting && preferences.sortingFields.isNotEmpty()) {
+                        preferences.sortingFields
+                    } else {
+                        audioSorter
+                    }
+                if (resolvedSorter.isNotEmpty()) {
+                    add("-S" to resolvedSorter)
+                }
+            }
+        } else {
+            val formatSelector = FormatSelectorBuilder.buildFormatSelector(preferences)
+            if (formatSelector.isNotEmpty()) {
+                add("-f" to formatSelector)
+            }
+            val sorter = FormatSelectorBuilder.toFormatSorter(preferences)
+            val resolvedSorter =
+                if (preferences.formatSorting && preferences.sortingFields.isNotEmpty()) {
+                    preferences.sortingFields
+                } else {
+                    sorter
+                }
+            if (resolvedSorter.isNotEmpty()) {
+                add("-S" to resolvedSorter)
+            }
+        }
     }
 
     /**
