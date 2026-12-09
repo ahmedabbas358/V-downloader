@@ -1,5 +1,5 @@
 <resources>  
-    <string name="app_name" translatable="false">V-Downloader</string>  
+    <string name="app_name" translatable="false">V-Media Pro</string>  
     <string name="quick_download_short_label">Quick Download</string>  
     <string name="quick_download_long_label">Download from Clipboard</string>  
     <string name="quick_download_tile_label">Download from Clipboard</string>  
@@ -97,7 +97,7 @@
     <string name="user_guide">User guide</string>  
     <string name="first_run_language_desc">Choose the display language first. You can change it later from settings.</string>  
     <string name="first_run_guide_desc">A quick tour of the main tools before you start downloading.</string>  
-    <string name="onboarding_welcome_title">Welcome to V-Downloader</string>  
+    <string name="onboarding_welcome_title">Welcome to V-Media Pro</string>  
     <string name="onboarding_language_body">Choose your display language first. The system language is used by default.</string>  
     <string name="onboarding_features_title">Media downloads, tuned</string>  
     <string name="onboarding_features_body">Download videos, audio, subtitles, and playlists with resilient defaults and clear controls.</string>  
@@ -150,7 +150,7 @@
     <string name="permission_issue_desc">Directories outside Download/ and Documents/ are not supported</string>  
     <string name="battery_configuration">Battery configuration</string>  
     <string name="battery_configuration_desc">Ignore battery optimization for this app to download in the background</string>  
-    <string name="service_title">V-Downloader is downloading…</string>  
+    <string name="service_title">V-Media Pro is processing…</string>  
     <string name="unknown_error">Unknown error</string>  
     <string name="translate">Translate</string>  
     <string name="translate_desc">Help translate this app on Hosted Weblate</string>  
@@ -469,7 +469,7 @@
     </plurals>  
     <string name="sponsor">Sponsor</string>  
     <string name="sponsor_desc">Support this app by sponsoring on GitHub</string>  
-    <string name="sponsor_msg">V-Downloader will always be free and open source for everyone. If you like it, please consider sponsoring me on GitHub!</string>  
+    <string name="sponsor_msg">V-Media Pro is crafted with care for everyone. If you enjoy the studio, please consider sponsoring development on GitHub!</string>  
     <string name="sponsors">Sponsors</string>  
     <string name="sponsor_msg2">Thank you very much!</string>  
     <string name="exit">Exit</string>  
@@ -845,7 +845,7 @@
     <string name="share_failed_msg">Unable to share selected file(s)</string>
     <string name="show_quality_badge">Show quality badge</string>
     <string name="show_date_label">Show date &amp; file details</string>
-    <string name="play_storage_hint_desc">V-Downloader uses Android Scoped Storage safely via standard Media &amp; Downloads folders without requesting broad all-files access.</string>
+    <string name="play_storage_hint_desc">V-Media Pro uses Android Scoped Storage safely via standard Media &amp; Downloads folders without requesting broad all-files access.</string>
     <string name="video_stream_item">Video #%1$d · %2$s</string>
     <string name="audio_stream_item">Audio #%1$d · %2$s</string>
     <string name="source_label">Source · %1$s</string>
@@ -949,7 +949,7 @@
     <string name="quick_visual_controls">Visual Controls</string>
     <string name="glass_short">Glass</string>
     <string name="dark_mode_short">Dark</string>
-    <string name="pro_title">V-Downloader Pro</string>
+    <string name="pro_title">V-Media Pro Studio</string>
     <string name="pro_hero_title">Unlock 4K, Higher Daily Quotas &amp; Cinema Studio</string>
     <string name="pro_hero_desc">Free plan is capped at 720p with daily limits. Upgrade to Plus (1080p) or Pro (4K &amp; full power).</string>
     <string name="pro_status_active">Pro Active (4K)</string>
@@ -986,7 +986,7 @@
     <string name="pro_restore_none">No active Pro subscription found</string>
     <string name="pro_activate_license">Activate signed license key</string>
     <string name="pro_license_key_hint">VDL1.eyJ...</string>
-    <string name="pro_license_activated">V-Downloader Pro activated securely</string>
+    <string name="pro_license_activated">V-Media Pro activated securely</string>
     <string name="pro_security_badge">Hardware Keystore AES-256-GCM · Zero Ads · Cancel Anytime</string>
     <string name="pro_settings_banner_desc">4K Ultra HD, Smart Sync, Cinema Themes &amp; Pro Tools</string>
     <string name="support_device_id">Support ID</string>

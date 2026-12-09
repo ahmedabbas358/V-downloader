@@ -202,7 +202,7 @@ android {
             resValue(
                 "string",
                 "app_name",
-                "V-Downloader"
+                "V-Media Pro"
             )
         }
     }
@@ -230,7 +230,7 @@ android {
             resValue(
                 "string",
                 "app_name",
-                "V-Downloader"
+                "V-Media Pro"
             )
         }
 

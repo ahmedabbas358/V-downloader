@@ -70,7 +70,7 @@ object ProFeatureGate {
         }
 
         val featureExplicitlyGated = policy.featureGates[feature.name]
-        if (featureExplicitlyGated == false && policy.updatedAtMs > 0L) return true
+        if (featureExplicitlyGated == false) return true
 
         return false
     }

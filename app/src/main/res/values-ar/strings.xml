@@ -57,7 +57,7 @@
     <string name="user_guide">دليل المستخدم</string>
     <string name="first_run_language_desc">اختر لغة العرض أولاً. يمكنك تغييرها لاحقًا من الإعدادات.</string>
     <string name="first_run_guide_desc">جولة سريعة على الأدوات الأساسية قبل بدء التحميل.</string>
-    <string name="onboarding_welcome_title">مرحباً بك في V-Downloader</string>
+    <string name="onboarding_welcome_title">مرحباً بك في V-Media Pro</string>
     <string name="onboarding_language_body">اختر لغة العرض أولاً. سيتم استخدام لغة النظام تلقائياً إذا لم تغيّرها.</string>
     <string name="onboarding_features_title">تنزيل وسائط مضبوط</string>
     <string name="onboarding_features_body">نزّل الفيديو والصوت والترجمات وقوائم التشغيل بإعدادات مقاومة للأخطاء وتحكم واضح.</string>
@@ -137,7 +137,7 @@
     <string name="playlist_indicator_text">جارٍ تنزيل قائمة التشغيل (%1$d/%2$d)…</string>
     <string name="download_directory_desc">حدد مكان تخزين ملفات الفيديو والصوت</string>
     <string name="cancel">إلغاء</string>
-    <string name="service_title">V-Downloader يقوم بالتنزيل…</string>
+    <string name="service_title">V-Media Pro يقوم بالمعالجة…</string>
     <string name="settings_before_download_desc">اضبط التفضيلات قبل التنزيل</string>
     <string name="error_copied">نُسِخَ تقرير الخطأ إلى الحافظة</string>
     <string name="edit_template_desc">سيضيف التطبيق مسار الإخراج وعنوان الرابط.</string>
@@ -802,13 +802,13 @@
     <string name="already_downloaded_toggle_on">إعادة التنزيل مفعّلة (استبدال الموجود)</string>
     <string name="redownload_playlist_items">إعادة تنزيل عناصر القائمة</string>
     <string name="subtitle_preset_summary">اللغة: %1$s • الصيغة: %2$s</string>
-    <string name="app_name">V-Downloader</string>
+    <string name="app_name">V-Media Pro</string>
     <string name="aria2">Aria2</string>
     <string name="cookies_file_name">cookies.txt</string>
     <string name="readme">دليل الاستخدام</string>
     <string name="sponsor">الدعم والرعاية</string>
     <string name="sponsor_desc">ادعم تطوير التطبيق عبر GitHub Sponsors</string>
-    <string name="sponsor_msg">سيبقى V-Downloader مجانياً ومفتوح المصدر دائماً للجميع. إذا نال التطبيق إعجابك، يمكنك دعم التطوير عبر GitHub.</string>
+    <string name="sponsor_msg">صُمّم V-Media Pro بعناية فائقة لتجربة وسائط متكاملة. إذا نال التطبيق إعجابك، يمكنك دعم التطوير عبر GitHub.</string>
     <string name="sponsor_msg2">شكراً جزيلاً لدعمك!</string>
     <string name="sponsorblock">SponsorBlock</string>
     <string name="sponsors">الداعمون</string>
@@ -859,7 +859,7 @@
     <string name="share_failed_msg">تعذّر مشاركة الملف أو الملفات المحددة</string>
     <string name="show_quality_badge">إظهار شارة الجودة</string>
     <string name="show_date_label">إظهار التاريخ وتفاصيل الملف</string>
-    <string name="play_storage_hint_desc">يستخدم تطبيق V-Downloader وحدة التخزين المحددة لنظام Android ومجلدات التنزيلات بأمان دون طلب إذن الوصول الشامل لكل الملفات.</string>
+    <string name="play_storage_hint_desc">يستخدم تطبيق V-Media Pro وحدة التخزين المحددة لنظام Android ومجلدات التنزيلات بأمان دون طلب إذن الوصول الشامل لكل الملفات.</string>
     <string name="video_stream_item">فيديو رقم %1$d · %2$s</string>
     <string name="audio_stream_item">صوت رقم %1$d · %2$s</string>
     <string name="source_label">المصدر · %1$s</string>
@@ -963,7 +963,7 @@
     <string name="quick_visual_controls">تحكم سريع بالمظهر</string>
     <string name="glass_short">زجاجي</string>
     <string name="dark_mode_short">داكن</string>
-    <string name="pro_title">V-Downloader Pro</string>
+    <string name="pro_title">V-Media Pro</string>
     <string name="pro_hero_title">افتح دقة 4K، الحصص اليومية العالية واستوديو السينما</string>
     <string name="pro_hero_desc">الخطة المجانية محدودة بدقة 720p وحدود يومية. ارتقِ إلى Plus لدقة 1080p أو Pro لـ 4K والميزات الكاملة.</string>
     <string name="pro_status_active">باقة Pro نشطة (4K)</string>
@@ -1000,7 +1000,7 @@
     <string name="pro_restore_none">لم يتم العثور على اشتراك Pro نشط</string>
     <string name="pro_activate_license">تفعيل مفتاح ترخيص موقّع</string>
     <string name="pro_license_key_hint">VDL1.eyJ...</string>
-    <string name="pro_license_activated">تم تفعيل V-Downloader Pro بأمان</string>
+    <string name="pro_license_activated">تم تفعيل V-Media Pro بأمان</string>
     <string name="pro_security_badge">تشفير عتادي AES-256-GCM · بلا إعلانات · إلغاء في أي وقت</string>
     <string name="pro_settings_banner_desc">دقة 4K، المزامنة الذكية، الثيمات السينمائية وأدوات الاستوديو</string>
     <string name="support_device_id">معرّف الدعم</string>
