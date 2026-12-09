@@ -12,6 +12,7 @@ import {
 import {
   DEFAULT_ADMIN_SECURITY_STATE,
   DEFAULT_PAYMENT_PROVIDERS_VAULT,
+  DEFAULT_PLATFORM_HOSTING_CONFIG,
   DEFAULT_REMOTE_CONTROL_POLICY,
   type AdminSecurityState,
   type AuditLogEntry,
@@ -22,6 +23,7 @@ import {
   type ManualPaymentRequest,
   type PaymentProviderId,
   type PaymentProvidersVault,
+  type PlatformHostingConfig,
   type ProFeature,
   type ProProductId,
   type RemoteControlPolicy,
@@ -32,6 +34,7 @@ import {
 interface VaultSnapshot {
   policy: RemoteControlPolicy;
   providers: PaymentProvidersVault;
+  platformHosting: PlatformHostingConfig;
   security: AdminSecurityState;
   subscriptions: SubscriptionRecord[];
   comps: FreeCompGrant[];
@@ -46,6 +49,7 @@ function createEmptySnapshot(): VaultSnapshot {
   return {
     policy: structuredClone(DEFAULT_REMOTE_CONTROL_POLICY),
     providers: structuredClone(DEFAULT_PAYMENT_PROVIDERS_VAULT),
+    platformHosting: structuredClone(DEFAULT_PLATFORM_HOSTING_CONFIG),
     security: structuredClone(DEFAULT_ADMIN_SECURITY_STATE),
     subscriptions: [],
     comps: [],
@@ -169,6 +173,10 @@ function mergeDefaults(raw: Partial<VaultSnapshot>): VaultSnapshot {
       lemonSqueezy: { ...base.providers.lemonSqueezy, ...(raw.providers?.lemonSqueezy ?? {}) },
       paddle: { ...base.providers.paddle, ...(raw.providers?.paddle ?? {}) },
       manualLocal: { ...base.providers.manualLocal, ...(raw.providers?.manualLocal ?? {}) },
+    },
+    platformHosting: {
+      ...base.platformHosting,
+      ...(raw.platformHosting ?? {}),
     },
     security: { ...base.security, ...(raw.security ?? {}) },
     subscriptions: Array.isArray(raw.subscriptions) ? raw.subscriptions : [],
@@ -1025,5 +1033,174 @@ export async function reviewManualPaymentRequest(
     });
     await writeSnapshot(snap);
     return approved;
+  });
+}
+
+// ============================================================================
+// Platform Hosting & Vercel Control Config (Encrypted Vault)
+// ============================================================================
+
+const PLATFORM_AAD = "vdl-platform-hosting-v1";
+
+export interface MaskedPlatformHostingConfig {
+  activeProvider: PlatformHostingConfig["activeProvider"];
+  standbyProvider: PlatformHostingConfig["standbyProvider"];
+  vercelProjectId: string;
+  vercelTeamId: string;
+  hasVercelToken: boolean;
+  vercelTokenMasked: string;
+  hasDeployHook: boolean;
+  deployHookMasked: string;
+  productionBaseUrl: string;
+  standbyApiBaseUrl: string;
+  autoSyncOnDeploy: boolean;
+  updatedAtMs: number;
+}
+
+export async function getMaskedPlatformHostingConfig(): Promise<MaskedPlatformHostingConfig> {
+  const snap = await readSnapshot();
+  const cfg = snap.platformHosting;
+  const envToken = process.env.VERCEL_TOKEN?.trim() || "";
+  const envHook = process.env.VERCEL_DEPLOY_HOOK_URL?.trim() || "";
+  const vaultToken = cfg.vercelTokenEnc ? decryptSecret(cfg.vercelTokenEnc, PLATFORM_AAD) : "";
+  const vaultHook = cfg.vercelDeployHookUrlEnc
+    ? decryptSecret(cfg.vercelDeployHookUrlEnc, PLATFORM_AAD)
+    : "";
+  const effectiveToken = vaultToken || envToken;
+  const effectiveHook = vaultHook || envHook;
+
+  return {
+    activeProvider: cfg.activeProvider,
+    standbyProvider: cfg.standbyProvider,
+    vercelProjectId: cfg.vercelProjectId || process.env.VERCEL_PROJECT_ID?.trim() || "",
+    vercelTeamId: cfg.vercelTeamId || process.env.VERCEL_ORG_ID?.trim() || "",
+    hasVercelToken: Boolean(effectiveToken),
+    vercelTokenMasked: effectiveToken ? maskSecret(effectiveToken).preview : "",
+    hasDeployHook: Boolean(effectiveHook),
+    deployHookMasked: effectiveHook ? maskSecret(effectiveHook).preview : "",
+    productionBaseUrl:
+      cfg.productionBaseUrl ||
+      (process.env.VERCEL_PROJECT_PRODUCTION_URL
+        ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+        : process.env.VERCEL_URL
+          ? `https://${process.env.VERCEL_URL}`
+          : ""),
+    standbyApiBaseUrl: cfg.standbyApiBaseUrl,
+    autoSyncOnDeploy: cfg.autoSyncOnDeploy,
+    updatedAtMs: cfg.updatedAtMs,
+  };
+}
+
+export async function getServerVercelCredentials(): Promise<{
+  projectId: string;
+  teamId: string;
+  token: string;
+  deployHookUrl: string;
+  productionBaseUrl: string;
+}> {
+  const snap = await readSnapshot();
+  const cfg = snap.platformHosting;
+  const token =
+    (cfg.vercelTokenEnc ? decryptSecret(cfg.vercelTokenEnc, PLATFORM_AAD) : "") ||
+    process.env.VERCEL_TOKEN?.trim() ||
+    "";
+  const deployHookUrl =
+    (cfg.vercelDeployHookUrlEnc ? decryptSecret(cfg.vercelDeployHookUrlEnc, PLATFORM_AAD) : "") ||
+    process.env.VERCEL_DEPLOY_HOOK_URL?.trim() ||
+    "";
+  return {
+    projectId: cfg.vercelProjectId || process.env.VERCEL_PROJECT_ID?.trim() || "",
+    teamId: cfg.vercelTeamId || process.env.VERCEL_ORG_ID?.trim() || "",
+    token,
+    deployHookUrl,
+    productionBaseUrl:
+      cfg.productionBaseUrl ||
+      (process.env.VERCEL_PROJECT_PRODUCTION_URL
+        ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+        : ""),
+  };
+}
+
+export async function updatePlatformHostingConfig(
+  patch: {
+    activeProvider?: PlatformHostingConfig["activeProvider"];
+    standbyProvider?: PlatformHostingConfig["standbyProvider"];
+    vercelProjectId?: string;
+    vercelTeamId?: string;
+    vercelToken?: string;
+    clearVercelToken?: boolean;
+    vercelDeployHookUrl?: string;
+    clearDeployHook?: boolean;
+    productionBaseUrl?: string;
+    standbyApiBaseUrl?: string;
+    autoSyncOnDeploy?: boolean;
+  },
+  actor: string,
+  ipAddress: string
+): Promise<MaskedPlatformHostingConfig> {
+  await enqueueExclusive(async () => {
+    const snap = await readSnapshot();
+    const cur = snap.platformHosting;
+    const next: PlatformHostingConfig = {
+      ...cur,
+      activeProvider: patch.activeProvider ?? cur.activeProvider,
+      standbyProvider: patch.standbyProvider ?? cur.standbyProvider,
+      vercelProjectId:
+        patch.vercelProjectId !== undefined ? patch.vercelProjectId.trim() : cur.vercelProjectId,
+      vercelTeamId:
+        patch.vercelTeamId !== undefined ? patch.vercelTeamId.trim() : cur.vercelTeamId,
+      vercelTokenEnc: patch.clearVercelToken
+        ? ""
+        : patch.vercelToken?.trim()
+          ? encryptSecret(patch.vercelToken.trim(), PLATFORM_AAD)
+          : cur.vercelTokenEnc,
+      vercelDeployHookUrlEnc: patch.clearDeployHook
+        ? ""
+        : patch.vercelDeployHookUrl?.trim()
+          ? encryptSecret(patch.vercelDeployHookUrl.trim(), PLATFORM_AAD)
+          : cur.vercelDeployHookUrlEnc,
+      productionBaseUrl:
+        patch.productionBaseUrl !== undefined
+          ? patch.productionBaseUrl.trim()
+          : cur.productionBaseUrl,
+      standbyApiBaseUrl:
+        patch.standbyApiBaseUrl !== undefined
+          ? patch.standbyApiBaseUrl.trim()
+          : cur.standbyApiBaseUrl,
+      autoSyncOnDeploy: patch.autoSyncOnDeploy ?? cur.autoSyncOnDeploy,
+      updatedAtMs: Date.now(),
+    };
+    snap.platformHosting = next;
+    appendAuditInPlace(snap, {
+      actor,
+      ipAddress,
+      action: "PLATFORM_HOSTING_UPDATED",
+      targetType: "platform_hosting",
+      targetId: next.activeProvider,
+      summary: `تحديث إعدادات الاستضافة والربط السحابي (المنصة الأساسية: ${next.activeProvider}، الاحتياطية: ${next.standbyProvider})`,
+    });
+    await writeSnapshot(snap);
+  });
+  return getMaskedPlatformHostingConfig();
+}
+
+export async function recordPlatformDeploymentAudit(
+  summary: string,
+  metadata: Record<string, unknown>,
+  actor: string,
+  ipAddress: string
+): Promise<void> {
+  await enqueueExclusive(async () => {
+    const snap = await readSnapshot();
+    appendAuditInPlace(snap, {
+      actor,
+      ipAddress,
+      action: "VERCEL_DEPLOY_TRIGGERED",
+      targetType: "platform_hosting",
+      targetId: "vercel",
+      summary,
+      metadata,
+    });
+    await writeSnapshot(snap);
   });
 }

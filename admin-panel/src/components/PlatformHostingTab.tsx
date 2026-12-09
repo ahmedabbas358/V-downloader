@@ -1,0 +1,487 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Cloud,
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
+  Rocket,
+  Save,
+  Server,
+  ExternalLink,
+  Copy,
+  Check,
+  Database,
+  ArrowLeftRight,
+} from "lucide-react";
+import type { HostingProviderId } from "@/lib/types";
+import type {
+  RuntimePlatformDiagnostics,
+  VercelProjectOverview,
+} from "@/lib/platform";
+import type { MaskedPlatformHostingConfig } from "@/lib/store";
+
+export interface PlatformStatusPayload {
+  config: MaskedPlatformHostingConfig;
+  diagnostics: RuntimePlatformDiagnostics;
+  vercelOverview: VercelProjectOverview;
+}
+
+const PROVIDERS: Array<{ id: HostingProviderId; name: string; desc: string }> = [
+  { id: "vercel", name: "Vercel (الأساسية الحالية)", desc: "نشر Serverless مع Neon Postgres وإدارة كاملة عبر CLI وDeploy Hooks" },
+  { id: "railway", name: "Railway", desc: "حاوية Docker + Postgres متكاملة للترحيل الفوري" },
+  { id: "render", name: "Render", desc: "خدمة ويب Node / Docker مستمرة" },
+  { id: "fly", name: "Fly.io", desc: "حاويات عالمية قريبة من المستخدمين" },
+  { id: "docker", name: "Docker VPS / Coolify", desc: "استضافة ذاتية كاملة عبر ملف Dockerfile الجاهز" },
+  { id: "cloudflare", name: "Cloudflare", desc: "نقطة طرفية أو نفق آمن أمام الخادم" },
+];
+
+export function PlatformHostingTab({
+  platformData,
+  onRefresh,
+}: {
+  platformData: PlatformStatusPayload | null;
+  onRefresh: () => void;
+}) {
+  const cfg = platformData?.config;
+  const diag = platformData?.diagnostics;
+  const vercel = platformData?.vercelOverview;
+
+  const [activeProvider, setActiveProvider] = useState<HostingProviderId>(
+    cfg?.activeProvider ?? "vercel"
+  );
+  const [standbyProvider, setStandbyProvider] = useState<HostingProviderId>(
+    cfg?.standbyProvider ?? "railway"
+  );
+  const [vercelProjectId, setVercelProjectId] = useState(cfg?.vercelProjectId ?? "");
+  const [vercelTeamId, setVercelTeamId] = useState(cfg?.vercelTeamId ?? "");
+  const [vercelToken, setVercelToken] = useState("");
+  const [vercelDeployHookUrl, setVercelDeployHookUrl] = useState("");
+  const [productionBaseUrl, setProductionBaseUrl] = useState(cfg?.productionBaseUrl ?? "");
+  const [standbyApiBaseUrl, setStandbyApiBaseUrl] = useState(cfg?.standbyApiBaseUrl ?? "");
+  const [autoSyncOnDeploy, setAutoSyncOnDeploy] = useState(cfg?.autoSyncOnDeploy ?? true);
+
+  const [saving, setSaving] = useState(false);
+  const [deploying, setDeploying] = useState(false);
+  const [copiedId, setCopiedId] = useState("");
+  const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function savePlatformSettings() {
+    setSaving(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/admin/platform", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          activeProvider,
+          standbyProvider,
+          vercelProjectId,
+          vercelTeamId,
+          vercelToken: vercelToken.trim() || undefined,
+          vercelDeployHookUrl: vercelDeployHookUrl.trim() || undefined,
+          productionBaseUrl,
+          standbyApiBaseUrl,
+          autoSyncOnDeploy,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setStatusMsg({ ok: false, text: data.error ?? "تعذر حفظ إعدادات الاستضافة" });
+        return;
+      }
+      setVercelToken("");
+      setVercelDeployHookUrl("");
+      setStatusMsg({ ok: true, text: "تم حفظ إعدادات الربط مع Vercel والمنصة البديلة وتشفيرها بنجاح." });
+      onRefresh();
+    } catch {
+      setStatusMsg({ ok: false, text: "خطأ اتصال بالخادم." });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function triggerDeployNow() {
+    setDeploying(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/admin/platform", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "trigger_vercel_deploy" }),
+      });
+      const data = (await res.json()) as { jobId?: string; error?: string };
+      if (!res.ok) {
+        setStatusMsg({ ok: false, text: data.error ?? "فشل تشغيل إعادة النشر على Vercel" });
+        return;
+      }
+      setStatusMsg({
+        ok: true,
+        text: `تم إطلاق نشر جديد على Vercel (${data.jobId ?? "queued"}) بنجاح.`,
+      });
+      onRefresh();
+    } catch {
+      setStatusMsg({ ok: false, text: "تعذر التواصل مع واجهة Vercel." });
+    } finally {
+      setDeploying(false);
+    }
+  }
+
+  function copyText(id: string, value: string) {
+    void navigator.clipboard.writeText(value);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(""), 1800);
+  }
+
+  const cliBootstrapSnippet = `cd admin-panel
+npx vercel link
+npx vercel env add ADMIN_USERNAME production
+npx vercel env add ADMIN_PASSWORD_HASH production
+npx vercel env add ADMIN_SESSION_SECRET production
+npx vercel env add ADMIN_MASTER_ENCRYPTION_KEY production
+npx vercel env add VDL_SIGNING_PRIVATE_KEY_PEM production
+npx vercel --prod`;
+
+  const dockerPortableSnippet = `cd admin-panel
+docker build -t v-media-pro-admin .
+docker run -d -p 3100:3100 --env-file .env.production v-media-pro-admin`;
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold text-white flex items-center gap-2.5">
+            <Cloud className="w-6 h-6 text-indigo-400" />
+            الربط مع Vercel والجاهزية متعددة المنصات
+          </h2>
+          <p className="text-sm text-slate-400 mt-1">
+            إدارة كاملة للاستضافة الحالية على Vercel مع طبقة تجريد جاهزة للانتقال الفوري إلى Railway أو Render أو Docker لاحقاً دون قفل تقني.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onRefresh}
+            className="inline-flex items-center gap-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 px-3.5 py-2 text-xs font-semibold cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            تحديث الحالة
+          </button>
+          <button
+            onClick={() => void triggerDeployNow()}
+            disabled={deploying || !cfg?.hasDeployHook}
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white px-4 py-2 text-xs font-semibold cursor-pointer"
+          >
+            <Rocket className="w-3.5 h-3.5" />
+            {deploying ? "جاري الإطلاق..." : "نشر على Vercel الآن"}
+          </button>
+        </div>
+      </div>
+
+      {statusMsg && (
+        <div
+          className={`rounded-xl px-4 py-3 text-sm border ${
+            statusMsg.ok
+              ? "bg-emerald-500/10 border-emerald-400/35 text-emerald-200"
+              : "bg-rose-500/10 border-rose-400/35 text-rose-200"
+          }`}
+        >
+          {statusMsg.text}
+        </div>
+      )}
+
+      {diag?.ephemeralWarning && (
+        <div className="rounded-xl bg-amber-500/10 border border-amber-400/35 p-4 flex items-start gap-3 text-amber-200 text-xs">
+          <AlertTriangle className="w-5 h-5 shrink-0 text-amber-400" />
+          <div>
+            <strong>تنبيه التخزين السحابي:</strong> يعمل التطبيق حالياً على بيئة Serverless بدون{" "}
+            <code className="font-mono">DATABASE_URL</code>. اربط <strong>Neon Postgres</strong> من Vercel
+            Marketplace حتى لا تضيع بيانات المشتركين والمفاتيح بين عمليات النشر.
+          </div>
+        </div>
+      )}
+
+      {/* Runtime Diagnostics & Readiness */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="glass-panel rounded-2xl p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-white flex items-center gap-2 text-sm">
+              <Server className="w-4 h-4 text-sky-400" />
+              البيئة التشغيلية النشطة
+            </h3>
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-400/30 uppercase">
+              {diag?.detectedProvider ?? "local"}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="rounded-xl bg-slate-900/70 border border-slate-800 p-3">
+              <div className="text-slate-400">محرك التخزين</div>
+              <div className="text-white font-semibold mt-1 flex items-center gap-1.5">
+                <Database className="w-3.5 h-3.5 text-emerald-400" />
+                {diag?.storageDriver === "neon-postgres" ? "Neon / Postgres" : "خزينة مشفرة محلية"}
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-900/70 border border-slate-800 p-3">
+              <div className="text-slate-400">بيئة Vercel / المنطقة</div>
+              <div className="text-white font-semibold mt-1 font-mono">
+                {diag?.vercelEnv ?? "local"} · {diag?.region ?? "default"}
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-900/70 border border-slate-800 p-3 col-span-2">
+              <div className="text-slate-400">فحص الصحة المباشر (Health Endpoint)</div>
+              <div className="text-emerald-300 font-mono mt-1 flex items-center justify-between">
+                <span>GET /api/v1/health</span>
+                <span>Node {diag?.nodeVersion ?? "-"}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-1">
+            <div className="text-xs font-semibold text-slate-300">جاهزية متغيرات الإنتاج (Environment Readiness)</div>
+            {diag?.envReadiness.map((item) => (
+              <div
+                key={item.key}
+                className="flex items-center justify-between text-xs rounded-lg bg-slate-900/50 px-3 py-2 border border-slate-800/80"
+              >
+                <div>
+                  <span className="font-mono text-slate-200">{item.key}</span>
+                  <div className="text-[11px] text-slate-400">{item.labelAr}</div>
+                </div>
+                {item.configured ? (
+                  <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> مهيأ
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
+                    <AlertTriangle className="w-3.5 h-3.5" /> غير مضبوط
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Vercel Connection & Multi-Platform Portability Config */}
+        <div className="glass-panel rounded-2xl p-5 space-y-4">
+          <h3 className="font-bold text-white flex items-center gap-2 text-sm">
+            <ArrowLeftRight className="w-4 h-4 text-emerald-400" />
+            إعدادات Vercel والتبديل المستقبلي بين المنصات
+          </h3>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <label className="space-y-1">
+              <span className="text-slate-300">المنصة الأساسية النشطة</span>
+              <select
+                value={activeProvider}
+                onChange={(e) => setActiveProvider(e.target.value as HostingProviderId)}
+                className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-white"
+              >
+                {PROVIDERS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-300">المنصة البديلة المستقبلية (Standby)</span>
+              <select
+                value={standbyProvider}
+                onChange={(e) => setStandbyProvider(e.target.value as HostingProviderId)}
+                className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-white"
+              >
+                {PROVIDERS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-300">Vercel Project ID</span>
+              <input
+                value={vercelProjectId}
+                onChange={(e) => setVercelProjectId(e.target.value)}
+                placeholder="prj_xxxxxxxxxxxxxxxx"
+                className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-white font-mono"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-300">Vercel Team / Org ID</span>
+              <input
+                value={vercelTeamId}
+                onChange={(e) => setVercelTeamId(e.target.value)}
+                placeholder="team_xxxxxxxx (اختياري)"
+                className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-white font-mono"
+              />
+            </label>
+
+            <label className="space-y-1 md:col-span-2">
+              <span className="text-slate-300">
+                Vercel Access Token{" "}
+                {cfg?.hasVercelToken && (
+                  <span className="text-emerald-400 font-mono">({cfg.vercelTokenMasked})</span>
+                )}
+              </span>
+              <input
+                type="password"
+                value={vercelToken}
+                onChange={(e) => setVercelToken(e.target.value)}
+                placeholder="اتركه فارغاً للإبقاء على التوكن المشفر الحالي"
+                className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-white font-mono"
+              />
+            </label>
+
+            <label className="space-y-1 md:col-span-2">
+              <span className="text-slate-300">
+                Vercel Deploy Hook URL{" "}
+                {cfg?.hasDeployHook && (
+                  <span className="text-emerald-400 font-mono">({cfg.deployHookMasked})</span>
+                )}
+              </span>
+              <input
+                type="password"
+                value={vercelDeployHookUrl}
+                onChange={(e) => setVercelDeployHookUrl(e.target.value)}
+                placeholder="https://api.vercel.com/v1/integrations/deploy/..."
+                className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-white font-mono"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-300">نطاق الإنتاج (Production HTTPS URL)</span>
+              <input
+                value={productionBaseUrl}
+                onChange={(e) => setProductionBaseUrl(e.target.value)}
+                placeholder="https://v-media-admin.vercel.app"
+                className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-white font-mono"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-300">رابط المنصة البديلة الاحتياطية (اختياري)</span>
+              <input
+                value={standbyApiBaseUrl}
+                onChange={(e) => setStandbyApiBaseUrl(e.target.value)}
+                placeholder="https://api-backup.up.railway.app"
+                className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-white font-mono"
+              />
+            </label>
+          </div>
+
+          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={autoSyncOnDeploy}
+              onChange={(e) => setAutoSyncOnDeploy(e.target.checked)}
+              className="rounded border-slate-600"
+            />
+            توثيق كل عملية نشر في سجل التدقيق الأمني
+          </label>
+
+          <button
+            onClick={() => void savePlatformSettings()}
+            disabled={saving}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white py-2.5 text-xs font-bold cursor-pointer"
+          >
+            <Save className="w-4 h-4" />
+            {saving ? "جاري التشفير والحفظ..." : "حفظ إعدادات الربط السحابي"}
+          </button>
+        </div>
+      </div>
+
+      {/* Live Vercel Deployments */}
+      {vercel?.connected && (
+        <div className="glass-panel rounded-2xl p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-white text-sm">
+              آخر عمليات النشر على Vercel ({vercel.projectName})
+            </h3>
+            {vercel.productionDomain && (
+              <a
+                href={vercel.productionDomain}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-xs text-indigo-300 hover:text-indigo-200"
+              >
+                {vercel.productionDomain}
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
+          <div className="space-y-2">
+            {vercel.deployments.map((d) => (
+              <div
+                key={d.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900/70 border border-slate-800 px-3.5 py-2.5 text-xs"
+              >
+                <div className="space-y-0.5">
+                  <div className="font-mono text-white">{d.url || d.id}</div>
+                  {d.commitMessage && (
+                    <div className="text-[11px] text-slate-400">{d.commitMessage}</div>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 uppercase text-[10px]">
+                    {d.target}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                      d.state === "READY"
+                        ? "bg-emerald-500/20 text-emerald-300"
+                        : d.state === "ERROR"
+                          ? "bg-rose-500/20 text-rose-300"
+                          : "bg-amber-500/20 text-amber-300"
+                    }`}
+                  >
+                    {d.state}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* CLI & Portable Docker Guides */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="glass-panel rounded-2xl p-5 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-white text-xs">أوامر ربط وتشغيل Vercel CLI</h3>
+            <button
+              onClick={() => copyText("cli", cliBootstrapSnippet)}
+              className="inline-flex items-center gap-1 text-[11px] text-indigo-300 hover:text-indigo-200 cursor-pointer"
+            >
+              {copiedId === "cli" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              نسخ
+            </button>
+          </div>
+          <pre className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 text-[11px] font-mono text-slate-200 overflow-x-auto dir-ltr text-left">
+            {cliBootstrapSnippet}
+          </pre>
+        </div>
+
+        <div className="glass-panel rounded-2xl p-5 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-white text-xs">الانتقال الفوري لمنصة أخرى (Docker / Railway / Render)</h3>
+            <button
+              onClick={() => copyText("docker", dockerPortableSnippet)}
+              className="inline-flex items-center gap-1 text-[11px] text-emerald-300 hover:text-emerald-200 cursor-pointer"
+            >
+              {copiedId === "docker" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              نسخ
+            </button>
+          </div>
+          <pre className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 text-[11px] font-mono text-slate-200 overflow-x-auto dir-ltr text-left">
+            {dockerPortableSnippet}
+          </pre>
+        </div>
+      </div>
+    </div>
+  );
+}

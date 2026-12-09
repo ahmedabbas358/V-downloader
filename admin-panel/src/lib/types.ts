@@ -424,3 +424,38 @@ export interface ClientSyncResponsePayload {
     revokedAtMs: number;
   } | null;
 }
+
+export type HostingProviderId =
+  | "vercel"
+  | "railway"
+  | "render"
+  | "fly"
+  | "cloudflare"
+  | "docker"
+  | "local";
+
+export interface PlatformHostingConfig {
+  activeProvider: HostingProviderId;
+  standbyProvider: HostingProviderId;
+  vercelProjectId: string;
+  vercelTeamId: string;
+  vercelTokenEnc: string;
+  vercelDeployHookUrlEnc: string;
+  productionBaseUrl: string;
+  standbyApiBaseUrl: string;
+  autoSyncOnDeploy: boolean;
+  updatedAtMs: number;
+}
+
+export const DEFAULT_PLATFORM_HOSTING_CONFIG: PlatformHostingConfig = {
+  activeProvider: "vercel",
+  standbyProvider: "railway",
+  vercelProjectId: "",
+  vercelTeamId: "",
+  vercelTokenEnc: "",
+  vercelDeployHookUrlEnc: "",
+  productionBaseUrl: "",
+  standbyApiBaseUrl: "",
+  autoSyncOnDeploy: true,
+  updatedAtMs: Date.now(),
+};

@@ -42,11 +42,15 @@ class FormatSelectorBuilderTest {
         assertTrue("720p selector must include height constraint and audio merge", res720p.contains("height<=720") && res720p.contains("+ba"))
         assertTrue(
             "720p selector must include portrait width<=720 fallback before closest-above & unrestricted best",
-            res720p.contains("width<=720") && res720p.indexOf("width<=720") < res720p.lastIndexOf("/bv*+ba"),
+            res720p.contains("width<=720][height>=width]+ba") &&
+                res720p.contains("width<=720") &&
+                res720p.indexOf("width<=720") < res720p.lastIndexOf("/bv*+ba"),
         )
         assertTrue(
-            "720p selector must prefer closest lowest stream (>720) before falling back to max/4K",
-            res720p.contains("wv*[height>720]+wa"),
+            "720p selector must pick closest-above stream via bv* (aligned with -S res:720), never wv* which inverts to 4K",
+            res720p.contains("bv*[height>720]+ba") &&
+                !res720p.contains("wv*[height>720]") &&
+                res720p.indexOf("bv*[height>720]+ba") < res720p.lastIndexOf("/bv*+ba"),
         )
 
         // Default (Best)

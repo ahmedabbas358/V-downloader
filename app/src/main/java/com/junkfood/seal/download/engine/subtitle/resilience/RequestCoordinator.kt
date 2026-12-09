@@ -13,8 +13,8 @@ import kotlin.random.Random
  */
 object RequestCoordinator {
 
-    // Default max concurrent YouTube requests for subtitle operations to avoid IP ban
-    private const val MAX_CONCURRENT_YOUTUBE_REQUESTS = 2
+    // Balanced concurrency for playlist subtitle discovery & fast extraction without hitting rate limits
+    private const val MAX_CONCURRENT_YOUTUBE_REQUESTS = 4
 
     private val requestSemaphore = Semaphore(MAX_CONCURRENT_YOUTUBE_REQUESTS)
     val globalSubtitleMutex = Mutex()
@@ -22,7 +22,7 @@ object RequestCoordinator {
     private var globalCooldownUntilTimestamp: Long = 0L
     private val cooldownMutex = Mutex()
 
-    const val DEFAULT_INTER_ITEM_DELAY_MS = 500L
+    const val DEFAULT_INTER_ITEM_DELAY_MS = 150L
     const val RATE_LIMIT_COOLDOWN_DELAY_MS = 4000L
 
     /**

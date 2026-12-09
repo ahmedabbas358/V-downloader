@@ -339,7 +339,7 @@ fun VideoListPage(
                 colors =
                     TopAppBarDefaults.largeTopAppBarColors(
                         containerColor = Color.Transparent,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f),
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                     ),
                 navigationIcon = {
                     if (onMenuOpen != null) {

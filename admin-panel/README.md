@@ -25,3 +25,10 @@ npm run dev
    - `ADMIN_MASTER_ENCRYPTION_KEY` (سلسلة عشوائية 64 حرفاً لتشفير مفاتيح بوابات الدفع)
    - `VDL_SIGNING_PRIVATE_KEY_PEM` (مفتاح ECDSA P-256 خاص بصيغة PKCS#8 PEM)
 4. انسخ أسطر الربط (`ENTITLEMENT_VERIFY_ENDPOINT` و `LICENSE_PUBLIC_KEY_SPKI_B64`) من تبويب **الأمان وسجل التدقيق** إلى `app/build.gradle.kts`.
+
+## قابلية النقل لمنصات أخرى مستقبلاً (Railway / Render / Fly.io / Docker VPS)
+
+تم تصميم المشروع بدون قفل تقني على Vercel؛ يمكنك الانتقال في أي وقت خلال دقائق عبر:
+- ملف الحاوية الجاهز [`Dockerfile`](./Dockerfile) مع تفعيل `NEXT_OUTPUT_MODE=standalone`.
+- فحص الجاهزية التلقائي `GET /api/v1/health`.
+- تبويب **الربط مع Vercel والمنصات** داخل لوحة التحكم لإدارة Deploy Hooks وتتبع النشر أو إعداد رابط المنصة البديلة الاحتياطية.

@@ -4,6 +4,8 @@ import android.content.Intent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -164,7 +166,7 @@ fun VideoDetailDrawer(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun VideoDetailDrawerImpl(
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -250,13 +252,12 @@ fun VideoDetailDrawerImpl(
             }
         }
 
-        Row(
+        FlowRow(
             modifier =
                 Modifier.fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(top = 16.dp, bottom = 12.dp)
-                    .padding(horizontal = 8.dp),
+                    .padding(top = 12.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OutlinedButtonWithIcon(
                 onClick = onDelete,

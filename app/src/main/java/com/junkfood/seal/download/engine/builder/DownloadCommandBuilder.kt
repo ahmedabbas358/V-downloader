@@ -57,6 +57,8 @@ object DownloadCommandBuilder {
 
             if (preferences.skipDownload) {
                 addOption("--ignore-no-formats-error")
+                addOption("--no-check-formats")
+                addOption("--no-write-comments")
             }
             buildInfoFetchFormatOptions(preferences, applyPresetFormatSelector).forEach { (flag, value) ->
                 if (value != null) addOption(flag, value) else addOption(flag)

@@ -181,7 +181,10 @@ fun SocialHubPage(
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                )
             )
         }
     ) { paddingValues ->
@@ -482,17 +485,22 @@ private fun UniversalExtractorView(
                     verticalArrangement = Arrangement.Center,
                     modifier = Modifier.padding(8.dp)
                 ) {
+                    val monogram = remember(platform.name) {
+                        val cleaned = platform.name.filter { it.isLetterOrDigit() }
+                        if (cleaned.length >= 2) cleaned.take(2).uppercase() else cleaned.uppercase().ifEmpty { "•" }
+                    }
                     Surface(
                         shape = CircleShape,
                         color = badgeBg,
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Outlined.Language,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = badgeFg,
+                            Text(
+                                text = monogram,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = badgeFg,
+                                maxLines = 1,
                             )
                         }
                     }

@@ -43,7 +43,7 @@ fun BasePreferencePage(
                         TopAppBarDefaults.largeTopAppBarColors(
                             containerColor = Color.Transparent,
                             scrolledContainerColor =
-                                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f),
+                                MaterialTheme.colorScheme.surfaceContainer,
                         ),
                     scrollBehavior = scrollBehavior,
                     navigationIcon = { BackButton(onClick = onBack) },

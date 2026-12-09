@@ -136,8 +136,8 @@ fun GlassBottomNavigationBar(
 
     val barContainerColor =
         when {
-            glassEnabled && isDark -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
-            glassEnabled && !isDark -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f)
+            glassEnabled && isDark -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)
+            glassEnabled && !isDark -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.97f)
             isDark -> MaterialTheme.colorScheme.surfaceContainer
             else -> MaterialTheme.colorScheme.surfaceContainerLowest
         }
@@ -228,7 +228,7 @@ private fun GlassBottomNavItem(
         animateColorAsState(
             targetValue =
                 if (isSelected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
             animationSpec = tween(durationMillis = 180),
             label = "navItemLabel",
         )
@@ -351,8 +351,9 @@ private fun GlassBottomNavItem(
             text = stringResource(destination.labelRes),
             style =
                 MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 ),
             color = labelColor,
             maxLines = 1,

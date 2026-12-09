@@ -20,9 +20,16 @@ import {
 } from "../src/lib/authCore.ts";
 import {
   DEFAULT_PAYMENT_PROVIDERS_VAULT,
+  DEFAULT_PLATFORM_HOSTING_CONFIG,
   DEFAULT_REMOTE_CONTROL_POLICY,
 } from "../src/lib/types.ts";
 import { buildReportsOverview, exportSubscriptionsToCsv } from "../src/lib/reports.ts";
+import {
+  detectRuntimePlatform,
+  detectStorageDriver,
+  validatePublicMigrationUrl,
+  validateVercelDeployHookUrl,
+} from "../src/lib/platform.ts";
 
 test("Default control policy & Google Play billing MUST be closed for safe Play Store publishing & Free tier = 720p", () => {
   assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.monetizationEnabled, false);
@@ -139,4 +146,21 @@ test("Support Device ID formatting & matching + CSV formula injection neutraliza
 
   const csv = exportSubscriptionsToCsv(subs);
   assert.ok(csv.includes("'=HYPERLINK"), "CSV formula injection must be neutralized with leading quote");
+});
+
+test("Platform hosting defaults & SSRF-safe Vercel Deploy Hook and migration URL validation", () => {
+  assert.equal(DEFAULT_PLATFORM_HOSTING_CONFIG.activeProvider, "vercel");
+  assert.equal(typeof detectRuntimePlatform(), "string");
+  assert.ok(["neon-postgres", "encrypted-file-vault"].includes(detectStorageDriver()));
+
+  assert.equal(
+    validateVercelDeployHookUrl("https://api.vercel.com/v1/integrations/deploy/prj_123/abc").valid,
+    true
+  );
+  assert.equal(validateVercelDeployHookUrl("http://127.0.0.1:8080/hook").valid, false);
+  assert.equal(validateVercelDeployHookUrl("https://evil.example.com/v1/integrations/deploy/x").valid, false);
+
+  assert.equal(validatePublicMigrationUrl("https://v-media-api.up.railway.app").valid, true);
+  assert.equal(validatePublicMigrationUrl("http://localhost:3100").valid, false);
+  assert.equal(validatePublicMigrationUrl("https://169.254.169.254/latest/meta-data").valid, false);
 });

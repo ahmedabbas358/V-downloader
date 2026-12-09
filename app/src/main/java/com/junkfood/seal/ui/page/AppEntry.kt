@@ -280,7 +280,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
     ) {
         CinematicAmbientBackdrop(modifier = Modifier.fillMaxSize()) {
             CompositionLocalProvider(
-                LocalBottomNavBarPadding provides if (showBottomNav) 88.dp else 0.dp
+                LocalBottomNavBarPadding provides if (showBottomNav) 96.dp else 0.dp
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     BackHandler(enabled = drawerState.isOpen) {
@@ -453,11 +453,13 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                                         colorStops =
                                             arrayOf(
                                                 0.0f to ComposeColor.Transparent,
-                                                0.32f to navScrimBase.copy(alpha = 0.78f),
-                                                1.0f to navScrimBase.copy(alpha = 0.96f),
+                                                0.24f to navScrimBase.copy(alpha = 0.88f),
+                                                0.56f to navScrimBase.copy(alpha = 0.98f),
+                                                1.0f to navScrimBase,
                                             )
                                     )
-                                ),
+                                )
+                                .padding(top = 10.dp),
                         contentAlignment = Alignment.BottomCenter,
                     ) {
                         GlassBottomNavigationBar(

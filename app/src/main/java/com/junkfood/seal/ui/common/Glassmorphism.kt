@@ -48,8 +48,8 @@ fun Modifier.cinematicGlass(
     val resolvedBase =
         backgroundColor
             ?: when {
-                glassEnabled && isDark -> colorScheme.surfaceContainerHigh.copy(alpha = 0.66f)
-                glassEnabled && !isDark -> colorScheme.surfaceContainerLowest.copy(alpha = 0.84f)
+                glassEnabled && isDark -> colorScheme.surfaceContainerHigh.copy(alpha = 0.82f)
+                glassEnabled && !isDark -> colorScheme.surfaceContainerLowest.copy(alpha = 0.92f)
                 isDark -> colorScheme.surfaceContainer
                 else -> colorScheme.surfaceContainerLowest
             }

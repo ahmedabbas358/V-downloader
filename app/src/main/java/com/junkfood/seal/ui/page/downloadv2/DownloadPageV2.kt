@@ -835,10 +835,6 @@ fun DownloadPageImplV2(
                 FABs(
                     modifier = Modifier.padding(bottom = bottomNavPadding),
                     downloadCallback = downloadCallback,
-                    syncCallback = {
-                        playlistSyncInitialUrl = ""
-                        showPlaylistSyncDialog = true
-                    },
                 )
             }
         },
@@ -869,8 +865,20 @@ fun DownloadPageImplV2(
                             )
                     )
         ) {
+            val isHeaderElevated by remember {
+                derivedStateOf {
+                    (headerOffset <= 0.1f && spacerHeight > 0f) || lazyListState.canScrollBackward
+                }
+            }
             CompositionLocalProvider(LocalOverscrollFactory provides null) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .background(
+                                if (isHeaderElevated) MaterialTheme.colorScheme.surfaceContainer
+                                else Color.Transparent
+                            )
+                ) {
                     Spacer(Modifier.height(with(LocalDensity.current) { headerOffset.toDp() }))
                     if (isSelectionMode) {
                         SelectionHeader(
@@ -890,12 +898,16 @@ fun DownloadPageImplV2(
                             isSearching = isSearching,
                             onToggleSearch = { isSearching = it },
                             onMenuOpen = onMenuOpen,
+                            onSyncClick = {
+                                playlistSyncInitialUrl = ""
+                                showPlaylistSyncDialog = true
+                            },
                             onShowMenu = { isMenuSheetOpen = true },
                         )
                         SelectionGroupRow(
                             modifier =
                                 Modifier.horizontalScroll(rememberScrollState())
-                                    .padding(horizontal = 20.dp)
+                                    .padding(horizontal = 16.dp)
                         ) {
                             listOf(Filter.All, Filter.Downloading, Filter.Finished, Filter.Canceled).forEach { filter ->
                                 SelectionGroupItem(
@@ -929,7 +941,7 @@ fun DownloadPageImplV2(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    if (headerOffset <= 0.1f && spacerHeight > 0f) {
+                    if (isHeaderElevated) {
                         HorizontalDivider(thickness = Dp.Hairline)
                     }
                 }
@@ -1818,6 +1830,7 @@ fun Header(
     isSearching: Boolean = false,
     onToggleSearch: (Boolean) -> Unit = {},
     onMenuOpen: () -> Unit = {},
+    onSyncClick: () -> Unit = {},
     onShowMenu: () -> Unit = {},
 ) {
     val windowWidthSizeClass = LocalWindowWidthState.current
@@ -1829,6 +1842,7 @@ fun Header(
                 onSearchQueryChange = onSearchQueryChange,
                 isSearching = isSearching,
                 onToggleSearch = onToggleSearch,
+                onSyncClick = onSyncClick,
                 onShowMenu = onShowMenu,
             )
         }
@@ -1840,6 +1854,7 @@ fun Header(
                 isSearching = isSearching,
                 onToggleSearch = onToggleSearch,
                 onMenuOpen = onMenuOpen,
+                onSyncClick = onSyncClick,
                 onShowMenu = onShowMenu,
             )
         }
@@ -1854,6 +1869,7 @@ private fun HeaderCompact(
     isSearching: Boolean,
     onToggleSearch: (Boolean) -> Unit,
     onMenuOpen: () -> Unit,
+    onSyncClick: () -> Unit = {},
     onShowMenu: () -> Unit = {},
 ) {
     Row(modifier = modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1910,6 +1926,13 @@ private fun HeaderCompact(
                     ),
                 modifier = Modifier.weight(1f)
             )
+            IconButton(onClick = onSyncClick) {
+                Icon(
+                    imageVector = Icons.Outlined.Sync,
+                    contentDescription = stringResource(R.string.smart_playlist_sync),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             IconButton(onClick = { onToggleSearch(true) }) {
                 Icon(
                     imageVector = Icons.Outlined.Search,
@@ -1935,6 +1958,7 @@ private fun HeaderExpanded(
     onSearchQueryChange: (String) -> Unit,
     isSearching: Boolean,
     onToggleSearch: (Boolean) -> Unit,
+    onSyncClick: () -> Unit = {},
     onShowMenu: () -> Unit = {},
 ) {
     Row(modifier = modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1973,6 +1997,13 @@ private fun HeaderExpanded(
                 )
             }
         } else {
+            IconButton(onClick = onSyncClick) {
+                Icon(
+                    imageVector = Icons.Outlined.Sync,
+                    contentDescription = stringResource(R.string.smart_playlist_sync),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             IconButton(onClick = { onToggleSearch(true) }) {
                 Icon(
                     imageVector = Icons.Outlined.Search,
@@ -1996,25 +2027,13 @@ private fun HeaderExpanded(
 fun FABs(
     modifier: Modifier = Modifier,
     downloadCallback: () -> Unit = {},
-    syncCallback: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") syncCallback: () -> Unit = {},
 ) {
     val expanded = LocalWindowWidthState.current != WindowWidthSizeClass.Compact
     Column(
         modifier = modifier.padding(horizontal = 12.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.End
     ) {
-        SmallFloatingActionButton(
-            onClick = syncCallback,
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-            modifier = Modifier.padding(vertical = 4.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Sync,
-                contentDescription = stringResource(R.string.smart_playlist_sync)
-            )
-        }
         FloatingActionButton(
             onClick = downloadCallback,
             containerColor = MaterialTheme.colorScheme.primaryContainer,

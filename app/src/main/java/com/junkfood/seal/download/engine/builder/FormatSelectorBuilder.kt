@@ -153,16 +153,20 @@ object FormatSelectorBuilder {
             listOf(
                     "bv*[aspect_ratio>=1][height<=$maxDim]+ba",
                     "bv*[aspect_ratio<1][width<=$maxDim]+ba",
+                    "bv*[width<=$maxDim][height>=width]+ba",
                     "b[aspect_ratio>=1][height<=$maxDim]",
                     "b[aspect_ratio<1][width<=$maxDim]",
+                    "b[width<=$maxDim][height>=width]",
                     "bv*[height<=$maxDim]+ba",
                     "bv*[width<=$maxDim]+ba",
                     "b[height<=$maxDim]",
                     "b[width<=$maxDim]",
-                    // If no stream exists <= maxDim, pick the closest minimal resolution above maxDim
-                    // rather than jumping straight to maximum 4K/Best quality
-                    "wv*[height>$maxDim]+wa",
-                    "w[height>$maxDim]",
+                    // With -S res:$maxDim active, bv*/b pick the closest minimal resolution > maxDim
+                    // (whereas wv* inverted to the furthest/highest 4K format under res:$maxDim).
+                    "bv*[height>$maxDim]+ba",
+                    "bv*[width>$maxDim]+ba",
+                    "b[height>$maxDim]",
+                    "b[width>$maxDim]",
                     "bv*+ba",
                     "b",
                     "best",

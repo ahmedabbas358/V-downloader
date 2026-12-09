@@ -8,6 +8,7 @@ import {
   Gift,
   CreditCard,
   Shield,
+  Cloud,
   LogOut,
   Lock,
   Unlock,
@@ -26,8 +27,16 @@ import { PaymentProvidersTab, type MaskedProvidersPayload } from "./PaymentProvi
 import { ReportsTab } from "./ReportsTab";
 import { SecurityAuditTab } from "./SecurityAuditTab";
 import { SubscriptionsTab } from "./SubscriptionsTab";
+import { PlatformHostingTab, type PlatformStatusPayload } from "./PlatformHostingTab";
 
-type TabId = "reports" | "control" | "subscriptions" | "comps" | "payments" | "security";
+type TabId =
+  | "reports"
+  | "control"
+  | "subscriptions"
+  | "comps"
+  | "payments"
+  | "platform"
+  | "security";
 
 interface AdminShellProps {
   username: string;
@@ -45,6 +54,7 @@ export function AdminShell({ username, totpEnabled, storageMode, onLogout }: Adm
   const [providers, setProviders] = useState<MaskedProvidersPayload | null>(null);
   const [manualPayments, setManualPayments] = useState<ManualPaymentRequest[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [platformData, setPlatformData] = useState<PlatformStatusPayload | null>(null);
   const [cryptoInfo, setCryptoInfo] = useState<null | {
     publicKeySpkiBase64: string;
     keyFingerprintSha256: string;
@@ -60,7 +70,7 @@ export function AdminShell({ username, totpEnabled, storageMode, onLogout }: Adm
   }>(null);
 
   const loadAll = useCallback(async () => {
-    const [ctrlRes, repRes, subRes, compRes, payRes, audRes, cryRes] = await Promise.all([
+    const [ctrlRes, repRes, subRes, compRes, payRes, audRes, cryRes, platRes] = await Promise.all([
       fetch("/api/admin/control"),
       fetch("/api/admin/reports"),
       fetch("/api/admin/subscriptions"),
@@ -68,6 +78,7 @@ export function AdminShell({ username, totpEnabled, storageMode, onLogout }: Adm
       fetch("/api/admin/payments"),
       fetch("/api/admin/audit"),
       fetch("/api/admin/crypto"),
+      fetch("/api/admin/platform"),
     ]);
     if (ctrlRes.status === 401) {
       onLogout();
@@ -90,6 +101,7 @@ export function AdminShell({ username, totpEnabled, storageMode, onLogout }: Adm
     }
     if (audRes.ok) setAuditLogs(((await audRes.json()) as { logs: AuditLogEntry[] }).logs);
     if (cryRes.ok) setCryptoInfo(await cryRes.json());
+    if (platRes.ok) setPlatformData((await platRes.json()) as PlatformStatusPayload);
   }, [onLogout]);
 
   useEffect(() => {
@@ -111,6 +123,7 @@ export function AdminShell({ username, totpEnabled, storageMode, onLogout }: Adm
     { id: "subscriptions", label: "الاشتراكات والإلغاء", icon: Users },
     { id: "comps", label: "المجانية المخصّصة VIP", icon: Gift },
     { id: "payments", label: "بوابات الدفع وجوجل", icon: CreditCard },
+    { id: "platform", label: "الربط مع Vercel والمنصات", icon: Cloud },
     { id: "security", label: "الأمان وسجل التدقيق", icon: Shield },
   ];
 
@@ -207,6 +220,13 @@ export function AdminShell({ username, totpEnabled, storageMode, onLogout }: Adm
             providers={providers}
             manualPayments={manualPayments}
             onChanged={() => void loadAll()}
+          />
+        )}
+        {tab === "platform" && (
+          <PlatformHostingTab
+            key={platformData?.config.updatedAtMs ?? 0}
+            platformData={platformData}
+            onRefresh={() => void loadAll()}
           />
         )}
         {tab === "security" && (
