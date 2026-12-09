@@ -115,7 +115,16 @@ fun NavigationDrawer(
                 gesturesEnabled = gesturesEnabled,
                 drawerState = drawerState,
                 drawerContent = {
-                    ModalDrawerSheet(drawerState = drawerState, modifier = modifier.width(312.dp)) {
+                    ModalDrawerSheet(
+                        drawerState = drawerState,
+                        modifier = modifier.width(312.dp),
+                        drawerContainerColor =
+                            if (LocalGlassEffects.current) {
+                                MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.95f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                    ) {
                         NavigationDrawerSheetContent(
                             modifier = Modifier,
                             currentRoute = currentRoute,
@@ -135,7 +144,16 @@ fun NavigationDrawer(
                 gesturesEnabled = drawerState.isOpen,
                 drawerState = drawerState,
                 drawerContent = {
-                    ModalDrawerSheet(drawerState = drawerState, modifier = modifier.width(312.dp)) {
+                    ModalDrawerSheet(
+                        drawerState = drawerState,
+                        modifier = modifier.width(312.dp),
+                        drawerContainerColor =
+                            if (LocalGlassEffects.current) {
+                                MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.95f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                    ) {
                         NavigationDrawerSheetContent(
                             modifier = Modifier,
                             currentRoute = currentRoute,
@@ -223,7 +241,7 @@ fun NavigationDrawerSheetContent(
                 .padding(horizontal = 14.dp, vertical = 14.dp)
         ) {
             Text(
-                text = "V-Downloader",
+                text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
                     fontSize = 22.sp,

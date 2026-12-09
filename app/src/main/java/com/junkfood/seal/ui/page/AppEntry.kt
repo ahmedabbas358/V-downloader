@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -279,7 +280,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
     ) {
         CinematicAmbientBackdrop(modifier = Modifier.fillMaxSize()) {
             CompositionLocalProvider(
-                LocalBottomNavBarPadding provides if (showBottomNav) 76.dp else 0.dp
+                LocalBottomNavBarPadding provides if (showBottomNav) 88.dp else 0.dp
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     BackHandler(enabled = drawerState.isOpen) {
@@ -443,13 +444,30 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                     enter = fadeIn() + slideInVertically { it / 2 },
                     exit = fadeOut() + slideOutVertically { it / 2 },
                 ) {
-                    GlassBottomNavigationBar(
-                        currentRoute = currentRoute,
-                        currentTopDestination = currentTopDestination,
-                        activeDownloadCount = activeDownloadCount,
-                        runningTaskCount = runningTaskCount,
-                        onNavigateToRoute = navigateToTopDestination,
-                    )
+                    val navScrimBase = MaterialTheme.colorScheme.background
+                    Box(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colorStops =
+                                            arrayOf(
+                                                0.0f to ComposeColor.Transparent,
+                                                0.32f to navScrimBase.copy(alpha = 0.78f),
+                                                1.0f to navScrimBase.copy(alpha = 0.96f),
+                                            )
+                                    )
+                                ),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        GlassBottomNavigationBar(
+                            currentRoute = currentRoute,
+                            currentTopDestination = currentTopDestination,
+                            activeDownloadCount = activeDownloadCount,
+                            runningTaskCount = runningTaskCount,
+                            onNavigateToRoute = navigateToTopDestination,
+                        )
+                    }
                 }
             }
         }

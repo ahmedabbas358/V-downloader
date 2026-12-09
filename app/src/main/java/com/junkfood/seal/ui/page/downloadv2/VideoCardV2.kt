@@ -101,6 +101,18 @@ private val ActionButtonContentColor: Color
     @Composable get() = LocalFixedColorRoles.current.secondaryFixed
 private val LabelContainerColor: Color = Color.Black.copy(alpha = 0.68f)
 
+private fun Task.ViewState.resolveQualityBadgeText(showQuality: Boolean): String {
+    if (!showQuality) return ""
+    val firstVideo = videoFormats?.firstOrNull()
+    val videoRes =
+        firstVideo?.height?.takeIf { it > 0.0 }?.let { h ->
+            val w = firstVideo.width
+            if (w != null && w > 0.0 && h > w) w else h
+        }
+    if (videoRes != null) return "${videoRes.toInt()}p"
+    return audioOnlyFormats?.firstOrNull()?.abr?.takeIf { it > 0.0 }?.let { "${it.toInt()}k" } ?: ""
+}
+
 @Composable
 fun VideoCardV2(
     modifier: Modifier = Modifier,
@@ -117,11 +129,7 @@ fun VideoCardV2(
     onLongClick: (() -> Unit)? = null,
     onButtonClick: () -> Unit,
 ) {
-    val qualityBadge =
-        if (!showQuality) ""
-        else viewState.videoFormats?.firstOrNull()?.height?.takeIf { it > 0 }?.let { "${it}p" }
-            ?: viewState.audioOnlyFormats?.firstOrNull()?.abr?.takeIf { it > 0.0 }?.let { "${it.toInt()}k" }
-            ?: ""
+    val qualityBadge = viewState.resolveQualityBadgeText(showQuality)
     with(viewState) {
         VideoCardV2(
             modifier = modifier,
@@ -163,11 +171,7 @@ fun VideoListItem(
     onLongClick: (() -> Unit)? = null,
     onButtonClick: () -> Unit,
 ) {
-    val qualityBadge =
-        if (!showQuality) ""
-        else viewState.videoFormats?.firstOrNull()?.height?.takeIf { it > 0 }?.let { "${it}p" }
-            ?: viewState.audioOnlyFormats?.firstOrNull()?.abr?.takeIf { it > 0.0 }?.let { "${it.toInt()}k" }
-            ?: ""
+    val qualityBadge = viewState.resolveQualityBadgeText(showQuality)
     with(viewState) {
         VideoListItem(
             modifier = modifier,
