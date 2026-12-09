@@ -25,5 +25,7 @@ test.json
 admin-panel/node_modules/
 admin-panel/.next/
 admin-panel/.data/
+admin-panel/.vercel/
+admin-panel/tsconfig.tsbuildinfo
 admin-panel/.env.local
 admin-panel/out/

@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { get as getBlob, put as putBlob } from "@vercel/blob";
 import { neon } from "@neondatabase/serverless";
 import {
   decryptSecret,
@@ -42,8 +44,18 @@ interface VaultSnapshot {
   auditLogs: AuditLogEntry[];
 }
 
-const DATA_DIR = path.join(process.cwd(), ".data");
+const DATA_DIR =
+  process.env.VERCEL === "1"
+    ? path.join(os.tmpdir(), "vdl-admin-data")
+    : path.join(process.cwd(), ".data");
 const VAULT_FILE = path.join(DATA_DIR, "vdl-admin-vault.enc");
+const BLOB_VAULT_PATHNAME = "vdl-admin-vault.enc";
+
+function hasVercelBlob(): boolean {
+  return Boolean(
+    process.env.BLOB_READ_WRITE_TOKEN?.trim() || process.env.BLOB_STORE_ID?.trim()
+  );
+}
 
 function createEmptySnapshot(): VaultSnapshot {
   return {
@@ -113,6 +125,24 @@ async function readSnapshot(): Promise<VaultSnapshot> {
     return mergeDefaults(rows[0].payload_json);
   }
 
+  if (hasVercelBlob()) {
+    try {
+      const result = await getBlob(BLOB_VAULT_PATHNAME, {
+        access: "private",
+        useCache: false,
+      });
+      if (!result || result.statusCode !== 200 || !result.stream) {
+        return createEmptySnapshot();
+      }
+      const sealed = (await new Response(result.stream).text()).trim();
+      if (!sealed) return createEmptySnapshot();
+      const jsonText = decryptSecret(sealed, "vdl-admin-vault-v1");
+      return mergeDefaults(JSON.parse(jsonText) as Partial<VaultSnapshot>);
+    } catch {
+      return createEmptySnapshot();
+    }
+  }
+
   // Encrypted local file store (AES-256-GCM)
   if (!fs.existsSync(VAULT_FILE)) {
     return createEmptySnapshot();
@@ -139,10 +169,21 @@ async function writeSnapshot(snapshot: VaultSnapshot): Promise<void> {
     return;
   }
 
+  const sealed = encryptSecret(JSON.stringify(snapshot), "vdl-admin-vault-v1");
+
+  if (hasVercelBlob()) {
+    await putBlob(BLOB_VAULT_PATHNAME, sealed, {
+      access: "private",
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: "text/plain; charset=utf-8",
+    });
+    return;
+  }
+
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   }
-  const sealed = encryptSecret(JSON.stringify(snapshot), "vdl-admin-vault-v1");
   const tmpPath = `${VAULT_FILE}.tmp.${process.pid}.${Date.now()}`;
   fs.writeFileSync(tmpPath, sealed, { mode: 0o600 });
   fs.renameSync(tmpPath, VAULT_FILE);

@@ -220,7 +220,11 @@ docker run -d -p 3100:3100 --env-file .env.production v-media-pro-admin`;
               <div className="text-slate-400">محرك التخزين</div>
               <div className="text-white font-semibold mt-1 flex items-center gap-1.5">
                 <Database className="w-3.5 h-3.5 text-emerald-400" />
-                {diag?.storageDriver === "neon-postgres" ? "Neon / Postgres" : "خزينة مشفرة محلية"}
+                {diag?.storageDriver === "neon-postgres"
+                  ? "Neon / Postgres"
+                  : diag?.storageDriver === "vercel-blob"
+                    ? "Vercel Blob المشفّر"
+                    : "خزينة مشفرة محلية"}
               </div>
             </div>
             <div className="rounded-xl bg-slate-900/70 border border-slate-800 p-3">

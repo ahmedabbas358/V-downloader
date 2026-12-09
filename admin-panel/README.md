@@ -14,10 +14,10 @@ npm run dev
 # افتح http://localhost:3100
 ```
 
-## النشر على Vercel + Neon Postgres (الإنتاج)
+## النشر على Vercel + Vercel Blob / Neon Postgres (الإنتاج)
 
-1. أنشئ مشروعاً جديداً على **Vercel** وحدد Root Directory = `admin-panel`.
-2. أضف قاعدة بيانات **Neon Postgres** من Vercel Marketplace (سيُضاف `DATABASE_URL` تلقائياً).
+1. المشروع مرتبط بمشروع Vercel (`v-downloader-admin`) مع تحديد Root Directory = `admin-panel`.
+2. تم تزويد مخزن **Private Vercel Blob (`vdownloader-admin-vault`)** مع المتغير `BLOB_READ_WRITE_TOKEN` لحفظ الخزينة المشفّرة سحابياً بشكل دائم (أو أضف `DATABASE_URL` لاستخدام **Neon Postgres** بأولوية أعلى).
 3. اضبط متغيرات البيئة التالية في Vercel Project Settings:
    - `ADMIN_USERNAME`
    - `ADMIN_PASSWORD_HASH` (مولّد عبر `scrypt`)

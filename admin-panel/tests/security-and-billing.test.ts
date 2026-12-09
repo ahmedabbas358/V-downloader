@@ -151,7 +151,25 @@ test("Support Device ID formatting & matching + CSV formula injection neutraliza
 test("Platform hosting defaults & SSRF-safe Vercel Deploy Hook and migration URL validation", () => {
   assert.equal(DEFAULT_PLATFORM_HOSTING_CONFIG.activeProvider, "vercel");
   assert.equal(typeof detectRuntimePlatform(), "string");
-  assert.ok(["neon-postgres", "encrypted-file-vault"].includes(detectStorageDriver()));
+  assert.ok(
+    ["neon-postgres", "vercel-blob", "encrypted-file-vault"].includes(detectStorageDriver())
+  );
+
+  const prevDb = process.env.DATABASE_URL;
+  const prevBlob = process.env.BLOB_READ_WRITE_TOKEN;
+  try {
+    delete process.env.DATABASE_URL;
+    process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_test";
+    assert.equal(detectStorageDriver(), "vercel-blob");
+
+    process.env.DATABASE_URL = "postgres://example.neon.tech/db";
+    assert.equal(detectStorageDriver(), "neon-postgres");
+  } finally {
+    if (prevDb === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prevDb;
+    if (prevBlob === undefined) delete process.env.BLOB_READ_WRITE_TOKEN;
+    else process.env.BLOB_READ_WRITE_TOKEN = prevBlob;
+  }
 
   assert.equal(
     validateVercelDeployHookUrl("https://api.vercel.com/v1/integrations/deploy/prj_123/abc").valid,

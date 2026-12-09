@@ -1,8 +1,10 @@
 import type { HostingProviderId } from "./types";
 
+export type StorageDriverId = "neon-postgres" | "vercel-blob" | "encrypted-file-vault";
+
 export interface RuntimePlatformDiagnostics {
   detectedProvider: HostingProviderId;
-  storageDriver: "neon-postgres" | "encrypted-file-vault";
+  storageDriver: StorageDriverId;
   vercelEnv: string | null;
   region: string | null;
   gitCommitSha: string | null;
@@ -59,8 +61,12 @@ export function detectRuntimePlatform(): HostingProviderId {
   return "local";
 }
 
-export function detectStorageDriver(): "neon-postgres" | "encrypted-file-vault" {
-  return process.env.DATABASE_URL?.trim() ? "neon-postgres" : "encrypted-file-vault";
+export function detectStorageDriver(): StorageDriverId {
+  if (process.env.DATABASE_URL?.trim()) return "neon-postgres";
+  if (process.env.BLOB_READ_WRITE_TOKEN?.trim() || process.env.BLOB_STORE_ID?.trim()) {
+    return "vercel-blob";
+  }
+  return "encrypted-file-vault";
 }
 
 export function inspectEnvironmentReadiness(): RuntimePlatformDiagnostics {
@@ -68,13 +74,17 @@ export function inspectEnvironmentReadiness(): RuntimePlatformDiagnostics {
   const storageDriver = detectStorageDriver();
   const ephemeralWarning =
     (detectedProvider === "vercel" || detectedProvider === "render") &&
-    storageDriver !== "neon-postgres";
+    storageDriver === "encrypted-file-vault";
 
   const envReadiness = [
     {
-      key: "DATABASE_URL",
-      labelAr: "قاعدة بيانات سحابية دائمة (Neon / Postgres)",
-      configured: Boolean(process.env.DATABASE_URL?.trim()),
+      key: "STORAGE_PERSISTENCE",
+      labelAr: "التخزين السحابي الدائم (Vercel Blob أو Neon / Postgres)",
+      configured: Boolean(
+        process.env.DATABASE_URL?.trim() ||
+          process.env.BLOB_READ_WRITE_TOKEN?.trim() ||
+          process.env.BLOB_STORE_ID?.trim()
+      ),
       requiredForProd: true,
     },
     {

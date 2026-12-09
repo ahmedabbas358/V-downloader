@@ -1,9 +1,13 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { SignedLicensePayload } from "./types";
 
-const DATA_DIR = path.join(process.cwd(), ".data");
+const DATA_DIR =
+  process.env.VERCEL === "1"
+    ? path.join(os.tmpdir(), "vdl-admin-data")
+    : path.join(process.cwd(), ".data");
 const KEY_VAULT_PATH = path.join(DATA_DIR, "ecdsa-signing-key.enc");
 
 function ensureDataDir(): void {
