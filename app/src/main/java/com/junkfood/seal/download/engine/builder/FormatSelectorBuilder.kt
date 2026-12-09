@@ -159,6 +159,10 @@ object FormatSelectorBuilder {
                     "bv*[width<=$maxDim]+ba",
                     "b[height<=$maxDim]",
                     "b[width<=$maxDim]",
+                    // If no stream exists <= maxDim, pick the closest minimal resolution above maxDim
+                    // rather than jumping straight to maximum 4K/Best quality
+                    "wv*[height>$maxDim]+wa",
+                    "w[height>$maxDim]",
                     "bv*+ba",
                     "b",
                     "best",

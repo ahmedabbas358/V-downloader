@@ -47,7 +47,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -201,6 +203,7 @@ private fun GlassBottomNavItem(
     modifier: Modifier = Modifier,
 ) {
     val glassEnabled = LocalGlassEffects.current
+    val glowColor = MaterialTheme.colorScheme.primary
     val indicatorWidth by
         animateDpAsState(
             targetValue = if (isSelected) 54.dp else 0.dp,
@@ -247,7 +250,25 @@ private fun GlassBottomNavItem(
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
-            modifier = Modifier.height(30.dp).width(58.dp),
+            modifier =
+                Modifier.height(32.dp)
+                    .width(60.dp)
+                    .drawBehind {
+                        if (isSelected && glassEnabled) {
+                            drawCircle(
+                                brush =
+                                    Brush.radialGradient(
+                                        colors =
+                                            listOf(
+                                                glowColor.copy(alpha = 0.28f),
+                                                Color.Transparent,
+                                            ),
+                                        center = Offset(size.width / 2f, size.height / 2f),
+                                        radius = size.maxDimension * 0.68f,
+                                    )
+                            )
+                        }
+                    },
             contentAlignment = Alignment.Center,
         ) {
             if (indicatorWidth > 2.dp) {
@@ -255,22 +276,30 @@ private fun GlassBottomNavItem(
                     modifier =
                         Modifier
                             .width(indicatorWidth)
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f))
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    colors =
+                                        listOf(
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.96f),
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
+                                        )
+                                )
+                            )
                             .then(
                                 if (glassEnabled) {
                                     Modifier.border(
-                                        width = 0.75.dp,
+                                        width = 0.85.dp,
                                         brush =
                                             Brush.verticalGradient(
                                                 colors =
                                                     listOf(
-                                                        Color.White.copy(alpha = 0.35f),
-                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                                                        Color.White.copy(alpha = 0.45f),
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.32f),
                                                     )
                                             ),
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = RoundedCornerShape(15.dp),
                                     )
                                 } else {
                                     Modifier

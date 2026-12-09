@@ -164,16 +164,24 @@ object SubtitleDownloader {
             }
 
             try {
-                // 1. Attempt ultra-fast Direct CDN HTTP Stream Download if direct URLs are available
-                var directDownloadSucceeded = false
+                // 1. Attempt ultra-fast parallel Direct CDN HTTP Stream Download for any tracks that have URLs
                 val directDownloadedTempFiles = mutableListOf<File>()
+                val tracksWithUrls =
+                    missingTracks.filter {
+                        it.directUrl != null || it.formats.any { f -> f.url.isNotBlank() }
+                    }
+                val directSucceededTrackKeys = mutableSetOf<String>()
 
-                val tracksWithUrls = missingTracks.filter { it.directUrl != null || it.formats.any { f -> f.url.isNotBlank() } }
-                if (tracksWithUrls.size == missingTracks.size) {
-                    onProgress(SubtitleProgress.Downloading(missingTracks.joinToString(",") { it.languageCode }, 0.5f))
-                    val downloadedResults =
+                if (tracksWithUrls.isNotEmpty()) {
+                    onProgress(
+                        SubtitleProgress.Downloading(
+                            tracksWithUrls.joinToString(",") { it.languageCode },
+                            0.5f,
+                        )
+                    )
+                    val downloadedPairs =
                         coroutineScope {
-                            missingTracks
+                            tracksWithUrls
                                 .map { track ->
                                     async {
                                         val downloadedFile =
@@ -187,7 +195,7 @@ object SubtitleDownloader {
                                             downloadedFile != null &&
                                                 SubtitleValidator.validateFile(downloadedFile).isSuccess
                                         ) {
-                                            downloadedFile
+                                            "${track.languageCode}_${track.source.name}" to downloadedFile
                                         } else {
                                             downloadedFile?.delete()
                                             null
@@ -196,24 +204,31 @@ object SubtitleDownloader {
                                 }
                                 .awaitAll()
                         }
-                    val successfulFiles = downloadedResults.filterNotNull()
-                    if (successfulFiles.size == missingTracks.size) {
-                        directDownloadedTempFiles.addAll(successfulFiles)
-                        directDownloadSucceeded = true
-                    } else {
-                        successfulFiles.forEach { it.delete() }
-                        directDownloadedTempFiles.clear()
+                    downloadedPairs.filterNotNull().forEach { (key, file) ->
+                        directSucceededTrackKeys.add(key)
+                        directDownloadedTempFiles.add(file)
                     }
                 }
 
+                val remainingMissingTracks =
+                    missingTracks.filterNot { "${it.languageCode}_${it.source.name}" in directSucceededTrackKeys }
+                val directDownloadSucceeded = remainingMissingTracks.isEmpty()
+
                 var extractorOutput: String? = null
 
-                // 2. If direct download was not available or failed, fallback to yt-dlp process
+                // 2. Fallback to yt-dlp process ONLY for remaining tracks without successful direct HTTP download
                 if (!directDownloadSucceeded) {
-                    val rawTargetLangs = missingTracks.joinToString(",") { it.languageCode }
+                    val rawTargetLangs = remainingMissingTracks.joinToString(",") { it.languageCode }
                     val targetLangs = buildSubLangsOption(rawTargetLangs)
-                    val hasAutoTrack = missingTracks.any { it.source == SubtitleSource.AUTO_GENERATED || it.source == SubtitleSource.TRANSLATED }
-                    val hasManualTrack = missingTracks.any { it.source == SubtitleSource.MANUAL || it.source == SubtitleSource.UNKNOWN }
+                    val hasAutoTrack =
+                        remainingMissingTracks.any {
+                            it.source == SubtitleSource.AUTO_GENERATED ||
+                                it.source == SubtitleSource.TRANSLATED
+                        }
+                    val hasManualTrack =
+                        remainingMissingTracks.any {
+                            it.source == SubtitleSource.MANUAL || it.source == SubtitleSource.UNKNOWN
+                        }
 
                     onProgress(SubtitleProgress.Downloading(rawTargetLangs, 0.4f))
 

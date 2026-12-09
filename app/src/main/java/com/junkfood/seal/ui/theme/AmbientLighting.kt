@@ -353,9 +353,10 @@ fun CinematicAmbientBackdrop(
             remember { mutableStateOf(0f) }
         }
 
-    val topAuraAlpha = ((if (isDark) 0.17f else 0.085f) * intensityScale).coerceIn(0f, 0.32f)
-    val bottomAuraAlpha = ((if (isDark) 0.135f else 0.065f) * intensityScale).coerceIn(0f, 0.26f)
-    val midWashAlpha = ((if (isDark) 0.075f else 0.045f) * intensityScale).coerceIn(0f, 0.16f)
+    val topAuraAlpha = ((if (isDark) 0.19f else 0.095f) * intensityScale).coerceIn(0f, 0.34f)
+    val bottomAuraAlpha = ((if (isDark) 0.145f else 0.072f) * intensityScale).coerceIn(0f, 0.28f)
+    val midWashAlpha = ((if (isDark) 0.085f else 0.05f) * intensityScale).coerceIn(0f, 0.18f)
+    val zenithWashAlpha = ((if (isDark) 0.10f else 0.055f) * intensityScale).coerceIn(0f, 0.20f)
 
     Box(
         modifier = modifier.drawBehind {
@@ -364,6 +365,16 @@ fun CinematicAmbientBackdrop(
             val driftX = (sin(phase) * 0.055).toFloat()
             val driftY = (cos(phase) * 0.035).toFloat()
             val maxDim = size.maxDimension
+            // Subtle cinema spotlight wash along top navigation chrome
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        primaryGlow.copy(alpha = zenithWashAlpha),
+                        Color.Transparent,
+                    ),
+                    endY = size.height * 0.28f,
+                )
+            )
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -372,7 +383,7 @@ fun CinematicAmbientBackdrop(
                         Color.Transparent,
                     ),
                     center = Offset(size.width * (0.16f + driftX), size.height * (0.07f + driftY)),
-                    radius = maxDim * 0.76f,
+                    radius = maxDim * 0.78f,
                 )
             )
             drawRect(
