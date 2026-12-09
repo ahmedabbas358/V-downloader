@@ -35,6 +35,7 @@ object Route {
     const val DOWNLOAD_EDITOR = "download_editor"
     const val AUTO_UPDATE = "auto_update"
     const val TROUBLESHOOTING = "troubleshooting"
+    const val PRO_UPGRADE = "pro_upgrade"
 
     const val TASK_HASHCODE = "task_hashcode"
     const val TEMPLATE_ID = "template_id"

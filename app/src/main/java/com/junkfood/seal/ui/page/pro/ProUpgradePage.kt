@@ -1,0 +1,546 @@
+package com.junkfood.seal.ui.page.pro
+
+import android.app.Activity
+import android.content.ContextWrapper
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.HighQuality
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.junkfood.seal.R
+import com.junkfood.seal.billing.BillingChannel
+import com.junkfood.seal.billing.BillingProduct
+import com.junkfood.seal.billing.EntitlementRepository
+import com.junkfood.seal.billing.EntitlementState
+import com.junkfood.seal.billing.ProProductId
+import com.junkfood.seal.billing.PurchaseOutcome
+import com.junkfood.seal.ui.common.cinematicGlass
+import com.junkfood.seal.ui.common.cinematicGlassChip
+import com.junkfood.seal.ui.component.BackButton
+import com.junkfood.seal.ui.theme.CinematicAmbientBackdrop
+import com.junkfood.seal.util.ToastUtil
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
+
+private data class ProBenefitItem(
+    val icon: ImageVector,
+    val titleRes: Int,
+    val descRes: Int,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProUpgradePage(
+    onNavigateBack: () -> Unit,
+    entitlementRepository: EntitlementRepository = koinInject(),
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val entitlementState by entitlementRepository.entitlementStateFlow.collectAsStateWithLifecycle()
+    val products by entitlementRepository.productsFlow.collectAsStateWithLifecycle()
+
+    var selectedProductId by remember { mutableStateOf(ProProductId.YEARLY) }
+    var showLicenseDialog by remember { mutableStateOf(false) }
+    var licenseInput by remember { mutableStateOf("") }
+    var isBusy by remember { mutableStateOf(false) }
+
+    val selectedProduct =
+        products.firstOrNull { it.productId == selectedProductId } ?: products.firstOrNull()
+    val isPro = entitlementState is EntitlementState.Pro
+    val isPlayChannel = entitlementRepository.channel == BillingChannel.PLAY
+
+    val benefits = remember {
+        listOf(
+            ProBenefitItem(Icons.Outlined.HighQuality, R.string.pro_feat_4k_title, R.string.pro_feat_4k_desc),
+            ProBenefitItem(Icons.Outlined.Sync, R.string.pro_feat_sync_title, R.string.pro_feat_sync_desc),
+            ProBenefitItem(Icons.Outlined.Subtitles, R.string.pro_feat_subs_title, R.string.pro_feat_subs_desc),
+            ProBenefitItem(Icons.Outlined.AutoAwesome, R.string.pro_feat_cinema_title, R.string.pro_feat_cinema_desc),
+            ProBenefitItem(Icons.Outlined.ContentCut, R.string.pro_feat_tools_title, R.string.pro_feat_tools_desc),
+        )
+    }
+
+    fun findActivity(): Activity? {
+        var ctx = context
+        while (ctx is ContextWrapper) {
+            if (ctx is Activity) return ctx
+            ctx = ctx.baseContext
+        }
+        return null
+    }
+
+    CinematicAmbientBackdrop(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            topBar = {
+                TopAppBar(
+                    title = { Text(stringResource(R.string.pro_title), fontWeight = FontWeight.Bold) },
+                    navigationIcon = { BackButton(onNavigateBack) },
+                    actions = {
+                        val statusTextRes =
+                            when (entitlementState) {
+                                is EntitlementState.Pro -> R.string.pro_status_active
+                                EntitlementState.VerificationPending -> R.string.pro_status_pending
+                                else -> R.string.pro_status_free
+                            }
+                        Row(
+                            modifier =
+                                Modifier.padding(end = 12.dp)
+                                    .cinematicGlassChip(cornerRadius = 50.dp, selected = isPro)
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = if (isPro) Icons.Outlined.CheckCircle else Icons.Rounded.WorkspacePremium,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
+                                tint =
+                                    if (isPro) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = stringResource(statusTextRes),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color =
+                                    if (isPro) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                )
+            },
+        ) { innerPadding ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding =
+                    PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = innerPadding.calculateTopPadding() + 8.dp,
+                        bottom = innerPadding.calculateBottomPadding() + 32.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                // Hero Glass Card
+                item {
+                    Column(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .cinematicGlass(cornerRadius = 24.dp, accentGlowAlpha = 0.16f)
+                                .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier.size(62.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WorkspacePremium,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = stringResource(R.string.pro_hero_title),
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.pro_hero_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+
+                // 3-Tier Plan Selector
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        products.forEach { product ->
+                            PlanOptionCard(
+                                product = product,
+                                selected = selectedProductId == product.productId,
+                                onClick = { selectedProductId = product.productId },
+                            )
+                        }
+                    }
+                }
+
+                // Primary CTA + Restore + Direct License Key (non-Play only)
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        val ctaLabel =
+                            if (selectedProduct != null) {
+                                stringResource(
+                                    R.string.pro_cta_upgrade,
+                                    "${selectedProduct.formattedPrice}${selectedProduct.billingPeriodLabel}",
+                                )
+                            } else {
+                                stringResource(R.string.pro_title)
+                            }
+                        Button(
+                            onClick = {
+                                if (isBusy) return@Button
+                                if (!isPlayChannel) {
+                                    showLicenseDialog = true
+                                    return@Button
+                                }
+                                val activity = findActivity() ?: return@Button
+                                val targetId = selectedProduct?.productId ?: ProProductId.YEARLY
+                                isBusy = true
+                                scope.launch {
+                                    val outcome = entitlementRepository.launchPurchase(activity, targetId)
+                                    isBusy = false
+                                    when (outcome) {
+                                        is PurchaseOutcome.Activated ->
+                                            ToastUtil.makeToast(context.getString(R.string.pro_license_activated))
+                                        is PurchaseOutcome.Unavailable ->
+                                            ToastUtil.makeToast(outcome.message)
+                                        is PurchaseOutcome.Failed ->
+                                            ToastUtil.makeToast(outcome.message)
+                                        PurchaseOutcome.Pending ->
+                                            ToastUtil.makeToast(context.getString(R.string.pro_status_pending))
+                                        else -> {}
+                                    }
+                                }
+                            },
+                            enabled = !isBusy,
+                            modifier = Modifier.fillMaxWidth().height(54.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WorkspacePremium,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = ctaLabel,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (isBusy) return@OutlinedButton
+                                    isBusy = true
+                                    scope.launch {
+                                        val restored = entitlementRepository.restorePurchases()
+                                        isBusy = false
+                                        ToastUtil.makeToast(
+                                            context.getString(
+                                                if (restored) R.string.pro_restore_success
+                                                else R.string.pro_restore_none
+                                            )
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(Icons.Outlined.Restore, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.pro_restore_purchases), maxLines = 1)
+                            }
+
+                            if (!isPlayChannel) {
+                                OutlinedButton(
+                                    onClick = { showLicenseDialog = true },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(14.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Key, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.pro_activate_license), maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Pro Benefits Glass Matrix
+                item {
+                    Column(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .cinematicGlass(cornerRadius = 22.dp, accentGlowAlpha = 0.08f)
+                                .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        benefits.forEach { item ->
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = item.icon,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(item.titleRes),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = stringResource(item.descRes),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Hardware Security & Transparency Footer
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Shield,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.pro_security_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showLicenseDialog && !isPlayChannel) {
+        AlertDialog(
+            onDismissRequest = { showLicenseDialog = false },
+            icon = { Icon(Icons.Outlined.Key, null) },
+            title = { Text(stringResource(R.string.pro_activate_license)) },
+            text = {
+                OutlinedTextField(
+                    value = licenseInput,
+                    onValueChange = { licenseInput = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(stringResource(R.string.pro_license_key_hint)) },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(14.dp),
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = licenseInput.isNotBlank() && !isBusy,
+                    onClick = {
+                        isBusy = true
+                        scope.launch {
+                            val res = entitlementRepository.activateSignedLicense(licenseInput)
+                            isBusy = false
+                            when (res) {
+                                is PurchaseOutcome.Activated -> {
+                                    showLicenseDialog = false
+                                    licenseInput = ""
+                                    ToastUtil.makeToast(context.getString(R.string.pro_license_activated))
+                                }
+                                is PurchaseOutcome.Failed -> ToastUtil.makeToast(res.message)
+                                is PurchaseOutcome.Unavailable -> ToastUtil.makeToast(res.message)
+                                else -> {}
+                            }
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLicenseDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PlanOptionCard(
+    product: BillingProduct,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val titleRes =
+        when (product.productId) {
+            ProProductId.YEARLY -> R.string.pro_plan_yearly
+            ProProductId.MONTHLY -> R.string.pro_plan_monthly
+            else -> R.string.pro_plan_lifetime
+        }
+    val subBadgeRes =
+        when {
+            product.productId == ProProductId.YEARLY -> R.string.pro_badge_best_value
+            product.productId == ProProductId.LIFETIME -> R.string.pro_badge_onetime
+            else -> null
+        }
+
+    Surface(
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color =
+            if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+            else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f),
+        border =
+            BorderStroke(
+                width = if (selected) 2.dp else 1.dp,
+                color =
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(titleRes),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color =
+                            if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (product.hasFreeTrial) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.pro_badge_trial),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+                if (subBadgeRes != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(subBadgeRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color =
+                            if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Text(
+                text = "${product.formattedPrice}${product.billingPeriodLabel}",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                color =
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}

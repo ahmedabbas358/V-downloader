@@ -88,6 +88,11 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+
+        buildConfigField("String", "BILLING_CHANNEL", "\"DIRECT\"")
+        buildConfigField("boolean", "PRO_ENFORCEMENT_ENABLED", "false")
+        buildConfigField("String", "ENTITLEMENT_VERIFY_ENDPOINT", "\"\"")
+        buildConfigField("String", "LICENSE_PUBLIC_KEY_SPKI_B64", "\"\"")
     }
 
 
@@ -237,6 +242,8 @@ android {
 
             versionName =
                 "$baseVersionName-(F-Droid)"
+
+            buildConfigField("String", "BILLING_CHANNEL", "\"FOSS\"")
         }
 
 
@@ -244,6 +251,8 @@ android {
 
             dimension =
                 "publishChannel"
+
+            buildConfigField("String", "BILLING_CHANNEL", "\"PLAY\"")
         }
     }
 
@@ -414,5 +423,9 @@ dependencies {
 
     implementation(
         "androidx.core:core-splashscreen:1.0.1"
+    )
+
+    "playImplementation"(
+        libs.play.billing.ktx
     )
 }

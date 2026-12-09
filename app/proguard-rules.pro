@@ -49,4 +49,12 @@
 -keepclassmembers class <1> {
     public static <1> INSTANCE;
     kotlinx.serialization.KSerializer serializer(...);
-}
+}
+
+# Keep Play Billing gateway & reflection-bound contract types for `play` flavor
+-keep class com.junkfood.seal.billing.PlayBillingGateway { *; }
+-keep class com.junkfood.seal.billing.BillingGateway { *; }
+-keep class com.junkfood.seal.billing.BillingGatewayCallback { *; }
+-keep class com.junkfood.seal.billing.IntegrityBinding { *; }
+-keep class com.junkfood.seal.billing.ReceiptVerificationClient { *; }
+-keep class com.android.billingclient.** { *; }

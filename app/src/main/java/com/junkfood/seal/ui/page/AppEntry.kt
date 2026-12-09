@@ -91,6 +91,7 @@ import com.junkfood.seal.ui.page.settings.network.WebViewPage
 import com.junkfood.seal.ui.page.settings.troubleshooting.TroubleShootingPage
 import com.junkfood.seal.ui.page.videolist.VideoListPage
 import com.junkfood.seal.ui.page.onboarding.OnboardingScreen
+import com.junkfood.seal.ui.page.pro.ProUpgradePage
 import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.PreferenceUtil.getInt
 import com.junkfood.seal.util.PreferenceUtil.updateInt
@@ -415,6 +416,10 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                         onNavigateBack = onNavigateBack,
                         taskHashCode = backStackEntry.arguments?.getInt(Route.TASK_HASHCODE) ?: -1,
                     )
+                }
+
+                animatedComposable(Route.PRO_UPGRADE) {
+                    ProUpgradePage(onNavigateBack = onNavigateBack)
                 }
 
                 settingsGraph(

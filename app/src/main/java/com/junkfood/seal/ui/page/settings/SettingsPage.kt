@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.SignalWifi4Bar
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.ViewComfy
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -217,6 +218,24 @@ fun SettingsPage(
                             showBatteryHint =
                                 !pm.isIgnoringBatteryOptimizations(context.packageName)
                         }
+                    }
+                }
+            }
+
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .cinematicGlass(cornerRadius = 22.dp, accentGlowAlpha = 0.16f)
+                        .padding(vertical = 4.dp),
+                ) {
+                    SettingItem(
+                        title = stringResource(id = R.string.pro_title),
+                        description = stringResource(id = R.string.pro_settings_banner_desc),
+                        icon = Icons.Rounded.WorkspacePremium,
+                    ) {
+                        onNavigateTo(Route.PRO_UPGRADE)
                     }
                 }
             }

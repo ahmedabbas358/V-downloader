@@ -1,0 +1,332 @@
+package com.junkfood.seal.billing
+
+import java.io.File
+import java.nio.file.Files
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import javax.crypto.KeyGenerator
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BillingSecurityAndEntitlementTest {
+
+    private val json = Json { encodeDefaults = true }
+
+    private fun sampleRecord(
+        productId: String = ProProductId.YEARLY,
+        isLifetime: Boolean = false,
+        verifiedAtWallMs: Long = 1_750_000_000_000L,
+        verifiedAtElapsedMs: Long = 10_000_000L,
+        expiresAtWallMs: Long? = 1_780_000_000_000L,
+    ): EntitlementRecord =
+        EntitlementRecord(
+            productId = productId,
+            source = EntitlementSource.PLAY_BILLING_SERVER_VERIFIED,
+            isLifetime = isLifetime,
+            purchaseTokenHash = "a1b2c3d4e5f6",
+            orderIdMasked = "98765432",
+            verifiedAtWallMs = verifiedAtWallMs,
+            verifiedAtElapsedMs = verifiedAtElapsedMs,
+            expiresAtWallMs = expiresAtWallMs,
+            packageName = "com.vdownloader.app",
+            signingCertSha256 = "deadbeef0123456789",
+        )
+
+    private fun generateTestAesCipher(): JvmAesGcmVaultCipher {
+        val keyGen = KeyGenerator.getInstance("AES").apply { init(256) }
+        return JvmAesGcmVaultCipher(keyGen.generateKey())
+    }
+
+    private fun generateEcP256KeyPair(): KeyPair {
+        val kpg = KeyPairGenerator.getInstance("EC")
+        kpg.initialize(ECGenParameterSpec("secp256r1"))
+        return kpg.generateKeyPair()
+    }
+
+    private fun signLicenseToken(payload: SignedLicensePayload, keyPair: KeyPair): String {
+        val payloadB64 =
+            OfflineLicenseVerifier.encodeBase64Url(json.encodeToString(payload).toByteArray(Charsets.UTF_8))
+        val signingInput = "VDL1.$payloadB64"
+        val signer = Signature.getInstance("SHA256withECDSA")
+        signer.initSign(keyPair.private)
+        signer.update(signingInput.toByteArray(Charsets.UTF_8))
+        val sigB64 = OfflineLicenseVerifier.encodeBase64Url(signer.sign())
+        return "$signingInput.$sigB64"
+    }
+
+    @Test
+    fun encryptedVault_roundTripSucceedsWithMatchingAad() {
+        val tempDir = Files.createTempDirectory("vdl_vault_test").toFile()
+        try {
+            val vaultFile = File(tempDir, "entitlement.bin")
+            val vault = EncryptedEntitlementVault(vaultFile, generateTestAesCipher())
+            val binding =
+                IntegrityBinding(
+                    packageName = "com.vdownloader.app",
+                    signingCertSha256 = "cert_hash_abc",
+                    installerPackage = "com.android.vending",
+                    isDebuggable = false,
+                )
+            val aad = binding.buildVaultAad("install-salt-1")
+            val original = sampleRecord()
+
+            val writeResult = vault.write(original, aad)
+            assertTrue("Vault write must succeed", writeResult.isSuccess)
+            assertTrue("Encrypted vault file must exist", vaultFile.exists())
+
+            val restored = vault.read(aad)
+            assertNotNull("Vault read with matching AAD must succeed", restored)
+            assertEquals(original, restored)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun encryptedVault_singleBitTamperFailsAeadAndPurgesFile() {
+        val tempDir = Files.createTempDirectory("vdl_vault_tamper").toFile()
+        try {
+            val vaultFile = File(tempDir, "entitlement.bin")
+            val vault = EncryptedEntitlementVault(vaultFile, generateTestAesCipher())
+            val aad = "com.vdownloader.app|cert_abc|salt_1".toByteArray(Charsets.UTF_8)
+
+            vault.write(sampleRecord(), aad).getOrThrow()
+            val bytes = vaultFile.readBytes()
+            bytes[bytes.lastIndex] = (bytes.last().toInt() xor 0x01).toByte()
+            vaultFile.writeBytes(bytes)
+
+            val readBack = vault.read(aad)
+            assertNull("Tampered ciphertext must fail AEAD verification", readBack)
+            assertFalse("Tampered vault file must be purged immediately", vaultFile.exists())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun encryptedVault_mismatchedAadOrResignedCertFailsAndPurges() {
+        val tempDir = Files.createTempDirectory("vdl_vault_aad").toFile()
+        try {
+            val vaultFile = File(tempDir, "entitlement.bin")
+            val vault = EncryptedEntitlementVault(vaultFile, generateTestAesCipher())
+            val originalAad = "com.vdownloader.app|official_cert|salt_1".toByteArray(Charsets.UTF_8)
+            val resignedAad = "com.vdownloader.app|tampered_cert|salt_1".toByteArray(Charsets.UTF_8)
+
+            vault.write(sampleRecord(), originalAad).getOrThrow()
+
+            val readBack = vault.read(resignedAad)
+            assertNull("Copied or re-signed APK with mismatched AAD must fail decryption", readBack)
+            assertFalse("Mismatched vault file must be purged", vaultFile.exists())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun offlineLicenseVerifier_validatesSignedLifetimeAndActiveSubscriptionTokens() {
+        val keyPair = generateEcP256KeyPair()
+        val spkiB64 = OfflineLicenseVerifier.encodeBase64Url(keyPair.public.encoded)
+        val pemSpki =
+            "-----BEGIN PUBLIC KEY-----\n$spkiB64\n-----END PUBLIC KEY-----"
+        val nowMs = 1_760_000_000_000L
+
+        val lifetimePayload =
+            SignedLicensePayload(
+                licenseId = "LIC-LT-00012345",
+                productId = ProProductId.LIFETIME,
+                packageName = "com.vdownloader.app",
+                issuedAtMs = nowMs - 86_400_000L,
+                expiresAtMs = null,
+                isLifetime = true,
+            )
+        val lifetimeToken = signLicenseToken(lifetimePayload, keyPair)
+        val lifetimeRes =
+            OfflineLicenseVerifier.verify(
+                licenseToken = lifetimeToken,
+                publicKeySpkiBase64 = spkiB64,
+                expectedPackageName = "com.vdownloader.app",
+                nowWallMs = nowMs + 10L * 365L * 86_400_000L,
+            )
+        assertTrue(lifetimeRes is LicenseVerificationResult.Valid)
+        assertEquals(lifetimePayload, (lifetimeRes as LicenseVerificationResult.Valid).payload)
+
+        val yearlyPayload =
+            SignedLicensePayload(
+                licenseId = "LIC-YR-00099999",
+                productId = ProProductId.YEARLY,
+                packageName = "com.vdownloader.app",
+                issuedAtMs = nowMs - 10_000L,
+                expiresAtMs = nowMs + 365L * 86_400_000L,
+                isLifetime = false,
+            )
+        val yearlyToken = signLicenseToken(yearlyPayload, keyPair)
+        val yearlyRes =
+            OfflineLicenseVerifier.verify(
+                licenseToken = yearlyToken,
+                publicKeySpkiBase64 = pemSpki,
+                expectedPackageName = "com.vdownloader.app",
+                nowWallMs = nowMs,
+            )
+        assertTrue("PEM-wrapped SPKI public key should verify active yearly license", yearlyRes is LicenseVerificationResult.Valid)
+    }
+
+    @Test
+    fun offlineLicenseVerifier_rejectsTamperedExpiredAndWrongPackageTokens() {
+        val keyPair = generateEcP256KeyPair()
+        val spkiB64 = OfflineLicenseVerifier.encodeBase64Url(keyPair.public.encoded)
+        val nowMs = 1_760_000_000_000L
+
+        val validPayload =
+            SignedLicensePayload(
+                licenseId = "LIC-YR-00011111",
+                productId = ProProductId.YEARLY,
+                packageName = "com.vdownloader.app",
+                issuedAtMs = nowMs - 10_000L,
+                expiresAtMs = nowMs + 10_000_000L,
+                isLifetime = false,
+            )
+        val validToken = signLicenseToken(validPayload, keyPair)
+
+        // 1. Tamper 1 character in payload segment
+        val parts = validToken.split('.')
+        val flippedChar = if (parts[1][2] == 'A') 'B' else 'A'
+        val tamperedPayload = parts[1].substring(0, 2) + flippedChar + parts[1].substring(3)
+        val tamperedToken = "${parts[0]}.$tamperedPayload.${parts[2]}"
+        val tamperedRes =
+            OfflineLicenseVerifier.verify(tamperedToken, spkiB64, "com.vdownloader.app", nowMs)
+        assertTrue("Tampered payload must be rejected", tamperedRes is LicenseVerificationResult.Invalid)
+
+        // 2. Expired subscription
+        val expiredRes =
+            OfflineLicenseVerifier.verify(
+                licenseToken = validToken,
+                publicKeySpkiBase64 = spkiB64,
+                expectedPackageName = "com.vdownloader.app",
+                nowWallMs = nowMs + 20_000_000L,
+            )
+        assertTrue("Expired license must be rejected", expiredRes is LicenseVerificationResult.Invalid)
+
+        // 3. Wrong package name
+        val wrongPkgRes =
+            OfflineLicenseVerifier.verify(
+                licenseToken = validToken,
+                publicKeySpkiBase64 = spkiB64,
+                expectedPackageName = "com.other.cloned.app",
+                nowWallMs = nowMs,
+            )
+        assertTrue("License bound to different package must be rejected", wrongPkgRes is LicenseVerificationResult.Invalid)
+    }
+
+    @Test
+    fun base64UrlCodec_roundTripsAcrossAllPaddingModuli() {
+        val lengths = listOf(0, 1, 2, 3, 4, 5, 31, 32, 33, 64)
+        for (len in lengths) {
+            val raw = ByteArray(len) { idx -> ((idx * 37 + 11) and 0xFF).toByte() }
+            val encoded = OfflineLicenseVerifier.encodeBase64Url(raw)
+            val decoded = OfflineLicenseVerifier.decodeBase64Url(encoded)
+            assertArrayEquals("Round-trip failed for length $len", raw, decoded)
+        }
+    }
+
+    @Test
+    fun clockGuard_detectsRollbackMonotonicDriftExpiryAndGraceWindow() {
+        val baseWall = 1_760_000_000_000L
+        val baseElapsed = 50_000_000L
+        val hour = 60L * 60L * 1000L
+        val sub =
+            sampleRecord(
+                isLifetime = false,
+                verifiedAtWallMs = baseWall,
+                verifiedAtElapsedMs = baseElapsed,
+                expiresAtWallMs = baseWall + 30L * 24L * hour,
+            )
+
+        // Freshly verified (< 1h) -> Valid, not in offline grace
+        assertEquals(
+            ClockGuard.ValidationStatus.Valid(inOfflineGrace = false),
+            ClockGuard.evaluate(sub, baseWall + 10L * 60_000L, baseElapsed + 10L * 60_000L),
+        )
+
+        // 2 hours later -> Valid, marked as offline grace
+        assertEquals(
+            ClockGuard.ValidationStatus.Valid(inOfflineGrace = true),
+            ClockGuard.evaluate(sub, baseWall + 2L * hour, baseElapsed + 2L * hour),
+        )
+
+        // Device wall clock moved backwards by 2 hours -> ClockTampered
+        val rollback = ClockGuard.evaluate(sub, baseWall - 2L * hour, baseElapsed + 1000L)
+        assertTrue("Backward clock must trigger ClockTampered", rollback is ClockGuard.ValidationStatus.ClockTampered)
+
+        // Monotonic elapsed advanced 3 hours while wall clock frozen -> ClockTampered
+        val frozenWall = ClockGuard.evaluate(sub, baseWall, baseElapsed + 3L * hour)
+        assertTrue("Lagging wall clock vs monotonic uptime must trigger ClockTampered", frozenWall is ClockGuard.ValidationStatus.ClockTampered)
+
+        // Subscription past expiry -> Expired
+        val expired =
+            ClockGuard.evaluate(sub, baseWall + 31L * 24L * hour, baseElapsed + 31L * 24L * hour)
+        assertEquals(ClockGuard.ValidationStatus.Expired, expired)
+
+        // 80 hours offline (> 72h grace) -> GraceExpiredNeedsOnlineCheck
+        val graceExpired =
+            ClockGuard.evaluate(sub, baseWall + 80L * hour, baseElapsed + 80L * hour)
+        assertEquals(ClockGuard.ValidationStatus.GraceExpiredNeedsOnlineCheck, graceExpired)
+
+        // Lifetime verified 30 days ago stays Valid without needing online recheck
+        val lifetime =
+            sampleRecord(
+                productId = ProProductId.LIFETIME,
+                isLifetime = true,
+                verifiedAtWallMs = baseWall,
+                verifiedAtElapsedMs = baseElapsed,
+                expiresAtWallMs = null,
+            )
+        val lifetimeStatus =
+            ClockGuard.evaluate(lifetime, baseWall + 30L * 24L * hour, baseElapsed + 30L * 24L * hour)
+        assertEquals(ClockGuard.ValidationStatus.Valid(inOfflineGrace = false), lifetimeStatus)
+    }
+
+    @Test
+    fun proFeatureGate_andChannelHelpersEnforcePolicyCleanly() {
+        val activePro =
+            EntitlementState.Pro(
+                productId = ProProductId.YEARLY,
+                source = EntitlementSource.PLAY_BILLING_SERVER_VERIFIED,
+                isLifetime = false,
+                verifiedAtMs = 1_760_000_000_000L,
+                expiresAtMs = 1_790_000_000_000L,
+            )
+
+        for (feature in ProFeature.entries) {
+            assertTrue(ProFeatureGate.hasAccess(feature, activePro, enforcementEnabled = true))
+            assertTrue(ProFeatureGate.hasAccess(feature, activePro, enforcementEnabled = false))
+            assertFalse(ProFeatureGate.hasAccess(feature, EntitlementState.Free, enforcementEnabled = true))
+            assertTrue(ProFeatureGate.hasAccess(feature, EntitlementState.Free, enforcementEnabled = false))
+            assertFalse(
+                ProFeatureGate.hasAccess(
+                    feature,
+                    EntitlementState.Revoked("refunded"),
+                    enforcementEnabled = true,
+                )
+            )
+        }
+
+        assertEquals(BillingChannel.PLAY, BillingChannel.fromBuildConfig("PLAY"))
+        assertEquals(BillingChannel.FOSS, BillingChannel.fromBuildConfig("FOSS"))
+        assertEquals(BillingChannel.DIRECT, BillingChannel.fromBuildConfig("DIRECT"))
+        assertEquals(BillingChannel.DIRECT, BillingChannel.fromBuildConfig("unknown"))
+
+        val playBinding = IntegrityBinding("com.vdownloader.app", "cert1", "com.android.vending", false)
+        val sideloadBinding = IntegrityBinding("com.vdownloader.app", "cert1", "com.android.packageinstaller", false)
+        assertTrue(playBinding.isInstalledFromPlayStore)
+        assertFalse(sideloadBinding.isInstalledFromPlayStore)
+    }
+}

@@ -18,6 +18,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.content.getSystemService
 import com.google.android.material.color.DynamicColors
+import com.junkfood.seal.billing.EntitlementRepository
 import com.junkfood.seal.download.DownloaderV2
 import com.junkfood.seal.download.DownloaderV2Impl
 import com.junkfood.seal.ui.page.download.HomePageViewModel
@@ -103,12 +104,13 @@ class App : Application() {
 
         MMKV.initialize(this)
 
-        startKoin {
+        val koinApp = startKoin {
             androidLogger()
             androidContext(this@App)
             modules(
                 module {
                     single<DownloaderV2> { DownloaderV2Impl(androidContext()) }
+                    single { EntitlementRepository(androidContext()) }
                     viewModel { DownloadDialogViewModel(downloader = get()) }
                     viewModel { HomePageViewModel(downloaderV2 = get()) }
                     viewModel { CookiesViewModel() }
@@ -116,6 +118,8 @@ class App : Application() {
                 }
             )
         }
+
+        koinApp.koin.get<EntitlementRepository>().initialize()
 
         DynamicColors.applyToActivitiesIfAvailable(this)
 
