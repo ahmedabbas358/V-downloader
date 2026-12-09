@@ -155,52 +155,32 @@ class PlayBillingGateway(
             val phases = bestOffer?.pricingPhases?.pricingPhaseList.orEmpty()
             val paidPhase = phases.lastOrNull()
             val hasTrial = phases.any { it.priceAmountMicros == 0L }
+            val isYearly =
+                details.productId == ProProductId.PRO_YEARLY ||
+                    details.productId == ProProductId.PLUS_YEARLY
             queried.add(
                 BillingProduct(
                     productId = details.productId,
                     isSubscription = true,
                     formattedPrice = paidPhase?.formattedPrice.orEmpty(),
-                    billingPeriodLabel = if (details.productId == ProProductId.YEARLY) "/yr" else "/mo",
+                    billingPeriodLabel = if (isYearly) "/yr" else "/mo",
                     hasFreeTrial = hasTrial,
                     trialLabel = if (hasTrial) "7d" else "",
-                    isBestValue = details.productId == ProProductId.YEARLY,
+                    isBestValue = details.productId == ProProductId.PRO_YEARLY,
                     isStoreBacked = true,
-                )
-            )
-        }
-
-        // 2. Lifetime One-Time In-App Product
-        val inAppParams =
-            QueryProductDetailsParams.newBuilder()
-                .setProductList(
-                    ProProductId.ONE_TIME_IDS.map { id ->
-                        QueryProductDetailsParams.Product.newBuilder()
-                            .setProductId(id)
-                            .setProductType(BillingClient.ProductType.INAPP)
-                            .build()
-                    }
-                )
-                .build()
-        val inAppResult = runCatching { billingClient.queryProductDetails(inAppParams) }.getOrNull()
-        inAppResult?.productDetailsList.orEmpty().forEach { details ->
-            productDetailsCache[details.productId] = details
-            val price = details.oneTimePurchaseOfferDetails?.formattedPrice.orEmpty()
-            queried.add(
-                BillingProduct(
-                    productId = details.productId,
-                    isSubscription = false,
-                    formattedPrice = price,
-                    billingPeriodLabel = "",
-                    hasFreeTrial = false,
-                    isBestValue = false,
-                    isStoreBacked = true,
+                    tier = ProProductId.tierForProductId(details.productId),
                 )
             )
         }
 
         if (queried.isNotEmpty()) {
             val ordered =
-                listOf(ProProductId.YEARLY, ProProductId.MONTHLY, ProProductId.LIFETIME)
+                listOf(
+                    ProProductId.PRO_YEARLY,
+                    ProProductId.PLUS_YEARLY,
+                    ProProductId.PRO_MONTHLY,
+                    ProProductId.PLUS_MONTHLY,
+                )
                     .mapNotNull { id -> queried.firstOrNull { it.productId == id } }
             mutableProducts.value = ordered
         }

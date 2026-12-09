@@ -14,6 +14,7 @@ const PolicyPatchSchema = z.object({
   noticeMessageEn: z.string().max(400).optional(),
   featureGates: z
     .object({
+      FULL_HD_1080: z.boolean().optional(),
       ULTRA_HD_4K: z.boolean().optional(),
       SMART_PLAYLIST_SYNC: z.boolean().optional(),
       UNLIMITED_CONCURRENCY: z.boolean().optional(),
@@ -23,11 +24,33 @@ const PolicyPatchSchema = z.object({
       CUSTOM_COMMANDS: z.boolean().optional(),
     })
     .optional(),
+  tierLimits: z
+    .object({
+      freeMaxVideoHeight: z.number().int().min(360).max(720).optional(),
+      freeDailyDownloads: z.number().int().min(1).max(50).optional(),
+      freeDailySubtitles: z.number().int().min(1).max(50).optional(),
+      freeDailyPlaylistItems: z.number().int().min(1).max(50).optional(),
+      freeDailyTrims: z.number().int().min(0).max(20).optional(),
+      freeMaxConcurrency: z.number().int().min(1).max(2).optional(),
+      plusMaxVideoHeight: z.number().int().min(720).max(1080).optional(),
+      plusDailyDownloads: z.number().int().min(5).max(200).optional(),
+      plusDailySubtitles: z.number().int().min(5).max(200).optional(),
+      plusDailyPlaylistItems: z.number().int().min(10).max(300).optional(),
+      plusDailyTrims: z.number().int().min(1).max(50).optional(),
+      plusMaxConcurrency: z.number().int().min(1).max(5).optional(),
+      proDailyDownloads: z.number().int().min(50).max(5000).optional(),
+      proDailySubtitles: z.number().int().min(50).max(5000).optional(),
+      proDailyPlaylistItems: z.number().int().min(100).max(5000).optional(),
+      proDailyTrims: z.number().int().min(10).max(1000).optional(),
+      proMaxConcurrency: z.number().int().min(2).max(10).optional(),
+    })
+    .optional(),
   pricingDisplay: z
     .object({
-      monthlyUsd: z.string().min(1).max(20).optional(),
-      yearlyUsd: z.string().min(1).max(20).optional(),
-      lifetimeUsd: z.string().min(1).max(20).optional(),
+      plusMonthlyUsd: z.string().min(1).max(20).optional(),
+      plusYearlyUsd: z.string().min(1).max(20).optional(),
+      proMonthlyUsd: z.string().min(1).max(20).optional(),
+      proYearlyUsd: z.string().min(1).max(20).optional(),
       trialDays: z.number().int().min(0).max(90).optional(),
     })
     .optional(),
@@ -59,6 +82,9 @@ export async function PATCH(request: Request) {
       ...patch,
       featureGates: patch.featureGates
         ? { ...current.featureGates, ...patch.featureGates }
+        : undefined,
+      tierLimits: patch.tierLimits
+        ? { ...current.tierLimits, ...patch.tierLimits }
         : undefined,
       pricingDisplay: patch.pricingDisplay
         ? { ...current.pricingDisplay, ...patch.pricingDisplay }

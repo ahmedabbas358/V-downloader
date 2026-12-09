@@ -5,16 +5,94 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
 /**
+ * Subscription tiers (Lifetime intentionally removed in favor of sustainable Plus & Pro plans).
+ * - [FREE]: Max 720p + strict daily quotas (4 downloads/day, 3 subs/day, 1x concurrency)
+ * - [PLUS]: Max 1080p Full HD + expanded daily quotas (25 downloads/day, 3x concurrency)
+ * - [PRO]: 4K/2K Ultra HD + Power fair-use quotas (150+/day, 8x concurrency, all Studio tools)
+ */
+enum class PlanTier {
+    FREE,
+    PLUS,
+    PRO,
+}
+
+@Serializable
+data class TierLimits(
+    val maxVideoHeight: Int,
+    val dailyDownloadsLimit: Int,
+    val dailySubtitlesLimit: Int,
+    val dailyPlaylistItemsLimit: Int,
+    val dailyTrimsLimit: Int,
+    val maxConcurrentDownloads: Int,
+) {
+    companion object {
+        val FREE_DEFAULT =
+            TierLimits(
+                maxVideoHeight = 720,
+                dailyDownloadsLimit = 4,
+                dailySubtitlesLimit = 3,
+                dailyPlaylistItemsLimit = 5,
+                dailyTrimsLimit = 1,
+                maxConcurrentDownloads = 1,
+            )
+
+        val PLUS_DEFAULT =
+            TierLimits(
+                maxVideoHeight = 1080,
+                dailyDownloadsLimit = 25,
+                dailySubtitlesLimit = 20,
+                dailyPlaylistItemsLimit = 50,
+                dailyTrimsLimit = 10,
+                maxConcurrentDownloads = 3,
+            )
+
+        val PRO_DEFAULT =
+            TierLimits(
+                maxVideoHeight = 4320,
+                dailyDownloadsLimit = 150,
+                dailySubtitlesLimit = 150,
+                dailyPlaylistItemsLimit = 500,
+                dailyTrimsLimit = 100,
+                maxConcurrentDownloads = 8,
+            )
+
+        val UNRESTRICTED =
+            TierLimits(
+                maxVideoHeight = Int.MAX_VALUE,
+                dailyDownloadsLimit = Int.MAX_VALUE,
+                dailySubtitlesLimit = Int.MAX_VALUE,
+                dailyPlaylistItemsLimit = Int.MAX_VALUE,
+                dailyTrimsLimit = Int.MAX_VALUE,
+                maxConcurrentDownloads = 10,
+            )
+    }
+}
+
+/**
  * Product SKUs matching Google Play Console & Direct License catalog.
+ * No Lifetime SKU is sold; instead users choose Plus (1080p) or Pro (4K + All Tools).
  */
 object ProProductId {
-    const val MONTHLY = "vdownloader_pro_monthly"
-    const val YEARLY = "vdownloader_pro_yearly"
-    const val LIFETIME = "vdownloader_pro_lifetime"
+    const val PLUS_MONTHLY = "vdownloader_plus_monthly"
+    const val PLUS_YEARLY = "vdownloader_plus_yearly"
+    const val PRO_MONTHLY = "vdownloader_pro_monthly"
+    const val PRO_YEARLY = "vdownloader_pro_yearly"
 
-    val SUBSCRIPTION_IDS: List<String> = listOf(MONTHLY, YEARLY)
-    val ONE_TIME_IDS: List<String> = listOf(LIFETIME)
-    val ALL_IDS: List<String> = SUBSCRIPTION_IDS + ONE_TIME_IDS
+    // Backward-compatible aliases so existing billing/test references resolve cleanly
+    const val MONTHLY = PRO_MONTHLY
+    const val YEARLY = PRO_YEARLY
+
+    val SUBSCRIPTION_IDS: List<String> =
+        listOf(PRO_YEARLY, PLUS_YEARLY, PRO_MONTHLY, PLUS_MONTHLY)
+    val ONE_TIME_IDS: List<String> = emptyList()
+    val ALL_IDS: List<String> = SUBSCRIPTION_IDS
+
+    fun tierForProductId(productId: String): PlanTier =
+        when (productId) {
+            PLUS_MONTHLY, PLUS_YEARLY -> PlanTier.PLUS
+            PRO_MONTHLY, PRO_YEARLY -> PlanTier.PRO
+            else -> PlanTier.PRO
+        }
 }
 
 enum class BillingChannel {
@@ -32,14 +110,15 @@ enum class BillingChannel {
     }
 }
 
-enum class ProFeature {
-    ULTRA_HD_4K,
-    SMART_PLAYLIST_SYNC,
-    UNLIMITED_CONCURRENCY,
-    PRO_SUBTITLE_SUITE,
-    CINEMA_THEMES,
-    MEDIA_TRIMMER,
-    CUSTOM_COMMANDS,
+enum class ProFeature(val minimumTier: PlanTier) {
+    FULL_HD_1080(PlanTier.PLUS),
+    ULTRA_HD_4K(PlanTier.PRO),
+    SMART_PLAYLIST_SYNC(PlanTier.PLUS),
+    UNLIMITED_CONCURRENCY(PlanTier.PRO),
+    PRO_SUBTITLE_SUITE(PlanTier.PRO),
+    CINEMA_THEMES(PlanTier.PRO),
+    MEDIA_TRIMMER(PlanTier.PRO),
+    CUSTOM_COMMANDS(PlanTier.PRO),
 }
 
 @Serializable
@@ -80,6 +159,7 @@ sealed interface EntitlementState {
         val isInOfflineGrace: Boolean = false,
         val orderIdMasked: String = "",
         val allowedFeatures: List<String> = emptyList(),
+        val tier: PlanTier = ProProductId.tierForProductId(productId),
     ) : EntitlementState
 
     data class Revoked(val reason: String) : EntitlementState
@@ -94,6 +174,7 @@ data class BillingProduct(
     val trialLabel: String = "",
     val isBestValue: Boolean = false,
     val isStoreBacked: Boolean = false,
+    val tier: PlanTier = ProProductId.tierForProductId(productId),
 )
 
 sealed interface PurchaseOutcome {

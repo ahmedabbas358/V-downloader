@@ -15,9 +15,10 @@ import type { ProProductId } from "@/lib/types";
 const VerifySchema = z.object({
   purchaseToken: z.string().min(4).max(2048),
   productId: z.enum([
+    "vdownloader_plus_monthly",
+    "vdownloader_plus_yearly",
     "vdownloader_pro_monthly",
     "vdownloader_pro_yearly",
-    "vdownloader_pro_lifetime",
   ]),
   isSubscription: z.boolean(),
   packageName: z.string().min(1).max(128),
@@ -27,9 +28,10 @@ const VerifySchema = z.object({
 });
 
 const DEFAULT_PRICE_CENTS: Record<ProProductId, number> = {
-  vdownloader_pro_monthly: 249,
-  vdownloader_pro_yearly: 1499,
-  vdownloader_pro_lifetime: 2999,
+  vdownloader_plus_monthly: 149,
+  vdownloader_plus_yearly: 999,
+  vdownloader_pro_monthly: 299,
+  vdownloader_pro_yearly: 1999,
 };
 
 export async function POST(request: Request) {
@@ -81,7 +83,7 @@ export async function POST(request: Request) {
     if (devEnt.vipGrant) {
       return NextResponse.json({
         verified: true,
-        productId: "vdownloader_pro_lifetime",
+        productId: "vdownloader_pro_yearly",
         isLifetime: devEnt.vipGrant.expiresAtMs == null,
         expiresAtMs: devEnt.vipGrant.expiresAtMs,
       });
@@ -156,7 +158,11 @@ export async function POST(request: Request) {
 
   // If Google Service Account is not yet uploaded, log pending-local purchase in ledger when Play switch is ON
   const fallbackExpiry = data.isSubscription
-    ? Date.now() + (data.productId === "vdownloader_pro_yearly" ? 365 : 31) * 86_400_000
+    ? Date.now() +
+      (data.productId === "vdownloader_pro_yearly" || data.productId === "vdownloader_plus_yearly"
+        ? 365
+        : 31) *
+        86_400_000
     : null;
   await createOrUpsertSubscription(
     {

@@ -1,11 +1,15 @@
 export type BillingChannel = "PLAY" | "DIRECT" | "FOSS";
 
+export type PlanTier = "FREE" | "PLUS" | "PRO";
+
 export type ProProductId =
+  | "vdownloader_plus_monthly"
+  | "vdownloader_plus_yearly"
   | "vdownloader_pro_monthly"
-  | "vdownloader_pro_yearly"
-  | "vdownloader_pro_lifetime";
+  | "vdownloader_pro_yearly";
 
 export type ProFeature =
+  | "FULL_HD_1080"
   | "ULTRA_HD_4K"
   | "SMART_PLAYLIST_SYNC"
   | "UNLIMITED_CONCURRENCY"
@@ -15,6 +19,7 @@ export type ProFeature =
   | "CUSTOM_COMMANDS";
 
 export const ALL_PRO_FEATURES: ProFeature[] = [
+  "FULL_HD_1080",
   "ULTRA_HD_4K",
   "SMART_PLAYLIST_SYNC",
   "UNLIMITED_CONCURRENCY",
@@ -25,6 +30,10 @@ export const ALL_PRO_FEATURES: ProFeature[] = [
 ];
 
 export const PRO_FEATURE_LABELS_AR: Record<ProFeature, { title: string; desc: string }> = {
+  FULL_HD_1080: {
+    title: "دقة 1080p Full HD (باقة Plus+)",
+    desc: "رفع الحد الأقصى من 720p المجانية إلى 1080p Full HD",
+  },
   ULTRA_HD_4K: {
     title: "دقة 4K / 2K وصوت الاستوديو",
     desc: "تحميل الفيديوهات بدقة 2160p و1440p وأعلى جودة صوتية",
@@ -34,8 +43,8 @@ export const PRO_FEATURE_LABELS_AR: Record<ProFeature, { title: string; desc: st
     desc: "الفحص التلقائي للفروقات وتحديث القوائم في الخلفية",
   },
   UNLIMITED_CONCURRENCY: {
-    title: "الطابور الفائق المتزامن",
-    desc: "زيادة عدد التحميلات المتوازية دون قيود",
+    title: "الطابور الفائق المتزامن (حتى 8x)",
+    desc: "زيادة عدد التحميلات المتوازية من مهمة واحدة إلى 8 مهام",
   },
   PRO_SUBTITLE_SUITE: {
     title: "حزمة الترجمات الاحترافية",
@@ -46,7 +55,7 @@ export const PRO_FEATURE_LABELS_AR: Record<ProFeature, { title: string; desc: st
     desc: "جميع الثيمات الـ6 والإضاءة المحيطة وتأثيرات الزجاج",
   },
   MEDIA_TRIMMER: {
-    title: "أداة قص الوسائط",
+    title: "أداة قص الوسائط غير المحدودة",
     desc: "قص وتحرير الفيديو والصوت محلياً عبر FFmpeg",
   },
   CUSTOM_COMMANDS: {
@@ -73,15 +82,37 @@ export type SubscriptionStatus =
   | "PENDING";
 
 export interface PricingDisplayConfig {
-  monthlyUsd: string;
-  yearlyUsd: string;
-  lifetimeUsd: string;
+  plusMonthlyUsd: string;
+  plusYearlyUsd: string;
+  proMonthlyUsd: string;
+  proYearlyUsd: string;
   trialDays: number;
+}
+
+export interface TierLimitsConfig {
+  freeMaxVideoHeight: number;
+  freeDailyDownloads: number;
+  freeDailySubtitles: number;
+  freeDailyPlaylistItems: number;
+  freeDailyTrims: number;
+  freeMaxConcurrency: number;
+  plusMaxVideoHeight: number;
+  plusDailyDownloads: number;
+  plusDailySubtitles: number;
+  plusDailyPlaylistItems: number;
+  plusDailyTrims: number;
+  plusMaxConcurrency: number;
+  proDailyDownloads: number;
+  proDailySubtitles: number;
+  proDailyPlaylistItems: number;
+  proDailyTrims: number;
+  proMaxConcurrency: number;
 }
 
 /**
  * Master remote control policy synchronized to V-Downloader Android clients.
  * DEFAULT = CLOSED & FREE to guarantee smooth, zero-friction Google Play review & publishing!
+ * When opened: Free = 720p max + strict daily quotas; Plus = 1080p; Pro = 4K & full power (no Lifetime).
  */
 export interface RemoteControlPolicy {
   policyVersion: number;
@@ -101,10 +132,31 @@ export interface RemoteControlPolicy {
   /** Optional banner message shown to users when non-empty */
   noticeMessageAr: string;
   noticeMessageEn: string;
-  /** Per-feature gate toggles (false = free, true = requires Pro when monetizationEnabled is true) */
+  /** Per-feature gate toggles (false = free, true = requires Plus/Pro when monetizationEnabled is true) */
   featureGates: Record<ProFeature, boolean>;
+  tierLimits: TierLimitsConfig;
   pricingDisplay: PricingDisplayConfig;
 }
+
+export const DEFAULT_TIER_LIMITS_CONFIG: TierLimitsConfig = {
+  freeMaxVideoHeight: 720,
+  freeDailyDownloads: 4,
+  freeDailySubtitles: 3,
+  freeDailyPlaylistItems: 5,
+  freeDailyTrims: 1,
+  freeMaxConcurrency: 1,
+  plusMaxVideoHeight: 1080,
+  plusDailyDownloads: 25,
+  plusDailySubtitles: 20,
+  plusDailyPlaylistItems: 50,
+  plusDailyTrims: 10,
+  plusMaxConcurrency: 3,
+  proDailyDownloads: 150,
+  proDailySubtitles: 150,
+  proDailyPlaylistItems: 500,
+  proDailyTrims: 100,
+  proMaxConcurrency: 8,
+};
 
 export const DEFAULT_REMOTE_CONTROL_POLICY: RemoteControlPolicy = {
   policyVersion: 1,
@@ -118,18 +170,21 @@ export const DEFAULT_REMOTE_CONTROL_POLICY: RemoteControlPolicy = {
   noticeMessageAr: "",
   noticeMessageEn: "",
   featureGates: {
-    ULTRA_HD_4K: false,
-    SMART_PLAYLIST_SYNC: false,
-    UNLIMITED_CONCURRENCY: false,
-    PRO_SUBTITLE_SUITE: false,
-    CINEMA_THEMES: false,
-    MEDIA_TRIMMER: false,
-    CUSTOM_COMMANDS: false,
+    FULL_HD_1080: true,
+    ULTRA_HD_4K: true,
+    SMART_PLAYLIST_SYNC: true,
+    UNLIMITED_CONCURRENCY: true,
+    PRO_SUBTITLE_SUITE: true,
+    CINEMA_THEMES: true,
+    MEDIA_TRIMMER: true,
+    CUSTOM_COMMANDS: true,
   },
+  tierLimits: { ...DEFAULT_TIER_LIMITS_CONFIG },
   pricingDisplay: {
-    monthlyUsd: "$2.49",
-    yearlyUsd: "$14.99",
-    lifetimeUsd: "$29.99",
+    plusMonthlyUsd: "$1.49",
+    plusYearlyUsd: "$9.99",
+    proMonthlyUsd: "$2.99",
+    proYearlyUsd: "$19.99",
     trialDays: 7,
   },
 };
@@ -180,9 +235,10 @@ export interface FreeCompGrant {
 export interface GooglePlayProviderConfig {
   enabled: boolean; // Default false until published on Google Play!
   packageName: string;
+  plusMonthlySku: string;
+  plusYearlySku: string;
   monthlySku: string;
   yearlySku: string;
-  lifetimeSku: string;
   autoRevokeOnCancel: boolean;
   testMode: boolean;
   serviceAccountJsonEnc: string;
@@ -244,9 +300,10 @@ export const DEFAULT_PAYMENT_PROVIDERS_VAULT: PaymentProvidersVault = {
   googlePlay: {
     enabled: false,
     packageName: "com.vdownloader.app",
+    plusMonthlySku: "vdownloader_plus_monthly",
+    plusYearlySku: "vdownloader_plus_yearly",
     monthlySku: "vdownloader_pro_monthly",
     yearlySku: "vdownloader_pro_yearly",
-    lifetimeSku: "vdownloader_pro_lifetime",
     autoRevokeOnCancel: true,
     testMode: true,
     serviceAccountJsonEnc: "",

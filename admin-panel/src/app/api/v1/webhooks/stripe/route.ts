@@ -45,10 +45,8 @@ export async function POST(request: Request) {
   const obj = event.data?.object;
   if (event.type === "checkout.session.completed" && obj) {
     const productId = (obj.metadata?.productId || "vdownloader_pro_yearly") as ProProductId;
-    const isLifetime = productId === "vdownloader_pro_lifetime";
-    const expiresAtMs = isLifetime
-      ? null
-      : Date.now() + (productId === "vdownloader_pro_yearly" ? 365 : 31) * 86_400_000;
+    const isYearly = productId === "vdownloader_pro_yearly" || productId === "vdownloader_plus_yearly";
+    const expiresAtMs = Date.now() + (isYearly ? 365 : 31) * 86_400_000;
     await createOrUpsertSubscription(
       {
         userIdentifier: obj.customer_email || obj.id || "stripe-customer",
@@ -57,10 +55,10 @@ export async function POST(request: Request) {
         provider: "STRIPE",
         productId,
         status: "ACTIVE",
-        amountUsdCents: obj.amount_total ?? 1499,
+        amountUsdCents: obj.amount_total ?? 1999,
         currency: (obj.currency || "USD").toUpperCase(),
         orderId: obj.subscription || obj.id || "",
-        autoRenew: !isLifetime,
+        autoRenew: true,
         expiresAtMs,
       },
       "stripe-webhook",

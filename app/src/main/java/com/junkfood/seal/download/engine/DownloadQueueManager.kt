@@ -85,6 +85,7 @@ class DownloadQueueManager(
     private val forceRedownloadTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val restartedTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val userCanceledTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val quotaConsumedTaskIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     @Volatile
     private var allowMeteredOnce: Boolean = false
@@ -569,7 +570,10 @@ class DownloadQueueManager(
         }
         NotificationUtil.cancelNotification(NotificationUtil.SUMMARY_NOTIFICATION_ID + 1)
 
-        val maxConcurrent = PreferenceUtil.getMaxConcurrentDownloads().coerceAtLeast(1)
+        val maxConcurrent =
+            com.junkfood.seal.billing.EntitlementRuntimeBridge.clampConcurrency(
+                PreferenceUtil.getMaxConcurrentDownloads().coerceAtLeast(1)
+            )
 
         while (taskStateMap.countRunning() < maxConcurrent) {
             // Allow up to 2 concurrent subtitle tasks matching RequestCoordinator's controlled pool
@@ -800,6 +804,53 @@ class DownloadQueueManager(
             scheduleBackupFlush()
             processQueue()
             return
+        }
+
+        // Enforce daily tier quota once per task ID (retries never double-count)
+        if (!quotaConsumedTaskIds.contains(task.id)) {
+            val isSubOnly = task.preferences.skipDownload && task.preferences.downloadSubtitle
+            val resource =
+                when {
+                    isSubOnly -> com.junkfood.seal.billing.QuotaResource.SUBTITLE
+                    task.type is TypeInfo.Playlist -> com.junkfood.seal.billing.QuotaResource.PLAYLIST_ITEM
+                    else -> com.junkfood.seal.billing.QuotaResource.DOWNLOAD
+                }
+            when (
+                val decision =
+                    com.junkfood.seal.billing.EntitlementRuntimeBridge.tryConsumeQuota(resource)
+            ) {
+                is com.junkfood.seal.billing.DailyQuotaEngine.QuotaDecision.Allowed -> {
+                    quotaConsumedTaskIds.add(task.id)
+                }
+                is com.junkfood.seal.billing.DailyQuotaEngine.QuotaDecision.Exceeded -> {
+                    val msg =
+                        appContext.getString(
+                            R.string.pro_daily_quota_exceeded,
+                            decision.used,
+                            decision.limit,
+                        )
+                    com.junkfood.seal.util.ToastUtil.makeToast(msg)
+                    taskStateMap[task] =
+                        state.copy(
+                            downloadState =
+                                Canceled(action = Download, progress = null, isPaused = true)
+                        )
+                    flushBackupNow()
+                    return
+                }
+                is com.junkfood.seal.billing.DailyQuotaEngine.QuotaDecision.ClockTampered -> {
+                    com.junkfood.seal.util.ToastUtil.makeToast(
+                        appContext.getString(R.string.pro_clock_tamper_msg)
+                    )
+                    taskStateMap[task] =
+                        state.copy(
+                            downloadState =
+                                Canceled(action = Download, progress = null, isPaused = true)
+                        )
+                    flushBackupNow()
+                    return
+                }
+            }
         }
 
         val effectiveTask = if (isForcedRedownload && !task.preferences.forceRedownload) {

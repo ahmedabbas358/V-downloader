@@ -31,7 +31,7 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
   const [newChannel, setNewChannel] = useState<BillingChannel>("DIRECT");
   const [newProvider, setNewProvider] = useState<PaymentProviderId>("MANUAL");
   const [newProduct, setNewProduct] = useState<ProProductId>("vdownloader_pro_yearly");
-  const [newAmountUsd, setNewAmountUsd] = useState("14.99");
+  const [newAmountUsd, setNewAmountUsd] = useState("19.99");
 
   const filtered = subscriptions.filter((s) => {
     if (statusFilter !== "ALL" && s.status !== statusFilter) return false;
@@ -148,9 +148,10 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
             onChange={(e) => setNewProduct(e.target.value as ProProductId)}
             className="glass-input rounded-xl px-3.5 py-2.5 text-xs"
           >
-            <option value="vdownloader_pro_yearly">سنوي (Yearly Pro)</option>
-            <option value="vdownloader_pro_monthly">شهري (Monthly Pro)</option>
-            <option value="vdownloader_pro_lifetime">مدى الحياة (Lifetime)</option>
+            <option value="vdownloader_pro_yearly">Pro السنوي (4K · $19.99)</option>
+            <option value="vdownloader_pro_monthly">Pro الشهري (4K · $2.99)</option>
+            <option value="vdownloader_plus_yearly">Plus السنوي (1080p · $9.99)</option>
+            <option value="vdownloader_plus_monthly">Plus الشهري (1080p · $1.49)</option>
           </select>
           <select
             value={newChannel}
@@ -266,7 +267,7 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
                         ${(s.amountUsdCents / 100).toFixed(2)} {s.currency}
                       </div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        {s.expiresAtMs ? new Date(s.expiresAtMs).toLocaleDateString("ar-EG") : "مدى الحياة"}
+                        {s.expiresAtMs ? new Date(s.expiresAtMs).toLocaleDateString("ar-EG") : "مفتوح من الإدارة"}
                       </div>
                     </td>
                     <td className="py-3.5 px-4">

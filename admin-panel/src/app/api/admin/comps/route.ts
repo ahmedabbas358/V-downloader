@@ -11,6 +11,7 @@ const CreateCompSchema = z.object({
   allowedFeatures: z
     .array(
       z.enum([
+        "FULL_HD_1080",
         "ULTRA_HD_4K",
         "SMART_PLAYLIST_SYNC",
         "UNLIMITED_CONCURRENCY",

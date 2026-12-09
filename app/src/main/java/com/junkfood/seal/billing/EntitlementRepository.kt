@@ -22,37 +22,92 @@ import kotlinx.coroutines.launch
 
 /**
  * Pure policy evaluator combining remote kill-switches, global free mode,
- * per-feature gates, and cryptographic Pro / Admin VIP entitlements.
+ * multi-tier hierarchy (Free 720p < Plus 1080p < Pro 4K), per-feature gates,
+ * and Admin VIP entitlements.
  */
 object ProFeatureGate {
+    fun resolveTier(entitlementState: EntitlementState): PlanTier =
+        when (entitlementState) {
+            is EntitlementState.Pro -> entitlementState.tier
+            else -> PlanTier.FREE
+        }
+
+    fun isEnforcementActive(
+        enforcementEnabled: Boolean = BuildConfig.PRO_ENFORCEMENT_ENABLED,
+        policy: RemoteControlPolicy = RemoteControlPolicy.DEFAULT_CLOSED,
+    ): Boolean {
+        if (policy.updatedAtMs > 0L && policy.globalFreeMode) return false
+        return enforcementEnabled || (policy.monetizationEnabled && !policy.globalFreeMode)
+    }
+
+    fun resolveLimits(
+        entitlementState: EntitlementState,
+        enforcementEnabled: Boolean = BuildConfig.PRO_ENFORCEMENT_ENABLED,
+        policy: RemoteControlPolicy = RemoteControlPolicy.DEFAULT_CLOSED,
+    ): TierLimits {
+        if (!isEnforcementActive(enforcementEnabled, policy)) {
+            return TierLimits.UNRESTRICTED
+        }
+        return policy.tierLimits.limitsForTier(resolveTier(entitlementState))
+    }
+
     fun hasAccess(
         feature: ProFeature,
         entitlementState: EntitlementState,
         enforcementEnabled: Boolean = BuildConfig.PRO_ENFORCEMENT_ENABLED,
         policy: RemoteControlPolicy = RemoteControlPolicy.DEFAULT_CLOSED,
     ): Boolean {
-        // 1. Admin Remote Global Free Mode or Default-Closed mode (safe for Play Store publishing)
-        if (policy.updatedAtMs > 0L && policy.globalFreeMode) return true
-        if (!enforcementEnabled && !policy.monetizationEnabled) return true
+        if (!isEnforcementActive(enforcementEnabled, policy)) return true
 
-        // 2. Active Pro or Admin VIP Free Grant
+        val userTier = resolveTier(entitlementState)
         if (entitlementState is EntitlementState.Pro) {
-            if (entitlementState.allowedFeatures.isEmpty()) return true
-            return feature.name in entitlementState.allowedFeatures
+            if (entitlementState.allowedFeatures.isNotEmpty() && feature.name in entitlementState.allowedFeatures) {
+                return true
+            }
+            if (entitlementState.allowedFeatures.isEmpty() && userTier.ordinal >= feature.minimumTier.ordinal) {
+                return true
+            }
         }
 
-        // 3. Per-feature granular gate from Admin Control Panel (false = feature remains free)
         val featureExplicitlyGated = policy.featureGates[feature.name]
-        if (featureExplicitlyGated == false) return true
+        if (featureExplicitlyGated == false && policy.updatedAtMs > 0L) return true
 
         return false
     }
 }
 
 /**
- * Single source of truth for V-Downloader Pro monetization, hardware-encrypted entitlement &
- * policy storage, signed remote control sync, anti-tamper integrity verification, and
- * channel-isolated billing gateways.
+ * Safe process-wide bridge allowing core non-UI download subsystems ([FormatSelectorBuilder],
+ * [DownloadCommandBuilder], [DownloadQueueManager]) to enforce tier quality caps and daily
+ * quotas cleanly in production while remaining 100% isolated/noop in headless JVM unit tests.
+ */
+object EntitlementRuntimeBridge {
+    private fun repository(): EntitlementRepository? =
+        runCatching {
+            org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<EntitlementRepository>()
+        }.getOrNull()
+
+    fun maxVideoHeightCap(): Int =
+        repository()?.activeMaxVideoHeight() ?: Int.MAX_VALUE
+
+    fun clampConcurrency(requested: Int): Int =
+        repository()?.activeMaxConcurrentDownloads(requested) ?: requested.coerceAtLeast(1)
+
+    fun tryConsumeQuota(resource: QuotaResource, amount: Int = 1): DailyQuotaEngine.QuotaDecision =
+        repository()?.tryConsumeDailyQuota(resource, amount)
+            ?: DailyQuotaEngine.QuotaDecision.Allowed(0, Int.MAX_VALUE, Int.MAX_VALUE)
+
+    fun canUseFeature(feature: ProFeature): Boolean =
+        repository()?.hasAccess(feature) ?: true
+
+    fun currentTier(): PlanTier =
+        repository()?.effectiveTier() ?: PlanTier.FREE
+}
+
+/**
+ * Single source of truth for V-Downloader Pro monetization, multi-tier enforcement (Free 720p,
+ * Plus 1080p, Pro 4K), hardware-encrypted entitlement/policy/quota vaults, signed remote control
+ * sync, anti-tamper integrity verification, and channel-isolated billing gateways.
  */
 class EntitlementRepository(
     private val context: Context,
@@ -82,16 +137,11 @@ class EntitlementRepository(
         AppIntegrityVerifier.sha256Hex(installSalt.toByteArray(Charsets.UTF_8))
     }
 
-    /**
-     * Human-copyable privacy-safe Support/Device ID (`VDL-XXXX-XXXX-XXXX`)
-     * for 1-click VIP Free Access grants from the Admin Control Panel.
-     */
     val supportDeviceId: String by lazy {
         RemotePolicyEnvelopeVerifier.formatSupportDeviceId(installIdHash)
     }
 
     private val vaultAad: ByteArray by lazy { integrityBinding.buildVaultAad(installSalt) }
-
     private val keystoreCipher: AndroidKeyStoreVaultCipher by lazy { AndroidKeyStoreVaultCipher() }
 
     private val vault: EncryptedEntitlementVault by lazy {
@@ -104,6 +154,13 @@ class EntitlementRepository(
     private val policyVault: EncryptedPolicyVault by lazy {
         EncryptedPolicyVault(
             policyFile = File(context.noBackupFilesDir, POLICY_FILE_NAME),
+            cipher = keystoreCipher,
+        )
+    }
+
+    private val quotaVault: DailyQuotaVault by lazy {
+        DailyQuotaVault(
+            quotaFile = File(context.noBackupFilesDir, QUOTA_FILE_NAME),
             cipher = keystoreCipher,
         )
     }
@@ -128,10 +185,18 @@ class EntitlementRepository(
     private val mutableEntitlementState = MutableStateFlow<EntitlementState>(EntitlementState.Free)
     val entitlementStateFlow: StateFlow<EntitlementState> = mutableEntitlementState.asStateFlow()
 
+    private val mutableQuotaSnapshot = MutableStateFlow(DailyQuotaSnapshot())
+    val quotaSnapshotFlow: StateFlow<DailyQuotaSnapshot> = mutableQuotaSnapshot.asStateFlow()
+
     val isProActiveFlow: StateFlow<Boolean> =
         entitlementStateFlow
             .map { it is EntitlementState.Pro }
             .stateIn(scope, SharingStarted.Eagerly, false)
+
+    val currentTierFlow: StateFlow<PlanTier> =
+        entitlementStateFlow
+            .map { ProFeatureGate.resolveTier(it) }
+            .stateIn(scope, SharingStarted.Eagerly, PlanTier.FREE)
 
     /**
      * Controls whether the Pro Upgrade banner/drawer item is visible to the user.
@@ -141,11 +206,6 @@ class EntitlementRepository(
         combine(remotePolicyFlow, entitlementStateFlow) { policy, state ->
             policy.showProUpgradeUi || state is EntitlementState.Pro
         }.stateIn(scope, SharingStarted.Eagerly, false)
-
-    val isGooglePlayBillingOpenFlow: StateFlow<Boolean> =
-        remotePolicyFlow
-            .map { it.googlePlayBillingEnabled }
-            .stateIn(scope, SharingStarted.Eagerly, false)
 
     val productsFlow: StateFlow<List<BillingProduct>>
         get() = gateway.productsFlow
@@ -157,9 +217,67 @@ class EntitlementRepository(
         scope.launch {
             restoreCachedPolicy()
             restoreFromEncryptedVault()
+            refreshQuotaSnapshot()
             gateway.startConnection()
             syncRemoteControl()
         }
+    }
+
+    fun effectiveTier(): PlanTier = ProFeatureGate.resolveTier(mutableEntitlementState.value)
+
+    fun isEnforcementActive(): Boolean =
+        ProFeatureGate.isEnforcementActive(enforcementEnabled, mutableRemotePolicy.value)
+
+    fun activeTierLimits(): TierLimits =
+        ProFeatureGate.resolveLimits(
+            entitlementState = mutableEntitlementState.value,
+            enforcementEnabled = enforcementEnabled,
+            policy = mutableRemotePolicy.value,
+        )
+
+    fun activeMaxVideoHeight(): Int = activeTierLimits().maxVideoHeight
+
+    fun activeMaxConcurrentDownloads(requested: Int): Int {
+        val cap = activeTierLimits().maxConcurrentDownloads
+        return requested.coerceIn(1, cap)
+    }
+
+    @Synchronized
+    fun refreshQuotaSnapshot(): DailyQuotaSnapshot {
+        val loaded = quotaVault.read(vaultAad)
+        val rolled =
+            DailyQuotaEngine.rollDayIfValid(
+                snapshot = loaded,
+                nowWallMs = System.currentTimeMillis(),
+                nowElapsedMs = SystemClock.elapsedRealtime(),
+            )
+        mutableQuotaSnapshot.value = rolled
+        return rolled
+    }
+
+    @Synchronized
+    fun tryConsumeDailyQuota(
+        resource: QuotaResource,
+        amount: Int = 1,
+    ): DailyQuotaEngine.QuotaDecision {
+        val limits = activeTierLimits()
+        val currentSnap = quotaVault.read(vaultAad)
+        val (decision, updatedSnap) =
+            DailyQuotaEngine.evaluateAndConsume(
+                snapshot = currentSnap,
+                resource = resource,
+                amount = amount,
+                limits = limits,
+                tier = effectiveTier(),
+                nowWallMs = System.currentTimeMillis(),
+                nowElapsedMs = SystemClock.elapsedRealtime(),
+                consume = true,
+            )
+        mutableQuotaSnapshot.value = updatedSnap
+        if (decision is DailyQuotaEngine.QuotaDecision.Allowed) {
+            quotaVault.write(updatedSnap, vaultAad)
+        }
+        return decision
     }
 
     suspend fun syncRemoteControl() {
@@ -177,21 +295,21 @@ class EntitlementRepository(
             Log.w(TAG, "Failed writing encrypted policy vault", th)
         }
 
-        // Admin immediate revocation overrides any cached local entitlement
         if (synced.revoked?.isRevoked == true) {
             handleRevoked(synced.revoked.reason.ifBlank { "Revoked by administrator" })
             return
         }
 
-        // Admin VIP Free Access grant activates Pro immediately with zero payment required
         val vip = synced.vipGrant
         if (vip != null && vip.active) {
             val nowWall = System.currentTimeMillis()
             val nowElapsed = SystemClock.elapsedRealtime()
+            val targetProduct =
+                if (vip.tier.equals("PLUS", ignoreCase = true)) ProProductId.PLUS_YEARLY
+                else ProProductId.PRO_YEARLY
             val vipRecord =
                 EntitlementRecord(
-                    productId =
-                        if (vip.isLifetime) ProProductId.LIFETIME else ProProductId.YEARLY,
+                    productId = targetProduct,
                     source = EntitlementSource.ADMIN_VIP_GRANT,
                     isLifetime = vip.isLifetime,
                     purchaseTokenHash =
@@ -371,5 +489,6 @@ class EntitlementRepository(
         private const val KEY_INSTALL_SALT = "entitlement_install_salt_v1"
         private const val VAULT_FILE_NAME = "vdl_entitlement_v1.bin"
         private const val POLICY_FILE_NAME = "vdl_remote_policy_v1.bin"
+        private const val QUOTA_FILE_NAME = "vdl_daily_quota_v1.bin"
     }
 }

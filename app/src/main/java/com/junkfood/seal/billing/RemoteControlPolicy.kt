@@ -14,6 +14,62 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
+ * Remote-tunable daily quotas and quality caps synchronized from the Admin Control Panel.
+ * Defaults give Free users max 720p HD + strict daily limits, Plus users 1080p, and Pro 4K.
+ */
+@Serializable
+data class RemoteTierLimitsConfig(
+    val freeMaxVideoHeight: Int = 720,
+    val freeDailyDownloads: Int = 4,
+    val freeDailySubtitles: Int = 3,
+    val freeDailyPlaylistItems: Int = 5,
+    val freeDailyTrims: Int = 1,
+    val freeMaxConcurrency: Int = 1,
+    val plusMaxVideoHeight: Int = 1080,
+    val plusDailyDownloads: Int = 25,
+    val plusDailySubtitles: Int = 20,
+    val plusDailyPlaylistItems: Int = 50,
+    val plusDailyTrims: Int = 10,
+    val plusMaxConcurrency: Int = 3,
+    val proDailyDownloads: Int = 150,
+    val proDailySubtitles: Int = 150,
+    val proDailyPlaylistItems: Int = 500,
+    val proDailyTrims: Int = 100,
+    val proMaxConcurrency: Int = 8,
+) {
+    fun limitsForTier(tier: PlanTier): TierLimits =
+        when (tier) {
+            PlanTier.FREE ->
+                TierLimits(
+                    maxVideoHeight = freeMaxVideoHeight.coerceIn(360, 720),
+                    dailyDownloadsLimit = freeDailyDownloads.coerceAtLeast(1),
+                    dailySubtitlesLimit = freeDailySubtitles.coerceAtLeast(1),
+                    dailyPlaylistItemsLimit = freeDailyPlaylistItems.coerceAtLeast(1),
+                    dailyTrimsLimit = freeDailyTrims.coerceAtLeast(0),
+                    maxConcurrentDownloads = freeMaxConcurrency.coerceIn(1, 2),
+                )
+            PlanTier.PLUS ->
+                TierLimits(
+                    maxVideoHeight = plusMaxVideoHeight.coerceIn(720, 1080),
+                    dailyDownloadsLimit = plusDailyDownloads.coerceAtLeast(5),
+                    dailySubtitlesLimit = plusDailySubtitles.coerceAtLeast(5),
+                    dailyPlaylistItemsLimit = plusDailyPlaylistItems.coerceAtLeast(10),
+                    dailyTrimsLimit = plusDailyTrims.coerceAtLeast(2),
+                    maxConcurrentDownloads = plusMaxConcurrency.coerceIn(1, 5),
+                )
+            PlanTier.PRO ->
+                TierLimits(
+                    maxVideoHeight = 4320,
+                    dailyDownloadsLimit = proDailyDownloads.coerceAtLeast(50),
+                    dailySubtitlesLimit = proDailySubtitles.coerceAtLeast(50),
+                    dailyPlaylistItemsLimit = proDailyPlaylistItems.coerceAtLeast(100),
+                    dailyTrimsLimit = proDailyTrims.coerceAtLeast(20),
+                    maxConcurrentDownloads = proMaxConcurrency.coerceIn(2, 10),
+                )
+        }
+}
+
+/**
  * Remote control policy delivered by V-Downloader Admin Control Panel.
  *
  * SAFE DEFAULT-CLOSED DESIGN FOR GOOGLE PLAY PUBLISHING:
@@ -22,9 +78,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * - `showProUpgradeUi = false`
  * - `directPaymentsEnabled = false`
  * - `globalFreeMode = true`
- *
- * Until the administrator explicitly opens these switches in the Admin Control Panel,
- * billing stays locked and all users experience the full app cleanly with zero payment prompts.
  */
 @Serializable
 data class RemoteControlPolicy(
@@ -39,6 +92,7 @@ data class RemoteControlPolicy(
     val noticeMessageAr: String = "",
     val noticeMessageEn: String = "",
     val featureGates: Map<String, Boolean> = emptyMap(),
+    val tierLimits: RemoteTierLimitsConfig = RemoteTierLimitsConfig(),
 ) {
     /**
      * Hard Google Play Payments Policy invariant:
@@ -63,6 +117,7 @@ data class RemoteVipGrantPayload(
     val expiresAtMs: Long? = null,
     val allowedFeatures: List<String> = emptyList(),
     val label: String = "",
+    val tier: String = "PRO",
 )
 
 @Serializable
@@ -136,10 +191,6 @@ object RemotePolicyEnvelopeVerifier {
         }.getOrNull()
     }
 
-    /**
-     * Formats the 64-char SHA-256 install hash into the copyable Support/Device ID
-     * (`VDL-XXXX-XXXX-XXXX`) accepted by the Admin Panel for 1-click VIP free grants.
-     */
     fun formatSupportDeviceId(installIdHash: String): String {
         val hex = installIdHash.filter { it.isLetterOrDigit() }.uppercase().take(12)
         if (hex.length < 12) return "VDL-UNSET"
@@ -234,7 +285,6 @@ class RemoteControlClient(
                 if (raw.isBlank()) return@withContext null
                 val wire = json.decodeFromString<ClientSyncWireResponse>(raw)
 
-                // Cryptographic ECDSA P-256 verification mandatory whenever public key is pinned
                 if (publicKeySpkiBase64.isNotBlank()) {
                     val verified =
                         RemotePolicyEnvelopeVerifier.verifyEnvelope(

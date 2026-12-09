@@ -154,6 +154,10 @@ function mergeDefaults(raw: Partial<VaultSnapshot>): VaultSnapshot {
         ...base.policy.featureGates,
         ...(raw.policy?.featureGates ?? {}),
       },
+      tierLimits: {
+        ...base.policy.tierLimits,
+        ...(raw.policy?.tierLimits ?? {}),
+      },
       pricingDisplay: {
         ...base.policy.pricingDisplay,
         ...(raw.policy?.pricingDisplay ?? {}),
@@ -256,6 +260,10 @@ export async function updateRemoteControlPolicy(
       featureGates: {
         ...prev.featureGates,
         ...(patch.featureGates ?? {}),
+      },
+      tierLimits: {
+        ...prev.tierLimits,
+        ...(patch.tierLimits ?? {}),
       },
       pricingDisplay: {
         ...prev.pricingDisplay,
@@ -370,7 +378,7 @@ export async function createOrUpsertSubscription(
       rawPurchaseTokenEncrypted: input.rawPurchaseToken
         ? encryptSecret(input.rawPurchaseToken, "vdl-purchase-token-v1")
         : "",
-      autoRenew: input.autoRenew ?? input.productId !== "vdownloader_pro_lifetime",
+      autoRenew: input.autoRenew ?? true,
       startedAtMs: now,
       expiresAtMs: input.expiresAtMs ?? null,
       canceledAtMs: null,
@@ -437,7 +445,7 @@ export async function mutateSubscription(
         next.status = "ACTIVE";
         next.canceledAtMs = null;
         next.cancelReason = "";
-        if (next.productId !== "vdownloader_pro_lifetime" && (!next.expiresAtMs || next.expiresAtMs < now)) {
+        if (!next.expiresAtMs || next.expiresAtMs < now) {
           next.expiresAtMs = now + 30 * 24 * 60 * 60 * 1000;
         }
         auditSummary = `إعادة تفعيل الاشتراك ${current.orderId} (${current.userIdentifier})`;
@@ -452,14 +460,14 @@ export async function mutateSubscription(
       }
       case "CONVERT_VIP_FREE":
         next.provider = "VIP_COMP";
-        next.productId = "vdownloader_pro_lifetime";
+        next.productId = "vdownloader_pro_yearly";
         next.status = "ACTIVE";
         next.amountUsdCents = 0;
         next.autoRenew = false;
-        next.expiresAtMs = null;
+        next.expiresAtMs = now + 3650 * 24 * 60 * 60 * 1000;
         next.canceledAtMs = null;
         next.cancelReason = "";
-        auditSummary = `تحويل ${current.userIdentifier} إلى عضوية مجانية VIP مدى الحياة`;
+        auditSummary = `تحويل ${current.userIdentifier} إلى منحة مجانية VIP عبر الإدارة`;
         break;
     }
 
@@ -517,7 +525,7 @@ export async function createCompGrant(
 
     const signedLicenseKey = signVdl1License({
       licenseId: id.toUpperCase(),
-      productId: isLifetime ? "vdownloader_pro_lifetime" : "vdownloader_pro_yearly",
+      productId: "vdownloader_pro_yearly",
       packageName,
       issuedAtMs: now,
       expiresAtMs,
@@ -683,9 +691,10 @@ export async function getMaskedPaymentProviders() {
     googlePlay: {
       enabled: v.googlePlay.enabled,
       packageName: v.googlePlay.packageName,
+      plusMonthlySku: v.googlePlay.plusMonthlySku,
+      plusYearlySku: v.googlePlay.plusYearlySku,
       monthlySku: v.googlePlay.monthlySku,
       yearlySku: v.googlePlay.yearlySku,
-      lifetimeSku: v.googlePlay.lifetimeSku,
       autoRevokeOnCancel: v.googlePlay.autoRevokeOnCancel,
       testMode: v.googlePlay.testMode,
       serviceAccount: maskSecret(v.googlePlay.serviceAccountJsonEnc),
@@ -750,9 +759,10 @@ export async function updatePaymentProviderConfig(
         ...cur,
         enabled,
         packageName: typeof patch.packageName === "string" ? patch.packageName.trim() : cur.packageName,
+        plusMonthlySku: typeof patch.plusMonthlySku === "string" ? patch.plusMonthlySku.trim() : cur.plusMonthlySku,
+        plusYearlySku: typeof patch.plusYearlySku === "string" ? patch.plusYearlySku.trim() : cur.plusYearlySku,
         monthlySku: typeof patch.monthlySku === "string" ? patch.monthlySku.trim() : cur.monthlySku,
         yearlySku: typeof patch.yearlySku === "string" ? patch.yearlySku.trim() : cur.yearlySku,
-        lifetimeSku: typeof patch.lifetimeSku === "string" ? patch.lifetimeSku.trim() : cur.lifetimeSku,
         autoRevokeOnCancel:
           typeof patch.autoRevokeOnCancel === "boolean"
             ? patch.autoRevokeOnCancel
@@ -959,12 +969,11 @@ export async function reviewManualPaymentRequest(
       return rejected;
     }
 
-    const isLifetime = req.productId === "vdownloader_pro_lifetime";
     const durationMs =
-      req.productId === "vdownloader_pro_yearly"
+      req.productId === "vdownloader_pro_yearly" || req.productId === "vdownloader_plus_yearly"
         ? 365 * 24 * 60 * 60 * 1000
         : 30 * 24 * 60 * 60 * 1000;
-    const expiresAtMs = isLifetime ? null : now + durationMs;
+    const expiresAtMs = now + durationMs;
     const packageName = snap.providers.googlePlay.packageName || "com.vdownloader.app";
 
     const licenseKey = signVdl1License({
@@ -973,7 +982,7 @@ export async function reviewManualPaymentRequest(
       packageName,
       issuedAtMs: now,
       expiresAtMs,
-      isLifetime,
+      isLifetime: false,
     });
 
     const approved: ManualPaymentRequest = {

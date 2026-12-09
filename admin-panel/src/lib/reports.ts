@@ -58,9 +58,10 @@ export function buildReportsOverview(
   };
 
   const byProduct: Record<string, { count: number; revenueUsd: number }> = {
+    vdownloader_plus_monthly: { count: 0, revenueUsd: 0 },
+    vdownloader_plus_yearly: { count: 0, revenueUsd: 0 },
     vdownloader_pro_monthly: { count: 0, revenueUsd: 0 },
     vdownloader_pro_yearly: { count: 0, revenueUsd: 0 },
-    vdownloader_pro_lifetime: { count: 0, revenueUsd: 0 },
   };
 
   for (const sub of subscriptions) {
@@ -71,8 +72,12 @@ export function buildReportsOverview(
 
     if (isActive && sub.provider !== "VIP_COMP") {
       activePaid += 1;
-      if (sub.productId === "vdownloader_pro_monthly") mrrCents += sub.amountUsdCents;
-      if (sub.productId === "vdownloader_pro_yearly") mrrCents += Math.round(sub.amountUsdCents / 12);
+      if (sub.productId === "vdownloader_pro_monthly" || sub.productId === "vdownloader_plus_monthly") {
+        mrrCents += sub.amountUsdCents;
+      }
+      if (sub.productId === "vdownloader_pro_yearly" || sub.productId === "vdownloader_plus_yearly") {
+        mrrCents += Math.round(sub.amountUsdCents / 12);
+      }
     }
     if (isTrial) activeTrials += 1;
     if (isLost) canceledOrRevoked += 1;

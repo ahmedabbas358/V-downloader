@@ -142,7 +142,7 @@ class BillingSecurityAndEntitlementTest {
         val lifetimePayload =
             SignedLicensePayload(
                 licenseId = "LIC-LT-00012345",
-                productId = ProProductId.LIFETIME,
+                productId = ProProductId.PRO_YEARLY,
                 packageName = "com.vdownloader.app",
                 issuedAtMs = nowMs - 86_400_000L,
                 expiresAtMs = null,
@@ -283,7 +283,7 @@ class BillingSecurityAndEntitlementTest {
         // Lifetime verified 30 days ago stays Valid without needing online recheck
         val lifetime =
             sampleRecord(
-                productId = ProProductId.LIFETIME,
+                productId = ProProductId.PRO_YEARLY,
                 isLifetime = true,
                 verifiedAtWallMs = baseWall,
                 verifiedAtElapsedMs = baseElapsed,
@@ -318,6 +318,26 @@ class BillingSecurityAndEntitlementTest {
                 )
             )
         }
+
+        // Plus tier gets 1080p + Smart Playlist Sync, NOT 4K or Cinema Themes
+        val activePlus =
+            EntitlementState.Pro(
+                productId = ProProductId.PLUS_YEARLY,
+                source = EntitlementSource.PLAY_BILLING_SERVER_VERIFIED,
+                isLifetime = false,
+                verifiedAtMs = 1_760_000_000_000L,
+                expiresAtMs = 1_790_000_000_000L,
+            )
+        assertEquals(PlanTier.PLUS, activePlus.tier)
+        assertTrue(ProFeatureGate.hasAccess(ProFeature.FULL_HD_1080, activePlus, enforcementEnabled = true))
+        assertTrue(ProFeatureGate.hasAccess(ProFeature.SMART_PLAYLIST_SYNC, activePlus, enforcementEnabled = true))
+        assertFalse(ProFeatureGate.hasAccess(ProFeature.ULTRA_HD_4K, activePlus, enforcementEnabled = true))
+        assertFalse(ProFeatureGate.hasAccess(ProFeature.CINEMA_THEMES, activePlus, enforcementEnabled = true))
+
+        // No Lifetime SKU in purchasable catalog
+        assertTrue(ProProductId.ONE_TIME_IDS.isEmpty())
+        assertTrue(ProProductId.PRO_YEARLY in ProProductId.ALL_IDS)
+        assertTrue(ProProductId.PLUS_YEARLY in ProProductId.ALL_IDS)
 
         assertEquals(BillingChannel.PLAY, BillingChannel.fromBuildConfig("PLAY"))
         assertEquals(BillingChannel.FOSS, BillingChannel.fromBuildConfig("FOSS"))
@@ -377,7 +397,7 @@ class BillingSecurityAndEntitlementTest {
 
         val subsetVip =
             EntitlementState.Pro(
-                productId = ProProductId.LIFETIME,
+                productId = ProProductId.PRO_YEARLY,
                 source = EntitlementSource.ADMIN_VIP_GRANT,
                 isLifetime = true,
                 verifiedAtMs = 1_760_000_000_000L,
@@ -456,5 +476,98 @@ class BillingSecurityAndEntitlementTest {
             "https://admin.vdownloader.app/api/v1/client/sync",
             RemoteControlClient.deriveSyncEndpoint("https://admin.vdownloader.app/api/v1/client/verify"),
         )
+    }
+
+    @Test
+    fun formatSelectorAndDailyQuota_enforce720pFreeCapAndAntiTamperDailyLimits() {
+        // 1. Free tier 720p cap MUST downgrade 4K / 1080p / Best requests to <=720p
+        val uncappedPrefs =
+            com.junkfood.seal.util.DownloadUtil.DownloadPreferences.EMPTY.copy(videoResolution = 1) // 2160p
+        val freeSelector =
+            com.junkfood.seal.download.engine.builder.FormatSelectorBuilder.buildFormatSelector(
+                uncappedPrefs,
+                maxHeightCap = 720,
+            )
+        assertTrue("Free selector must enforce height<=720", freeSelector.contains("height<=720"))
+        assertFalse("Free selector must strip uncapped bv*+ba fallback", freeSelector.contains("/bv*+ba/"))
+
+        val freeSorter =
+            com.junkfood.seal.download.engine.builder.FormatSelectorBuilder.toVideoFormatSorter(
+                uncappedPrefs,
+                maxHeightCap = 720,
+            )
+        assertTrue("Free sorter must clamp res:2160 down to res:720", freeSorter.contains("res:720"))
+        assertFalse(freeSorter.contains("res:2160"))
+
+        val plusSelector =
+            com.junkfood.seal.download.engine.builder.FormatSelectorBuilder.buildFormatSelector(
+                uncappedPrefs,
+                maxHeightCap = 1080,
+            )
+        assertTrue("Plus selector must enforce height<=1080", plusSelector.contains("height<=1080"))
+
+        // 2. DailyQuotaEngine strong daily cap & anti-clock-rollback reset protection
+        val limits = TierLimits.FREE_DEFAULT
+        assertEquals(720, limits.maxVideoHeight)
+        assertEquals(4, limits.dailyDownloadsLimit)
+        assertEquals(1, limits.maxConcurrentDownloads)
+
+        val day1Wall = 1_765_000_000_000L
+        var elapsed = 100_000L
+        var snap = DailyQuotaSnapshot()
+
+        repeat(4) { idx ->
+            val (decision, nextSnap) =
+                DailyQuotaEngine.evaluateAndConsume(
+                    snapshot = snap,
+                    resource = QuotaResource.DOWNLOAD,
+                    limits = limits,
+                    tier = PlanTier.FREE,
+                    nowWallMs = day1Wall + idx * 60_000L,
+                    nowElapsedMs = elapsed + idx * 60_000L,
+                )
+            assertTrue("Download ${idx + 1}/4 should be allowed", decision is DailyQuotaEngine.QuotaDecision.Allowed)
+            snap = nextSnap
+        }
+
+        // 5th download on Free MUST be blocked
+        val (fifthDecision, snapAfterFifth) =
+            DailyQuotaEngine.evaluateAndConsume(
+                snapshot = snap,
+                resource = QuotaResource.DOWNLOAD,
+                limits = limits,
+                tier = PlanTier.FREE,
+                nowWallMs = day1Wall + 300_000L,
+                nowElapsedMs = elapsed + 300_000L,
+            )
+        assertTrue("5th download on Free must exceed daily limit", fifthDecision is DailyQuotaEngine.QuotaDecision.Exceeded)
+
+        // Setting device clock backwards by 2 days to bypass daily quota MUST fail & NOT reset counters!
+        val (tamperDecision, snapAfterTamper) =
+            DailyQuotaEngine.evaluateAndConsume(
+                snapshot = snapAfterFifth,
+                resource = QuotaResource.DOWNLOAD,
+                limits = limits,
+                tier = PlanTier.FREE,
+                nowWallMs = day1Wall - 2L * DailyQuotaEngine.DAY_MS,
+                nowElapsedMs = elapsed + 400_000L,
+            )
+        assertTrue("Clock rollback attempt must trigger ClockTampered", tamperDecision is DailyQuotaEngine.QuotaDecision.ClockTampered)
+        assertEquals(4, snapAfterTamper.downloadsUsed)
+
+        // Legitimate next UTC day resets quota cleanly
+        val day2Wall = day1Wall + DailyQuotaEngine.DAY_MS + 60_000L
+        val day2Elapsed = elapsed + DailyQuotaEngine.DAY_MS + 60_000L
+        val (day2Decision, day2Snap) =
+            DailyQuotaEngine.evaluateAndConsume(
+                snapshot = snapAfterFifth,
+                resource = QuotaResource.DOWNLOAD,
+                limits = limits,
+                tier = PlanTier.FREE,
+                nowWallMs = day2Wall,
+                nowElapsedMs = day2Elapsed,
+            )
+        assertTrue("Next UTC day legitimately resets Free daily quota", day2Decision is DailyQuotaEngine.QuotaDecision.Allowed)
+        assertEquals(1, day2Snap.downloadsUsed)
     }
 }

@@ -37,7 +37,11 @@ object FormatSelectorBuilder {
      * @param preferences The download preferences containing format/resolution info
      * @return A format selector string for the -f option, or empty if default should be used
      */
-    fun buildFormatSelector(preferences: DownloadPreferences): String {
+    @JvmOverloads
+    fun buildFormatSelector(
+        preferences: DownloadPreferences,
+        maxHeightCap: Int = Int.MAX_VALUE,
+    ): String {
         return preferences.run {
             when {
                 // Skip download (subtitle-only) — no format needed
@@ -46,11 +50,12 @@ object FormatSelectorBuilder {
                 // Audio-only extraction — no video format needed
                 extractAudio -> ""
 
-                // User selected a specific format ID
-                formatIdString.isNotEmpty() -> ensureAudioMerged(formatIdString, mergeAudioStream)
+                // Strict tier resolution ceiling overrides uncapped custom format IDs when Free/Plus capped
+                formatIdString.isNotEmpty() && maxHeightCap !in 1..4320 ->
+                    ensureAudioMerged(formatIdString, mergeAudioStream)
 
-                // Resolution-based automatic selection
-                else -> buildResolutionSelector(videoResolution)
+                // Resolution-based automatic selection with tier ceiling (e.g. 720p Free / 1080p Plus)
+                else -> buildResolutionSelector(videoResolution, maxHeightCap)
             }
         }
     }
@@ -102,8 +107,13 @@ object FormatSelectorBuilder {
      *   6 = 360p
      *   7 = Worst
      */
-    fun buildResolutionSelector(resolution: Int): String {
-        val maxDim =
+    @JvmOverloads
+    fun buildResolutionSelector(
+        resolution: Int,
+        maxHeightCap: Int = Int.MAX_VALUE,
+    ): String {
+        if (resolution == 7) return "wv*+wa/w/b/best"
+        val requestedDim =
             when (resolution) {
                 1 -> 2160
                 2 -> 1440
@@ -111,27 +121,50 @@ object FormatSelectorBuilder {
                 4 -> 720
                 5 -> 480
                 6 -> 360
-                7 -> return "wv*+wa/w/b/best"
-                else -> return "bv*+ba/b"
+                else -> 0
             }
-        return buildOrientationAwareSelector(maxDim)
+        val capped = maxHeightCap in 1..4320
+        val effectiveDim =
+            when {
+                capped && requestedDim == 0 -> maxHeightCap
+                capped -> minOf(requestedDim, maxHeightCap)
+                else -> requestedDim
+            }
+        if (effectiveDim <= 0) return "bv*+ba/b"
+        return buildOrientationAwareSelector(effectiveDim, strictCap = capped)
     }
 
-    private fun buildOrientationAwareSelector(maxDim: Int): String =
-        listOf(
-                "bv*[aspect_ratio>=1][height<=$maxDim]+ba",
-                "bv*[aspect_ratio<1][width<=$maxDim]+ba",
-                "b[aspect_ratio>=1][height<=$maxDim]",
-                "b[aspect_ratio<1][width<=$maxDim]",
-                "bv*[height<=$maxDim]+ba",
-                "bv*[width<=$maxDim]+ba",
-                "b[height<=$maxDim]",
-                "b[width<=$maxDim]",
-                "bv*+ba",
-                "b",
-                "best",
-            )
-            .joinToString("/")
+    private fun buildOrientationAwareSelector(maxDim: Int, strictCap: Boolean = false): String =
+        if (strictCap) {
+            listOf(
+                    "bv*[aspect_ratio>=1][height<=$maxDim]+ba",
+                    "bv*[aspect_ratio<1][width<=$maxDim]+ba",
+                    "b[aspect_ratio>=1][height<=$maxDim]",
+                    "b[aspect_ratio<1][width<=$maxDim]",
+                    "bv*[height<=$maxDim]+ba",
+                    "bv*[width<=$maxDim]+ba",
+                    "b[height<=$maxDim]",
+                    "b[width<=$maxDim]",
+                    "wv*+wa",
+                    "w",
+                )
+                .joinToString("/")
+        } else {
+            listOf(
+                    "bv*[aspect_ratio>=1][height<=$maxDim]+ba",
+                    "bv*[aspect_ratio<1][width<=$maxDim]+ba",
+                    "b[aspect_ratio>=1][height<=$maxDim]",
+                    "b[aspect_ratio<1][width<=$maxDim]",
+                    "bv*[height<=$maxDim]+ba",
+                    "bv*[width<=$maxDim]+ba",
+                    "b[height<=$maxDim]",
+                    "b[width<=$maxDim]",
+                    "bv*+ba",
+                    "b",
+                    "best",
+                )
+                .joinToString("/")
+        }
 
     /**
      * Builds a format selector for playlist items with a maximum height constraint.
@@ -170,8 +203,12 @@ object FormatSelectorBuilder {
             return@run connectWithDelimiter(format, quality, delimiter = ",")
         }
 
+    @JvmOverloads
     @CheckResult
-    fun toVideoFormatSorter(preferences: DownloadPreferences): String =
+    fun toVideoFormatSorter(
+        preferences: DownloadPreferences,
+        maxHeightCap: Int = Int.MAX_VALUE,
+    ): String =
         preferences.run {
             val format =
                 when (videoFormat) {
@@ -184,25 +221,40 @@ object FormatSelectorBuilder {
                         }
                     else -> ""
                 }
-            val res =
+            val requestedDim =
                 when (videoResolution) {
-                    1 -> "res:2160"
-                    2 -> "res:1440"
-                    3 -> "res:1080"
-                    4 -> "res:720"
-                    5 -> "res:480"
-                    6 -> "res:360"
-                    7 -> "+res"
-                    else -> ""
+                    1 -> 2160
+                    2 -> 1440
+                    3 -> 1080
+                    4 -> 720
+                    5 -> 480
+                    6 -> 360
+                    else -> 0
+                }
+            val res =
+                if (videoResolution == 7) {
+                    "+res"
+                } else if (maxHeightCap in 1..4320) {
+                    val effective =
+                        if (requestedDim == 0) maxHeightCap else minOf(requestedDim, maxHeightCap)
+                    "res:$effective"
+                } else if (requestedDim > 0) {
+                    "res:$requestedDim"
+                } else {
+                    ""
                 }
             val sorter = connectWithDelimiter(res, format, delimiter = ",")
             return@run sorter
         }
 
+    @JvmOverloads
     @CheckResult
-    fun toFormatSorter(preferences: DownloadPreferences): String =
+    fun toFormatSorter(
+        preferences: DownloadPreferences,
+        maxHeightCap: Int = Int.MAX_VALUE,
+    ): String =
         connectWithDelimiter(
-            toVideoFormatSorter(preferences),
+            toVideoFormatSorter(preferences, maxHeightCap),
             toAudioFormatSorter(preferences),
             delimiter = ",",
         )

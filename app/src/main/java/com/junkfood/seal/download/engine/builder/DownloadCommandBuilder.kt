@@ -94,6 +94,8 @@ object DownloadCommandBuilder {
     internal fun buildInfoFetchFormatOptions(
         preferences: DownloadPreferences,
         applyPresetFormatSelector: Boolean,
+        maxHeightCap: Int =
+            com.junkfood.seal.billing.EntitlementRuntimeBridge.maxVideoHeightCap(),
     ): List<Pair<String, String?>> = buildList {
         if (preferences.skipDownload || !applyPresetFormatSelector) return@buildList
         if (preferences.extractAudio) {
@@ -113,11 +115,12 @@ object DownloadCommandBuilder {
                 }
             }
         } else {
-            val formatSelector = FormatSelectorBuilder.buildFormatSelector(preferences)
+            val formatSelector =
+                FormatSelectorBuilder.buildFormatSelector(preferences, maxHeightCap)
             if (formatSelector.isNotEmpty()) {
                 add("-f" to formatSelector)
             }
-            val sorter = FormatSelectorBuilder.toFormatSorter(preferences)
+            val sorter = FormatSelectorBuilder.toFormatSorter(preferences, maxHeightCap)
             val resolvedSorter =
                 if (preferences.formatSorting && preferences.sortingFields.isNotEmpty()) {
                     preferences.sortingFields
@@ -355,9 +358,12 @@ object DownloadCommandBuilder {
     /**
      * Applies all video-specific options to the request.
      */
+    @JvmOverloads
     fun applyVideoOptions(
         request: YoutubeDLRequest,
         preferences: DownloadPreferences,
+        maxHeightCap: Int =
+            com.junkfood.seal.billing.EntitlementRuntimeBridge.maxVideoHeightCap(),
     ): YoutubeDLRequest = request.apply {
         if (preferences.skipDownload) {
             addOption("--skip-download")
@@ -375,15 +381,16 @@ object DownloadCommandBuilder {
             addOption("--add-metadata")
             addOption("--no-embed-info-json")
 
-            // Format selection with guaranteed audio merge
-            val formatSelector = FormatSelectorBuilder.buildFormatSelector(preferences)
+            // Format selection with guaranteed audio merge & tier ceiling
+            val formatSelector =
+                FormatSelectorBuilder.buildFormatSelector(preferences, maxHeightCap)
             if (formatSelector.isNotEmpty()) {
                 addOption("-f", formatSelector)
-                if (mergeAudioStream) {
+                if (mergeAudioStream && maxHeightCap !in 1..4320) {
                     addOption("--audio-multistreams")
                 }
             }
-            val sorter = FormatSelectorBuilder.toFormatSorter(preferences)
+            val sorter = FormatSelectorBuilder.toFormatSorter(preferences, maxHeightCap)
             applyFormatSorter(request, preferences, sorter)
 
             val effectiveMkv = mergeToMkv || embedSubtitle

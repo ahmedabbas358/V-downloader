@@ -21,9 +21,10 @@ export interface MaskedProvidersPayload {
   googlePlay: {
     enabled: boolean;
     packageName: string;
+    plusMonthlySku: string;
+    plusYearlySku: string;
     monthlySku: string;
     yearlySku: string;
-    lifetimeSku: string;
     autoRevokeOnCancel: boolean;
     testMode: boolean;
     serviceAccount: MaskedSecret;
@@ -77,9 +78,10 @@ export function PaymentProvidersTab({
 
   // Google Play editable form fields
   const [gpPkg, setGpPkg] = useState(providers?.googlePlay.packageName || "com.vdownloader.app");
+  const [gpPlusMonthly, setGpPlusMonthly] = useState(providers?.googlePlay.plusMonthlySku || "vdownloader_plus_monthly");
+  const [gpPlusYearly, setGpPlusYearly] = useState(providers?.googlePlay.plusYearlySku || "vdownloader_plus_yearly");
   const [gpMonthly, setGpMonthly] = useState(providers?.googlePlay.monthlySku || "vdownloader_pro_monthly");
   const [gpYearly, setGpYearly] = useState(providers?.googlePlay.yearlySku || "vdownloader_pro_yearly");
-  const [gpLifetime, setGpLifetime] = useState(providers?.googlePlay.lifetimeSku || "vdownloader_pro_lifetime");
   const [gpSaJson, setGpSaJson] = useState("");
   const [gpRtdnToken, setGpRtdnToken] = useState("");
 
@@ -248,7 +250,15 @@ export function PaymentProvidersTab({
             />
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">SKU الشهري</label>
+            <label className="block text-[11px] text-slate-400 mb-1">Plus السنوي / الشهري SKU</label>
+            <input
+              value={gpPlusYearly}
+              onChange={(e) => setGpPlusYearly(e.target.value)}
+              className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-400 mb-1">Pro الشهري SKU</label>
             <input
               value={gpMonthly}
               onChange={(e) => setGpMonthly(e.target.value)}
@@ -256,18 +266,10 @@ export function PaymentProvidersTab({
             />
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">SKU السنوي</label>
+            <label className="block text-[11px] text-slate-400 mb-1">Pro السنوي SKU</label>
             <input
               value={gpYearly}
               onChange={(e) => setGpYearly(e.target.value)}
-              className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] text-slate-400 mb-1">SKU مدى الحياة</label>
-            <input
-              value={gpLifetime}
-              onChange={(e) => setGpLifetime(e.target.value)}
               className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
             />
           </div>
@@ -310,9 +312,10 @@ export function PaymentProvidersTab({
               onClick={() =>
                 void saveProvider("googlePlay", {
                   packageName: gpPkg,
+                  plusMonthlySku: gpPlusMonthly,
+                  plusYearlySku: gpPlusYearly,
                   monthlySku: gpMonthly,
                   yearlySku: gpYearly,
-                  lifetimeSku: gpLifetime,
                   serviceAccountJson: gpSaJson || undefined,
                   rtdnBearerToken: gpRtdnToken || undefined,
                 })
@@ -463,9 +466,10 @@ export function PaymentProvidersTab({
             <input required value={mRef} onChange={(e) => setMRef(e.target.value)} placeholder="رقم المرجع / الإيصال" className="glass-input rounded-xl px-3 py-2 text-xs font-mono" />
             <div className="flex gap-2">
               <select value={mProduct} onChange={(e) => setMProduct(e.target.value as ProProductId)} className="glass-input rounded-xl px-2.5 py-2 text-xs flex-1">
-                <option value="vdownloader_pro_yearly">سنوي</option>
-                <option value="vdownloader_pro_monthly">شهري</option>
-                <option value="vdownloader_pro_lifetime">مدى الحياة</option>
+                <option value="vdownloader_pro_yearly">Pro سنوي</option>
+                <option value="vdownloader_pro_monthly">Pro شهري</option>
+                <option value="vdownloader_plus_yearly">Plus سنوي</option>
+                <option value="vdownloader_plus_monthly">Plus شهري</option>
               </select>
               <input value={mAmount} onChange={(e) => setMAmount(e.target.value)} placeholder="$" className="glass-input rounded-xl px-2.5 py-2 text-xs w-20 font-mono" />
               <button type="submit" className="rounded-xl bg-emerald-600 text-white px-3 text-xs font-bold cursor-pointer">

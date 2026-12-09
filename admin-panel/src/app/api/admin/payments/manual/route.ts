@@ -13,9 +13,10 @@ const CreateManualSchema = z.object({
   methodLabel: z.string().min(1).max(100),
   referenceCode: z.string().min(1).max(100),
   productId: z.enum([
+    "vdownloader_plus_monthly",
+    "vdownloader_plus_yearly",
     "vdownloader_pro_monthly",
     "vdownloader_pro_yearly",
-    "vdownloader_pro_lifetime",
   ]),
   amountUsdCents: z.number().int().min(0).max(100_000_000),
   currency: z.string().min(3).max(6).default("USD"),

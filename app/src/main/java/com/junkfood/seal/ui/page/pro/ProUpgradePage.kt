@@ -37,6 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,8 +72,10 @@ import com.junkfood.seal.billing.BillingChannel
 import com.junkfood.seal.billing.BillingProduct
 import com.junkfood.seal.billing.EntitlementRepository
 import com.junkfood.seal.billing.EntitlementState
+import com.junkfood.seal.billing.PlanTier
 import com.junkfood.seal.billing.ProProductId
 import com.junkfood.seal.billing.PurchaseOutcome
+import com.junkfood.seal.billing.TierLimits
 import com.junkfood.seal.ui.common.cinematicGlass
 import com.junkfood.seal.ui.common.cinematicGlassChip
 import com.junkfood.seal.ui.component.BackButton
@@ -97,9 +101,13 @@ fun ProUpgradePage(
     val scope = rememberCoroutineScope()
     val entitlementState by entitlementRepository.entitlementStateFlow.collectAsStateWithLifecycle()
     val remotePolicy by entitlementRepository.remotePolicyFlow.collectAsStateWithLifecycle()
+    val quotaSnapshot by entitlementRepository.quotaSnapshotFlow.collectAsStateWithLifecycle()
+    val currentTier by entitlementRepository.currentTierFlow.collectAsStateWithLifecycle()
     val products by entitlementRepository.productsFlow.collectAsStateWithLifecycle()
 
-    var selectedProductId by remember { mutableStateOf(ProProductId.YEARLY) }
+    LaunchedEffect(Unit) { entitlementRepository.refreshQuotaSnapshot() }
+
+    var selectedProductId by remember { mutableStateOf(ProProductId.PRO_YEARLY) }
     var showLicenseDialog by remember { mutableStateOf(false) }
     var licenseInput by remember { mutableStateOf("") }
     var isBusy by remember { mutableStateOf(false) }
@@ -109,6 +117,7 @@ fun ProUpgradePage(
     val isPro = entitlementState is EntitlementState.Pro
     val isPlayChannel = entitlementRepository.channel == BillingChannel.PLAY
     val isPlayCheckoutClosed = isPlayChannel && !remotePolicy.googlePlayBillingEnabled
+    val displayLimits: TierLimits = remotePolicy.tierLimits.limitsForTier(currentTier)
 
     val benefits = remember {
         listOf(
@@ -139,9 +148,11 @@ fun ProUpgradePage(
                     navigationIcon = { BackButton(onNavigateBack) },
                     actions = {
                         val statusTextRes =
-                            when (entitlementState) {
-                                is EntitlementState.Pro -> R.string.pro_status_active
-                                EntitlementState.VerificationPending -> R.string.pro_status_pending
+                            when {
+                                entitlementState is EntitlementState.VerificationPending ->
+                                    R.string.pro_status_pending
+                                currentTier == PlanTier.PRO -> R.string.pro_status_active
+                                currentTier == PlanTier.PLUS -> R.string.pro_status_plus_active
                                 else -> R.string.pro_status_free
                             }
                         Row(
@@ -224,7 +235,60 @@ fun ProUpgradePage(
                     }
                 }
 
-                // 3-Tier Plan Selector
+                // Live Tier Limits & Daily Usage Card
+                item {
+                    Column(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .cinematicGlass(cornerRadius = 20.dp, accentGlowAlpha = 0.08f)
+                                .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.pro_daily_usage_title),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text =
+                                    when (currentTier) {
+                                        PlanTier.PRO -> "4K Ultra HD · ${displayLimits.maxConcurrentDownloads}x"
+                                        PlanTier.PLUS -> "1080p Full HD · ${displayLimits.maxConcurrentDownloads}x"
+                                        PlanTier.FREE -> "720p Max · ${displayLimits.maxConcurrentDownloads}x"
+                                    },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        QuotaProgressRow(
+                            label = stringResource(R.string.pro_quota_downloads),
+                            used = quotaSnapshot.downloadsUsed,
+                            limit = displayLimits.dailyDownloadsLimit,
+                        )
+                        QuotaProgressRow(
+                            label = stringResource(R.string.pro_quota_subtitles),
+                            used = quotaSnapshot.subtitlesUsed,
+                            limit = displayLimits.dailySubtitlesLimit,
+                        )
+                        QuotaProgressRow(
+                            label = stringResource(R.string.pro_quota_playlists),
+                            used = quotaSnapshot.playlistItemsUsed,
+                            limit = displayLimits.dailyPlaylistItemsLimit,
+                        )
+                        QuotaProgressRow(
+                            label = stringResource(R.string.pro_quota_trims),
+                            used = quotaSnapshot.trimsUsed,
+                            limit = displayLimits.dailyTrimsLimit,
+                        )
+                    }
+                }
+
+                // 3-Tier Plus & Pro Plan Selector (NO Lifetime)
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         products.forEach { product ->
@@ -275,7 +339,7 @@ fun ProUpgradePage(
                                     return@Button
                                 }
                                 val activity = findActivity() ?: return@Button
-                                val targetId = selectedProduct?.productId ?: ProProductId.YEARLY
+                                val targetId = selectedProduct?.productId ?: ProProductId.PRO_YEARLY
                                 isBusy = true
                                 scope.launch {
                                     val outcome = entitlementRepository.launchPurchase(activity, targetId)
@@ -501,6 +565,35 @@ fun ProUpgradePage(
 }
 
 @Composable
+private fun QuotaProgressRow(label: String, used: Int, limit: Int) {
+    val safeLimit = limit.coerceAtLeast(1)
+    val fraction = (used.toFloat() / safeLimit.toFloat()).coerceIn(0f, 1f)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = "$used / $limit",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color =
+                    if (used >= limit) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        LinearProgressIndicator(
+            progress = { fraction },
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
+        )
+    }
+}
+
+@Composable
 private fun PlanOptionCard(
     product: BillingProduct,
     selected: Boolean,
@@ -508,14 +601,15 @@ private fun PlanOptionCard(
 ) {
     val titleRes =
         when (product.productId) {
-            ProProductId.YEARLY -> R.string.pro_plan_yearly
-            ProProductId.MONTHLY -> R.string.pro_plan_monthly
-            else -> R.string.pro_plan_lifetime
+            ProProductId.PRO_YEARLY -> R.string.pro_plan_yearly
+            ProProductId.PLUS_YEARLY -> R.string.pro_plan_plus_yearly
+            ProProductId.PLUS_MONTHLY -> R.string.pro_plan_plus_monthly
+            else -> R.string.pro_plan_monthly
         }
     val subBadgeRes =
-        when {
-            product.productId == ProProductId.YEARLY -> R.string.pro_badge_best_value
-            product.productId == ProProductId.LIFETIME -> R.string.pro_badge_onetime
+        when (product.productId) {
+            ProProductId.PRO_YEARLY -> R.string.pro_badge_best_value
+            ProProductId.PLUS_YEARLY -> R.string.pro_badge_plus_value
             else -> null
         }
 

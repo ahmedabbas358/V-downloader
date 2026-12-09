@@ -223,6 +223,132 @@ export function ControlSwitchTab({ policy, onUpdated }: ControlSwitchTabProps) {
         </div>
       </div>
 
+      {/* Tier Quotas & 720p Free Cap Remote Tuning */}
+      <div className="glass-card rounded-2xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-white">
+              حدود الجودة والحصص اليومية (Free 720p · Plus 1080p · Pro 4K — بلا اشتراك دائم)
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              تعديل فوري لأقصى دقة وعدد التحميلات والترجمات والقص اليومي لكل باقة عن بُعد
+            </p>
+          </div>
+          <span className="text-[11px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-400/25 px-2.5 py-1 rounded-full">
+            أقصى دقة مجانية: {policy.tierLimits.freeMaxVideoHeight}p
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          {/* Free Tier 720p */}
+          <div className="rounded-xl bg-slate-900/70 border border-slate-800 p-4 space-y-2.5">
+            <div className="font-bold text-slate-200">الباقة المجانية (Free · 720p Max)</div>
+            <LimitField
+              label="أقصى دقة (p)"
+              value={policy.tierLimits.freeMaxVideoHeight}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, freeMaxVideoHeight: Math.min(720, Math.max(360, v)) } })
+              }
+            />
+            <LimitField
+              label="التحميلات اليومية"
+              value={policy.tierLimits.freeDailyDownloads}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, freeDailyDownloads: Math.max(1, v) } })
+              }
+            />
+            <LimitField
+              label="الترجمات اليومية"
+              value={policy.tierLimits.freeDailySubtitles}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, freeDailySubtitles: Math.max(1, v) } })
+              }
+            />
+            <LimitField
+              label="عناصر القوائم/يوم"
+              value={policy.tierLimits.freeDailyPlaylistItems}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, freeDailyPlaylistItems: Math.max(1, v) } })
+              }
+            />
+          </div>
+
+          {/* Plus Tier 1080p */}
+          <div className="rounded-xl bg-slate-900/70 border border-indigo-500/25 p-4 space-y-2.5">
+            <div className="font-bold text-indigo-300">باقة Plus (1080p Full HD)</div>
+            <LimitField
+              label="أقصى دقة (p)"
+              value={policy.tierLimits.plusMaxVideoHeight}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, plusMaxVideoHeight: Math.min(1080, Math.max(720, v)) } })
+              }
+            />
+            <LimitField
+              label="التحميلات اليومية"
+              value={policy.tierLimits.plusDailyDownloads}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, plusDailyDownloads: Math.max(5, v) } })
+              }
+            />
+            <LimitField
+              label="الترجمات اليومية"
+              value={policy.tierLimits.plusDailySubtitles}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, plusDailySubtitles: Math.max(5, v) } })
+              }
+            />
+            <LimitField
+              label="المهام المتزامنة"
+              value={policy.tierLimits.plusMaxConcurrency}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, plusMaxConcurrency: Math.min(5, Math.max(1, v)) } })
+              }
+            />
+          </div>
+
+          {/* Pro Tier 4K */}
+          <div className="rounded-xl bg-slate-900/70 border border-amber-500/30 p-4 space-y-2.5">
+            <div className="font-bold text-amber-300">باقة Pro (4K + كل الأدوات)</div>
+            <div className="flex items-center justify-between text-[11px] text-slate-400 py-1">
+              <span>أقصى دقة</span>
+              <span className="font-mono text-amber-200 font-bold">2160p 4K+</span>
+            </div>
+            <LimitField
+              label="حد التحميل العادل/يوم"
+              value={policy.tierLimits.proDailyDownloads}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, proDailyDownloads: Math.max(50, v) } })
+              }
+            />
+            <LimitField
+              label="حد الترجمات/يوم"
+              value={policy.tierLimits.proDailySubtitles}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, proDailySubtitles: Math.max(50, v) } })
+              }
+            />
+            <LimitField
+              label="المهام المتزامنة (Turbo)"
+              value={policy.tierLimits.proMaxConcurrency}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, proMaxConcurrency: Math.min(10, Math.max(2, v)) } })
+              }
+            />
+          </div>
+        </div>
+      </div>
+
       {/* Per-Feature Granular Gates */}
       <div className="glass-card rounded-2xl p-6">
         <div className="flex items-center justify-between mb-4">
@@ -354,6 +480,37 @@ function ToggleRow({
           }`}
         />
       </button>
+    </div>
+  );
+}
+
+function LimitField({
+  label,
+  value,
+  disabled,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  disabled: boolean;
+  onCommit: (next: number) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-[11px] text-slate-400">{label}</span>
+      <input
+        type="number"
+        disabled={disabled}
+        defaultValue={value}
+        key={value}
+        onBlur={(e) => {
+          const parsed = Number(e.target.value);
+          if (Number.isFinite(parsed) && parsed !== value) {
+            onCommit(Math.round(parsed));
+          }
+        }}
+        className="w-20 glass-input rounded-lg px-2 py-1 text-[11px] font-mono text-center"
+      />
     </div>
   );
 }

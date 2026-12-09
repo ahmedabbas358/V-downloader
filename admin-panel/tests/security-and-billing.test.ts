@@ -24,12 +24,15 @@ import {
 } from "../src/lib/types.ts";
 import { buildReportsOverview, exportSubscriptionsToCsv } from "../src/lib/reports.ts";
 
-test("Default control policy & Google Play billing MUST be closed for safe Play Store publishing", () => {
+test("Default control policy & Google Play billing MUST be closed for safe Play Store publishing & Free tier = 720p", () => {
   assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.monetizationEnabled, false);
   assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.googlePlayBillingEnabled, false);
   assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.showProUpgradeUi, false);
   assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.directPaymentsEnabled, false);
   assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.globalFreeMode, true);
+  assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.tierLimits.freeMaxVideoHeight, 720);
+  assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.tierLimits.freeDailyDownloads, 4);
+  assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.tierLimits.plusMaxVideoHeight, 1080);
   assert.equal(DEFAULT_PAYMENT_PROVIDERS_VAULT.googlePlay.enabled, false);
   assert.equal(DEFAULT_PAYMENT_PROVIDERS_VAULT.stripe.enabled, false);
 });
@@ -60,11 +63,11 @@ test("ECDSA P-256 VDL1 license signing & VDLP1 remote policy envelopes verify & 
   const token = signVdl1License(
     {
       licenseId: "VIP_TEST_01",
-      productId: "vdownloader_pro_lifetime",
+      productId: "vdownloader_pro_yearly",
       packageName: "com.vdownloader.app",
       issuedAtMs: now,
-      expiresAtMs: null,
-      isLifetime: true,
+      expiresAtMs: now + 365 * 86_400_000,
+      isLifetime: false,
     },
     privPem
   );

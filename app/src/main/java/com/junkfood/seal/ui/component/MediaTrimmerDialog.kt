@@ -251,6 +251,28 @@ fun MediaTrimmerDialog(
                         ToastUtil.makeToast(context.getString(R.string.trim_invalid_times))
                         return@Button
                     }
+                    when (
+                        val quota =
+                            com.junkfood.seal.billing.EntitlementRuntimeBridge.tryConsumeQuota(
+                                com.junkfood.seal.billing.QuotaResource.MEDIA_TRIM
+                            )
+                    ) {
+                        is com.junkfood.seal.billing.DailyQuotaEngine.QuotaDecision.Exceeded -> {
+                            ToastUtil.makeToast(
+                                context.getString(
+                                    R.string.pro_daily_quota_exceeded,
+                                    quota.used,
+                                    quota.limit,
+                                )
+                            )
+                            return@Button
+                        }
+                        is com.junkfood.seal.billing.DailyQuotaEngine.QuotaDecision.ClockTampered -> {
+                            ToastUtil.makeToast(context.getString(R.string.pro_clock_tamper_msg))
+                            return@Button
+                        }
+                        else -> {}
+                    }
                     scope.launch {
                         isProcessing = true
                         val ext = file.extension

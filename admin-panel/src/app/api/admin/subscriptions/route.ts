@@ -11,9 +11,10 @@ const CreateSubSchema = z.object({
     .enum(["GOOGLE_PLAY", "STRIPE", "LEMON_SQUEEZY", "PADDLE", "MANUAL", "VIP_COMP"])
     .default("MANUAL"),
   productId: z.enum([
+    "vdownloader_plus_monthly",
+    "vdownloader_plus_yearly",
     "vdownloader_pro_monthly",
     "vdownloader_pro_yearly",
-    "vdownloader_pro_lifetime",
   ]),
   status: z
     .enum(["ACTIVE", "TRIALING", "CANCELED", "REVOKED", "EXPIRED", "REFUNDED", "PENDING"])
@@ -64,11 +65,9 @@ export async function POST(request: Request) {
   }
   const d = parsed.data;
   const now = Date.now();
-  const isLifetime = d.productId === "vdownloader_pro_lifetime";
-  const defaultDays = d.productId === "vdownloader_pro_yearly" ? 365 : 30;
-  const expiresAtMs = isLifetime
-    ? null
-    : now + (d.durationDays ?? defaultDays) * 24 * 60 * 60 * 1000;
+  const isYearly = d.productId === "vdownloader_pro_yearly" || d.productId === "vdownloader_plus_yearly";
+  const defaultDays = isYearly ? 365 : 30;
+  const expiresAtMs = now + (d.durationDays ?? defaultDays) * 24 * 60 * 60 * 1000;
 
   const created = await createOrUpsertSubscription(
     {

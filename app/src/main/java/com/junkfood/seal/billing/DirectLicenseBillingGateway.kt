@@ -8,35 +8,41 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal object BillingProductsCatalog {
+    /**
+     * Multi-tier Plus (1080p) + Pro (4K & All Studio Tools) catalog without Lifetime.
+     */
     fun defaultReferenceProducts(): List<BillingProduct> =
         listOf(
             BillingProduct(
-                productId = ProProductId.YEARLY,
+                productId = ProProductId.PRO_YEARLY,
                 isSubscription = true,
-                formattedPrice = "$14.99",
+                formattedPrice = "$19.99",
                 billingPeriodLabel = "/yr",
                 hasFreeTrial = true,
                 trialLabel = "7d",
                 isBestValue = true,
                 isStoreBacked = false,
+                tier = PlanTier.PRO,
             ),
             BillingProduct(
-                productId = ProProductId.MONTHLY,
+                productId = ProProductId.PLUS_YEARLY,
                 isSubscription = true,
-                formattedPrice = "$2.49",
+                formattedPrice = "$9.99",
+                billingPeriodLabel = "/yr",
+                hasFreeTrial = false,
+                isBestValue = false,
+                isStoreBacked = false,
+                tier = PlanTier.PLUS,
+            ),
+            BillingProduct(
+                productId = ProProductId.PRO_MONTHLY,
+                isSubscription = true,
+                formattedPrice = "$2.99",
                 billingPeriodLabel = "/mo",
                 hasFreeTrial = false,
                 isBestValue = false,
                 isStoreBacked = false,
-            ),
-            BillingProduct(
-                productId = ProProductId.LIFETIME,
-                isSubscription = false,
-                formattedPrice = "$29.99",
-                billingPeriodLabel = "",
-                hasFreeTrial = false,
-                isBestValue = false,
-                isStoreBacked = false,
+                tier = PlanTier.PRO,
             ),
         )
 }
