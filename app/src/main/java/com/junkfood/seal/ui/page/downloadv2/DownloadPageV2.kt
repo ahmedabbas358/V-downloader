@@ -145,6 +145,7 @@ import com.junkfood.seal.download.Task.DownloadState.FetchingInfo
 import com.junkfood.seal.download.Task.DownloadState.Idle
 import com.junkfood.seal.download.Task.DownloadState.ReadyWithInfo
 import com.junkfood.seal.download.Task.DownloadState.Running
+import com.junkfood.seal.ui.common.GlassTier
 import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
 import com.junkfood.seal.ui.common.LocalBottomNavBarPadding
 import com.junkfood.seal.ui.common.LocalDarkTheme
@@ -317,6 +318,7 @@ fun DownloadPageV2(
     onPostAction: (Action) -> Unit = { dialogViewModel.postAction(it) },
     onRequireDownloadPermission: ((() -> Unit) -> Unit) = { it() },
     onRequestBackgroundPermission: () -> Unit = {},
+    onOpenProUpgrade: () -> Unit = {},
 ) {
     val view = LocalView.current
     val context = LocalContext.current
@@ -354,6 +356,7 @@ fun DownloadPageV2(
         onRequestBackgroundPermission = onRequestBackgroundPermission,
         hasPausedForBackgroundPermissionCheck = { downloader.hasTasksPausedForBackgroundPermission() },
         onMenuOpen = onMenuOpen,
+        onOpenProUpgrade = onOpenProUpgrade,
         onRemoveTasks = { tasks -> downloader.removeAll(tasks) },
     ) { task, action ->
         view.slightHapticFeedback()
@@ -459,6 +462,7 @@ fun DownloadPageImplV2(
     onRequestBackgroundPermission: () -> Unit = {},
     hasPausedForBackgroundPermissionCheck: () -> Boolean = { false },
     onMenuOpen: (() -> Unit) = {},
+    onOpenProUpgrade: () -> Unit = {},
     onRemoveTasks: ((List<Task>) -> Unit)? = null,
     onActionPost: (Task, UiAction) -> Unit,
 ) {
@@ -786,7 +790,7 @@ fun DownloadPageImplV2(
     val bottomNavPadding = LocalBottomNavBarPadding.current
 
     Scaffold(
-        modifier = modifier.fillMaxSize().statusBarsPadding(),
+        modifier = modifier.fillMaxSize(),
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
         floatingActionButtonPosition = if (isSelectionMode) androidx.compose.material3.FabPosition.Center else androidx.compose.material3.FabPosition.End,
@@ -833,7 +837,7 @@ fun DownloadPageImplV2(
                 }
             } else {
                 FABs(
-                    modifier = Modifier.padding(bottom = bottomNavPadding),
+                    modifier = Modifier.padding(bottom = bottomNavPadding + 8.dp),
                     downloadCallback = downloadCallback,
                 )
             }
@@ -878,6 +882,7 @@ fun DownloadPageImplV2(
                                 if (isHeaderElevated) MaterialTheme.colorScheme.surfaceContainer
                                 else Color.Transparent
                             )
+                            .statusBarsPadding()
                 ) {
                     Spacer(Modifier.height(with(LocalDensity.current) { headerOffset.toDp() }))
                     if (isSelectionMode) {
@@ -1037,68 +1042,94 @@ fun DownloadPageImplV2(
                             .padding(horizontal = 20.dp, vertical = 4.dp)
                             .cinematicGlass(cornerRadius = 18.dp, accentGlowAlpha = 0.14f),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ContentPaste,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.clipboard_link_detected),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Text(
-                                    text = clipUrl,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (onConfigureUrl != null) {
-                                TextButton(
-                                    onClick = {
-                                        dismissClipboardBanner(clipUrl)
-                                        onConfigureUrl(clipUrl)
-                                    },
-                                ) {
-                                    Text(stringResource(R.string.clipboard_configure))
-                                }
-                            }
-                            if (onQuickDownloadUrl != null) {
-                                FilledTonalButton(
-                                    onClick = {
-                                        dismissClipboardBanner(clipUrl)
-                                        onQuickDownloadUrl(clipUrl)
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                ) {
-                                    Text(stringResource(R.string.clipboard_quick_download))
-                                }
-                            }
-                            IconButton(
-                                onClick = {
-                                    dismissClipboardBanner(clipUrl)
-                                },
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = stringResource(R.string.dismiss),
-                                    modifier = Modifier.size(18.dp),
+                                    imageVector = Icons.Outlined.ContentPaste,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
                                 )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.clipboard_link_detected),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        text = clipUrl,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { dismissClipboardBanner(clipUrl) },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = stringResource(R.string.dismiss),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            if (onConfigureUrl != null || onQuickDownloadUrl != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (onConfigureUrl != null) {
+                                        TextButton(
+                                            onClick = {
+                                                dismissClipboardBanner(clipUrl)
+                                                onConfigureUrl(clipUrl)
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        ) {
+                                            Text(stringResource(R.string.clipboard_configure))
+                                        }
+                                    }
+                                    if (onQuickDownloadUrl != null) {
+                                        FilledTonalButton(
+                                            onClick = {
+                                                dismissClipboardBanner(clipUrl)
+                                                onQuickDownloadUrl(clipUrl)
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                        ) {
+                                            Text(stringResource(R.string.clipboard_quick_download))
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
+
+                val activeEntitlementRepo = remember {
+                    org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<com.junkfood.seal.billing.EntitlementRepository>()
+                }
+                val activeRemotePolicy =
+                    if (activeEntitlementRepo != null) {
+                        activeEntitlementRepo.remotePolicyFlow.collectAsStateWithLifecycle().value
+                    } else {
+                        com.junkfood.seal.billing.RemoteControlPolicy.DEFAULT_CLOSED
+                    }
+                com.junkfood.seal.ui.component.RemoteAdminNoticeBanner(
+                    policy = activeRemotePolicy,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
 
                 val activeEntries = taskDownloadStateMap.entries.filter { (_, st) ->
                     st.downloadState is Running || st.downloadState is FetchingInfo
@@ -1192,14 +1223,15 @@ fun DownloadPageImplV2(
                 ) {
                     if (taskDownloadStateMap.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            val searchMatchedEntries = remember(taskDownloadStateMap, searchQuery) {
-                                taskDownloadStateMap.entries.filter { (task, state) ->
-                                    searchQuery.isBlank() ||
-                                        state.viewState.title.contains(searchQuery, ignoreCase = true) ||
-                                        state.viewState.uploader.contains(searchQuery, ignoreCase = true) ||
-                                        task.url.contains(searchQuery, ignoreCase = true)
+                            val searchMatchedEntries =
+                                remember(taskDownloadStateMap.entries.toList(), searchQuery) {
+                                    taskDownloadStateMap.entries.filter { (task, state) ->
+                                        searchQuery.isBlank() ||
+                                            state.viewState.title.contains(searchQuery, ignoreCase = true) ||
+                                            state.viewState.uploader.contains(searchQuery, ignoreCase = true) ||
+                                            task.url.contains(searchQuery, ignoreCase = true)
+                                    }
                                 }
-                            }
                             val subtitleCount = searchMatchedEntries.count { (task, st) ->
                                 (task.preferences.skipDownload && task.preferences.downloadSubtitle) || st.viewState.isSubOnly
                             }
@@ -1271,8 +1303,27 @@ fun DownloadPageImplV2(
                                                 ActionButton(
                                                     modifier = Modifier,
                                                     downloadState = state.downloadState,
-                                                ) {
-                                                    onActionPost(task, it)
+                                                ) { uiAction ->
+                                                    if (uiAction is UiAction.OpenFile) {
+                                                        val path = uiAction.filePath
+                                                        val localFile =
+                                                            if (!path.isNullOrBlank() && !path.startsWith("content://")) {
+                                                                java.io.File(path).takeIf { it.exists() }
+                                                            } else null
+                                                        val canPreviewInApp =
+                                                            ENABLE_EXPERIMENTAL_FEATURES.getBoolean() &&
+                                                                localFile != null &&
+                                                                (FileUtil.isVideoFile(localFile) ||
+                                                                    FileUtil.isAudioFile(localFile) ||
+                                                                    FileUtil.isSubtitleFile(localFile))
+                                                        if (canPreviewInApp) {
+                                                            previewMediaFile = localFile
+                                                        } else {
+                                                            onActionPost(task, uiAction)
+                                                        }
+                                                    } else {
+                                                        onActionPost(task, uiAction)
+                                                    }
                                                 }
                                             },
                                             stateIndicator = {
@@ -1323,11 +1374,16 @@ fun DownloadPageImplV2(
             }
         }
         if (queueUiItems.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(windowInsetsPadding)
+                    .padding(top = 120.dp, bottom = bottomNavPadding + 64.dp),
+            ) {
                 if (taskDownloadStateMap.isEmpty()) {
                     DownloadQueuePlaceholder(
                         modifier =
-                            Modifier.fillMaxHeight(0.48f).widthIn(max = 360.dp).align(Alignment.Center),
+                            Modifier.fillMaxHeight(0.60f).widthIn(max = 360.dp).align(Alignment.Center),
                         onStartDownload = downloadCallback,
                     )
                 } else {
@@ -1576,6 +1632,8 @@ fun DownloadPageImplV2(
         PlaylistSyncDialog(
             initialUrl = playlistSyncInitialUrl,
             preferences = DownloadUtil.DownloadPreferences.createFromPreferences(),
+            onRequireDownloadPermission = onRequireDownloadPermission,
+            onOpenProUpgrade = onOpenProUpgrade,
             onDismissRequest = {
                 showPlaylistSyncDialog = false
                 playlistSyncInitialUrl = ""
@@ -1720,7 +1778,11 @@ private fun SelectionBottomBar(
     Box(
         modifier = modifier
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .cinematicGlass(cornerRadius = 20.dp, accentGlowAlpha = 0.14f)
+            .cinematicGlass(
+                cornerRadius = 22.dp,
+                tier = GlassTier.Overlay,
+                accentGlowAlpha = 0.14f,
+            )
     ) {
         Row(
             modifier = Modifier
@@ -1919,12 +1981,14 @@ private fun HeaderCompact(
             Text(
                 stringResource(R.string.download_queue),
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 style =
                     MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
                     ),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
             )
             IconButton(onClick = onSyncClick) {
                 Icon(

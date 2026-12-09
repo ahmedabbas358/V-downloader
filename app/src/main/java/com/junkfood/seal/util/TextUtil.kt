@@ -121,7 +121,7 @@ fun matchUrlFromClipboard(
 }
 
 fun matchUrlFromSharedText(s: String, showToastOnFailure: Boolean = false): String {
-    findURLsFromString(s, true).joinToString(separator = "\n").run {
+    findURLsFromString(s, false).joinToString(separator = "\n").run {
         if (isEmpty() && showToastOnFailure) ToastUtil.makeToast(R.string.share_fail_msg)
         return this
     }

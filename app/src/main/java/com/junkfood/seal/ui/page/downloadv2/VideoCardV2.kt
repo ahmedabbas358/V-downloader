@@ -95,11 +95,9 @@ import kotlinx.coroutines.delay
 
 private val IconButtonSize = 64.dp
 private val IconSize = 36.dp
-private val ActionButtonContainerColor: Color
-    @Composable get() = LocalFixedColorRoles.current.onSecondaryFixed.copy(alpha = 0.68f)
-private val ActionButtonContentColor: Color
-    @Composable get() = LocalFixedColorRoles.current.secondaryFixed
-private val LabelContainerColor: Color = Color.Black.copy(alpha = 0.68f)
+private val ActionButtonContainerColor: Color = Color.Black.copy(alpha = 0.66f)
+private val ActionButtonContentColor: Color = Color.White
+private val LabelContainerColor: Color = Color.Black.copy(alpha = 0.72f)
 
 private fun Task.ViewState.resolveQualityBadgeText(showQuality: Boolean): String {
     if (!showQuality) return ""
@@ -279,8 +277,16 @@ fun VideoListItem(
                     )
                 }
             }
-            Box {
-                Column(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Column(
+                    modifier =
+                        Modifier.weight(1f)
+                            .fillMaxHeight()
+                            .padding(start = 12.dp, end = 4.dp)
+                ) {
                     TitleText(
                         modifier = Modifier,
                         title = title,
@@ -295,7 +301,7 @@ fun VideoListItem(
                 }
                 IconButton(
                     onButtonClick,
-                    modifier = Modifier.align(Alignment.BottomEnd),
+                    modifier = Modifier.size(40.dp).padding(end = 2.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.MoreVert,
@@ -899,7 +905,13 @@ private fun FetchingInfoIndicator(modifier: Modifier = Modifier, onClick: () -> 
             modifier
                 .size(48.dp)
                 .clip(CircleShape)
-                .drawBehind { drawCircle(background) }
+                .drawBehind {
+                    drawCircle(background)
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.24f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
+                    )
+                }
                 .clickable(onClickLabel = stringResource(R.string.cancel), onClick = onClick)
     ) {
         CircularProgressIndicator(
@@ -923,7 +935,13 @@ private fun ResumeButton(
             modifier
                 .size(IconButtonSize)
                 .clip(CircleShape)
-                .drawBehind { drawCircle(background) }
+                .drawBehind {
+                    drawCircle(background)
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.24f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
+                    )
+                }
                 .clickable(onClickLabel = stringResource(R.string.resume), onClick = onClick)
     ) {
         if (progress != null) {
@@ -953,7 +971,13 @@ fun RestartButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
             modifier
                 .size(IconButtonSize)
                 .clip(CircleShape)
-                .drawBehind { drawCircle(background) }
+                .drawBehind {
+                    drawCircle(background)
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.24f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
+                    )
+                }
                 .clickable(onClickLabel = stringResource(R.string.restart), onClick = onClick)
     ) {
         Icon(

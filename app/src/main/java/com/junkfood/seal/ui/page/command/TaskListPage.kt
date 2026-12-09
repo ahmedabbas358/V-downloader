@@ -34,9 +34,11 @@ import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.NewLabel
 import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -74,6 +76,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.junkfood.seal.CustomCommandRunner
 import com.junkfood.seal.R
+import com.junkfood.seal.billing.EntitlementRepository
+import com.junkfood.seal.billing.EntitlementState
+import com.junkfood.seal.billing.ProFeature
+import com.junkfood.seal.billing.ProFeatureGate
+import com.junkfood.seal.billing.RemoteControlPolicy
 import com.junkfood.seal.database.objects.CommandTemplate
 import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
 import com.junkfood.seal.ui.common.LocalBottomNavBarPadding
@@ -87,6 +94,7 @@ import com.junkfood.seal.ui.component.FilledButtonWithIcon
 import com.junkfood.seal.ui.component.OutlinedButtonChip
 import com.junkfood.seal.ui.component.OutlinedButtonWithIcon
 import com.junkfood.seal.ui.component.PasteFromClipBoardButton
+import com.junkfood.seal.ui.component.ProFeatureGateDialog
 import com.junkfood.seal.ui.component.SealDialog
 import com.junkfood.seal.ui.component.SealModalBottomSheet
 import com.junkfood.seal.ui.component.TaskStatus
@@ -103,9 +111,38 @@ fun TaskListPage(
     onNavigateBack: () -> Unit,
     onMenuOpen: (() -> Unit)? = null,
     onNavigateToDetail: (Int) -> Unit,
+    onOpenProUpgrade: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val view = LocalView.current
+
+    val entitlementRepo = remember {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<EntitlementRepository>()
+    }
+    val entitlementState =
+        if (entitlementRepo != null) {
+            entitlementRepo.entitlementStateFlow.collectAsStateWithLifecycle().value
+        } else {
+            EntitlementState.Free
+        }
+    val remotePolicy =
+        if (entitlementRepo != null) {
+            entitlementRepo.remotePolicyFlow.collectAsStateWithLifecycle().value
+        } else {
+            RemoteControlPolicy.DEFAULT_CLOSED
+        }
+    val isTasksLocked =
+        if (entitlementRepo != null) {
+            !ProFeatureGate.hasAccess(
+                feature = ProFeature.CUSTOM_COMMANDS,
+                entitlementState = entitlementState,
+                enforcementEnabled = entitlementRepo.enforcementEnabled,
+                policy = remotePolicy,
+            )
+        } else {
+            false
+        }
+    var showTasksGateDialog by remember { mutableStateOf(false) }
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var showBottomSheet by remember { mutableStateOf(false) }
@@ -114,7 +151,11 @@ fun TaskListPage(
             skipPartiallyExpanded = true,
         )
     val openCreatorSheet: () -> Unit = {
-        showBottomSheet = true
+        if (isTasksLocked) {
+            showTasksGateDialog = true
+        } else {
+            showBottomSheet = true
+        }
     }
 
     val bottomNavPadding = LocalBottomNavBarPadding.current
@@ -127,10 +168,20 @@ fun TaskListPage(
                 title = {
                     Text(
                         text = stringResource(R.string.running_tasks),
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style =
+                            MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 19.sp,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            ),
                     )
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ),
                 navigationIcon = {
                     if (onMenuOpen != null) {
                         IconButton(onClick = onMenuOpen) {
@@ -179,7 +230,7 @@ fun TaskListPage(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Outlined.Terminal,
+                                imageVector = if (isTasksLocked) Icons.Outlined.Lock else Icons.Outlined.Terminal,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(28.dp),
@@ -187,23 +238,35 @@ fun TaskListPage(
                         }
                     }
                     Text(
-                        text = stringResource(R.string.no_running_tasks_title),
+                        text =
+                            if (isTasksLocked) stringResource(R.string.pro_feat_tools_title)
+                            else stringResource(R.string.no_running_tasks_title),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center,
                     )
                     Text(
-                        text = stringResource(R.string.no_running_tasks_desc),
+                        text =
+                            if (isTasksLocked) stringResource(R.string.pro_gate_tasks_desc)
+                            else stringResource(R.string.no_running_tasks_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(4.dp))
-                    FilledButtonWithIcon(
-                        onClick = openCreatorSheet,
-                        icon = Icons.Outlined.Add,
-                        text = stringResource(R.string.new_task),
-                    )
+                    if (isTasksLocked) {
+                        FilledButtonWithIcon(
+                            onClick = onOpenProUpgrade,
+                            icon = Icons.Rounded.WorkspacePremium,
+                            text = stringResource(R.string.pro_gate_cta_upgrade),
+                        )
+                    } else {
+                        FilledButtonWithIcon(
+                            onClick = openCreatorSheet,
+                            icon = Icons.Outlined.Add,
+                            text = stringResource(R.string.new_task),
+                        )
+                    }
                 }
             }
         } else {
@@ -234,7 +297,13 @@ fun TaskListPage(
                             templateName = template.name,
                             onCancel = { onCancel() },
                             onCopyError = { onCopyError(clipboardManager) },
-                            onRestart = { onRestart() },
+                            onRestart = {
+                                if (isTasksLocked) {
+                                    showTasksGateDialog = true
+                                } else {
+                                    onRestart()
+                                }
+                            },
                             onCopyLog = { onCopyLog(clipboardManager) },
                             onShowLog = { onNavigateToDetail(hashCode()) },
                             modifier = Modifier.animateItem(),
@@ -316,6 +385,10 @@ fun TaskListPage(
                             FilledButtonWithIcon(
                                 enabled = url.isNotBlank(),
                                 onClick = {
+                                    if (isTasksLocked) {
+                                        showTasksGateDialog = true
+                                        return@FilledButtonWithIcon
+                                    }
                                     val cleanUrl = url.trim()
                                     if (cleanUrl.isNotEmpty()) {
                                         view.slightHapticFeedback()
@@ -346,6 +419,16 @@ fun TaskListPage(
                 }
             },
         )
+
+    if (showTasksGateDialog) {
+        ProFeatureGateDialog(
+            featureTitle = stringResource(R.string.pro_feat_tools_title),
+            featureDescription = stringResource(R.string.pro_gate_tasks_desc),
+            showUpgradeAction = true,
+            onDismissRequest = { showTasksGateDialog = false },
+            onOpenUpgrade = onOpenProUpgrade,
+        )
+    }
 }
 
 private fun CustomCommandRunner.CustomCommandTask.State.toStatus(): TaskStatus =

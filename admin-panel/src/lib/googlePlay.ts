@@ -109,13 +109,25 @@ export async function verifyGooglePlayPurchase(
     const body = (await res.json()) as {
       subscriptionState?: string;
       latestOrderId?: string;
-      lineItems?: Array<{ expiryTime?: string }>;
+      lineItems?: Array<{ productId?: string; expiryTime?: string }>;
     };
     const state = body.subscriptionState || "";
     const active =
       state === "SUBSCRIPTION_STATE_ACTIVE" ||
       state === "SUBSCRIPTION_STATE_IN_GRACE_PERIOD";
-    const expiryIso = body.lineItems?.[0]?.expiryTime;
+    const items = Array.isArray(body.lineItems) ? body.lineItems : [];
+    const matchingItem = items.find((item) => item.productId === params.productId);
+    if (items.length > 0 && !matchingItem) {
+      return {
+        configured: true,
+        verified: false,
+        isLifetime: false,
+        expiresAtMs: null,
+        orderId: body.latestOrderId || "",
+        revokedReason: `Google Play SKU mismatch: token does not grant ${params.productId}`,
+      };
+    }
+    const expiryIso = matchingItem?.expiryTime ?? items[0]?.expiryTime;
     const expiresAtMs = expiryIso ? Date.parse(expiryIso) : null;
     return {
       configured: true,

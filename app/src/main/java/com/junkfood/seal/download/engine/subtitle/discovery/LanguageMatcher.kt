@@ -109,6 +109,8 @@ object LanguageMatcher {
         }.joinToString("-")
     }
 
+    private val LEGACY_SIMPLE_WILDCARD = Regex("^[a-zA-Z]{2,3}\\.\\*$")
+
     /**
      * Strict tag matcher respecting aliases, exact subtags (e.g. "zh-Hant" != "zh-Hans"),
      * bare-code regional variants (e.g. "ar" -> "ar", "ar-SA", "ar-orig"), and explicit wildcards.
@@ -118,16 +120,23 @@ object LanguageMatcher {
         val trimmedQuery = query.trim()
         if (trimmedCandidate.isEmpty() || trimmedQuery.isEmpty()) return false
 
+        val effectiveQuery =
+            if (LEGACY_SIMPLE_WILDCARD.matches(trimmedQuery)) {
+                trimmedQuery.removeSuffix(".*")
+            } else {
+                trimmedQuery
+            }
+
         val normCandidate = normalizeLangCode(trimmedCandidate)
-        val normQuery = normalizeLangCode(trimmedQuery)
+        val normQuery = normalizeLangCode(effectiveQuery)
         if (normQuery == "all") return true
 
-        if (trimmedQuery.contains('*') || trimmedQuery.contains('.') || trimmedQuery.startsWith('^')) {
+        if (effectiveQuery.contains('*') || effectiveQuery.contains('.') || effectiveQuery.startsWith('^')) {
             val regexPattern =
-                if (trimmedQuery.contains('*') && !trimmedQuery.contains(".*")) {
-                    trimmedQuery.replace("*", ".*")
+                if (effectiveQuery.contains('*') && !effectiveQuery.contains(".*")) {
+                    effectiveQuery.replace("*", ".*")
                 } else {
-                    trimmedQuery
+                    effectiveQuery
                 }
             val cleanPattern = regexPattern.removePrefix("^").removeSuffix("$")
             val regex = runCatching { Regex("(?i)^$cleanPattern$") }.getOrNull()
@@ -136,7 +145,7 @@ object LanguageMatcher {
             }
         }
 
-        if (normCandidate == normQuery || trimmedCandidate.equals(trimmedQuery, ignoreCase = true)) {
+        if (normCandidate == normQuery || trimmedCandidate.equals(effectiveQuery, ignoreCase = true)) {
             return true
         }
 
@@ -207,7 +216,8 @@ object LanguageMatcher {
         }
 
         if (isAll) {
-            return filterByPolicy(candidateTracks, policy)
+            val nonTranslated = candidateTracks.filter { it.source != SubtitleSource.TRANSLATED }
+            return filterByPolicy(nonTranslated.ifEmpty { candidateTracks }, policy)
         }
 
         val queries = trimmed.split(",")
@@ -233,12 +243,25 @@ object LanguageMatcher {
         candidateTracks: List<SubtitleTrack>,
         policy: SubtitleTypePolicy
     ): List<SubtitleTrack> {
-        val normQuery = normalizeLangCode(query)
+        val cleanQuery =
+            if (LEGACY_SIMPLE_WILDCARD.matches(query.trim())) {
+                query.trim().removeSuffix(".*")
+            } else {
+                query.trim()
+            }
+        val normQuery = normalizeLangCode(cleanQuery)
         val baseQuery = getBaseLanguageCode(normQuery)
 
-        // 1. Wildcard / regex query check (e.g. "ar.*", ".*-ar", "ar-orig")
-        if (query.contains("*") || query.contains(".")) {
-            val regex = runCatching { Regex("(?i)^" + query.replace("*", ".*") + "$") }.getOrNull()
+        // 1. Explicit wildcard / regex query check (e.g. ".*-ar", "ar-.*", "^en")
+        if (cleanQuery.contains("*") || cleanQuery.contains(".") || cleanQuery.startsWith("^")) {
+            val regexPattern =
+                if (cleanQuery.contains("*") && !cleanQuery.contains(".*")) {
+                    cleanQuery.replace("*", ".*")
+                } else {
+                    cleanQuery
+                }
+            val anchoredPattern = regexPattern.removePrefix("^").removeSuffix("$")
+            val regex = runCatching { Regex("(?i)^$anchoredPattern$") }.getOrNull()
             if (regex != null) {
                 val wildMatches = candidateTracks.filter { regex.matches(it.languageCode) }
                 if (wildMatches.isNotEmpty()) {
@@ -249,7 +272,7 @@ object LanguageMatcher {
 
         val hasSubtag = normQuery.contains('-')
         val variantMatches: (SubtitleTrack) -> Boolean = { track ->
-            matchesLanguageTag(track.languageCode, query)
+            matchesLanguageTag(track.languageCode, cleanQuery)
         }
 
         if (policy != SubtitleTypePolicy.ANY) {

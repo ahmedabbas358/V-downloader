@@ -93,6 +93,9 @@ object EntitlementRuntimeBridge {
     fun clampConcurrency(requested: Int): Int =
         repository()?.activeMaxConcurrentDownloads(requested) ?: requested.coerceAtLeast(1)
 
+    fun canUseFeature(feature: ProFeature): Boolean =
+        repository()?.hasAccess(feature) ?: true
+
     fun tryConsumeQuota(resource: QuotaResource, amount: Int = 1): DailyQuotaEngine.QuotaDecision =
         repository()?.tryConsumeDailyQuota(resource, amount)
             ?: DailyQuotaEngine.QuotaDecision.Allowed(0, Int.MAX_VALUE, Int.MAX_VALUE)
@@ -187,6 +190,13 @@ class EntitlementRepository(
 
     private val mutableQuotaSnapshot = MutableStateFlow(DailyQuotaSnapshot())
     val quotaSnapshotFlow: StateFlow<DailyQuotaSnapshot> = mutableQuotaSnapshot.asStateFlow()
+
+    private val mutableBillingNotice = MutableStateFlow<BillingNoticeEvent?>(null)
+    val billingNoticeFlow: StateFlow<BillingNoticeEvent?> = mutableBillingNotice.asStateFlow()
+
+    fun consumeBillingNotice() {
+        mutableBillingNotice.value = null
+    }
 
     val isProActiveFlow: StateFlow<Boolean> =
         entitlementStateFlow
@@ -307,13 +317,19 @@ class EntitlementRepository(
             val targetProduct =
                 if (vip.tier.equals("PLUS", ignoreCase = true)) ProProductId.PLUS_YEARLY
                 else ProProductId.PRO_YEARLY
+            val tokenHash =
+                AppIntegrityVerifier.sha256Hex("vip:${vip.grantId}".toByteArray(Charsets.UTF_8))
+            val prevState = mutableEntitlementState.value
+            val isNewGrant =
+                prevState !is EntitlementState.Pro ||
+                    prevState.source != EntitlementSource.ADMIN_VIP_GRANT ||
+                    prevState.productId != targetProduct
             val vipRecord =
                 EntitlementRecord(
                     productId = targetProduct,
                     source = EntitlementSource.ADMIN_VIP_GRANT,
                     isLifetime = vip.isLifetime,
-                    purchaseTokenHash =
-                        AppIntegrityVerifier.sha256Hex("vip:${vip.grantId}".toByteArray(Charsets.UTF_8)),
+                    purchaseTokenHash = tokenHash,
                     orderIdMasked = vip.grantId.takeLast(8),
                     verifiedAtWallMs = nowWall,
                     verifiedAtElapsedMs = nowElapsed,
@@ -322,7 +338,16 @@ class EntitlementRepository(
                     signingCertSha256 = integrityBinding.signingCertSha256,
                     allowedFeatures = vip.allowedFeatures,
                 )
-            persistAndActivate(vipRecord)
+            persistAndActivate(vipRecord, emitNotice = isNewGrant)
+        } else {
+            val currentState = mutableEntitlementState.value
+            if (
+                currentState is EntitlementState.Pro &&
+                    currentState.source == EntitlementSource.ADMIN_VIP_GRANT
+            ) {
+                vault.clear()
+                mutableEntitlementState.value = EntitlementState.Free
+            }
         }
     }
 
@@ -337,18 +362,53 @@ class EntitlementRepository(
     suspend fun launchPurchase(activity: Activity, productId: String): PurchaseOutcome {
         val policy = mutableRemotePolicy.value
         if (channel == BillingChannel.PLAY && !policy.googlePlayBillingEnabled) {
-            return PurchaseOutcome.Unavailable(
-                "Google Play Billing is currently closed in Admin Control Panel"
-            )
+            val outcome =
+                PurchaseOutcome.Unavailable(
+                    "Google Play Billing is currently closed in Admin Control Panel"
+                )
+            mutableBillingNotice.value = BillingNoticeEvent.PurchaseUnavailable(outcome.message)
+            return outcome
         }
-        return gateway.launchPurchase(activity, productId)
+        val outcome = gateway.launchPurchase(activity, productId)
+        emitNoticeForOutcome(outcome)
+        return outcome
     }
 
     suspend fun activateSignedLicense(licenseKey: String): PurchaseOutcome {
         if (channel == BillingChannel.PLAY) {
-            return PurchaseOutcome.Unavailable("Google Play builds use Play Store billing")
+            val outcome = PurchaseOutcome.Unavailable("Google Play builds use Play Store billing")
+            mutableBillingNotice.value = BillingNoticeEvent.PurchaseUnavailable(outcome.message)
+            return outcome
         }
-        return gateway.activateSignedLicense(licenseKey)
+        val outcome = gateway.activateSignedLicense(licenseKey)
+        emitNoticeForOutcome(outcome)
+        return outcome
+    }
+
+    private fun emitNoticeForOutcome(outcome: PurchaseOutcome) {
+        when (outcome) {
+            PurchaseOutcome.Launched -> Unit
+            PurchaseOutcome.Pending -> {
+                mutableEntitlementState.value = EntitlementState.VerificationPending
+                mutableBillingNotice.value = BillingNoticeEvent.PurchasePending
+            }
+            is PurchaseOutcome.Activated -> {
+                mutableBillingNotice.value =
+                    BillingNoticeEvent.PurchaseActivated(
+                        productId = outcome.productId,
+                        tier = ProProductId.tierForProductId(outcome.productId),
+                    )
+            }
+            PurchaseOutcome.Canceled -> {
+                mutableBillingNotice.value = BillingNoticeEvent.PurchaseCanceled
+            }
+            is PurchaseOutcome.Unavailable -> {
+                mutableBillingNotice.value = BillingNoticeEvent.PurchaseUnavailable(outcome.message)
+            }
+            is PurchaseOutcome.Failed -> {
+                mutableBillingNotice.value = BillingNoticeEvent.PurchaseFailed(outcome.message)
+            }
+        }
     }
 
     suspend fun restorePurchases(): Boolean {
@@ -415,10 +475,14 @@ class EntitlementRepository(
         }
     }
 
-    private suspend fun persistAndActivate(record: EntitlementRecord) {
+    private suspend fun persistAndActivate(
+        record: EntitlementRecord,
+        emitNotice: Boolean = true,
+    ) {
         vault.write(record, vaultAad).onFailure { th ->
             Log.e(TAG, "Failed writing encrypted entitlement vault", th)
         }
+        val tier = ProProductId.tierForProductId(record.productId)
         mutableEntitlementState.value =
             EntitlementState.Pro(
                 productId = record.productId,
@@ -429,12 +493,22 @@ class EntitlementRepository(
                 isInOfflineGrace = false,
                 orderIdMasked = record.orderIdMasked,
                 allowedFeatures = record.allowedFeatures,
+                tier = tier,
             )
+        if (emitNotice) {
+            mutableBillingNotice.value =
+                BillingNoticeEvent.PurchaseActivated(
+                    productId = record.productId,
+                    tier = tier,
+                    viaVipGrant = record.source == EntitlementSource.ADMIN_VIP_GRANT,
+                )
+        }
     }
 
     private fun handleRevoked(reason: String) {
         vault.clear()
         mutableEntitlementState.value = EntitlementState.Revoked(reason)
+        mutableBillingNotice.value = BillingNoticeEvent.EntitlementRevoked(reason)
     }
 
     private fun createChannelGateway(): BillingGateway {
@@ -458,10 +532,19 @@ class EntitlementRepository(
 
                             override fun onPurchasePending() {
                                 mutableEntitlementState.value = EntitlementState.VerificationPending
+                                mutableBillingNotice.value = BillingNoticeEvent.PurchasePending
                             }
 
                             override fun onEntitlementRevoked(reason: String) {
                                 handleRevoked(reason)
+                            }
+
+                            override fun onPurchaseCanceled() {
+                                mutableBillingNotice.value = BillingNoticeEvent.PurchaseCanceled
+                            }
+
+                            override fun onPurchaseFailed(reason: String) {
+                                mutableBillingNotice.value = BillingNoticeEvent.PurchaseFailed(reason)
                             }
                         }
                     ctor.newInstance(

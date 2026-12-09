@@ -54,6 +54,10 @@ object FormatSelectorBuilder {
                 formatIdString.isNotEmpty() && maxHeightCap !in 1..4320 ->
                     ensureAudioMerged(formatIdString, mergeAudioStream)
 
+                // Explicit custom -S format sorting without tier cap: let -S control selection cleanly
+                formatSorting && sortingFields.isNotEmpty() && maxHeightCap !in 1..4320 ->
+                    "bv*+ba/b"
+
                 // Resolution-based automatic selection with tier ceiling (e.g. 720p Free / 1080p Plus)
                 else -> buildResolutionSelector(videoResolution, maxHeightCap)
             }
@@ -112,7 +116,9 @@ object FormatSelectorBuilder {
         resolution: Int,
         maxHeightCap: Int = Int.MAX_VALUE,
     ): String {
-        if (resolution == 7) return "wv*+wa/w/b/best"
+        // RES_LOWEST (7) is paired with -S +res,+size,+br, which ranks the lowest resolution/bitrate
+        // FIRST. Using bv*+ba/b selects that lowest format (whereas wv*+wa double-negates and picks 4K!).
+        if (resolution == 7) return "bv*+ba/b"
         val requestedDim =
             when (resolution) {
                 1 -> 2160
@@ -145,18 +151,21 @@ object FormatSelectorBuilder {
                     "bv*[width<=$maxDim]+ba",
                     "b[height<=$maxDim]",
                     "b[width<=$maxDim]",
-                    "wv*+wa",
-                    "w",
+                    // With -S res:$maxDim active, bv*[height>$maxDim] picks the closest-above stream
+                    // (whereas wv*+wa inverts res:$maxDim and downloads 4K!).
+                    "bv*[height>$maxDim]+ba",
+                    "bv*[width>$maxDim]+ba",
+                    "b[height>$maxDim]",
+                    "b[width>$maxDim]",
+                    "b",
                 )
                 .joinToString("/")
         } else {
             listOf(
                     "bv*[aspect_ratio>=1][height<=$maxDim]+ba",
                     "bv*[aspect_ratio<1][width<=$maxDim]+ba",
-                    "bv*[width<=$maxDim][height>=width]+ba",
                     "b[aspect_ratio>=1][height<=$maxDim]",
                     "b[aspect_ratio<1][width<=$maxDim]",
-                    "b[width<=$maxDim][height>=width]",
                     "bv*[height<=$maxDim]+ba",
                     "bv*[width<=$maxDim]+ba",
                     "b[height<=$maxDim]",
@@ -241,13 +250,15 @@ object FormatSelectorBuilder {
                 }
             val res =
                 if (videoResolution == 7) {
-                    "+res"
+                    "+res,+size,+br"
                 } else if (maxHeightCap in 1..4320) {
                     val effective =
                         if (requestedDim == 0) maxHeightCap else minOf(requestedDim, maxHeightCap)
                     "res:$effective"
                 } else if (requestedDim > 0) {
                     "res:$requestedDim"
+                } else if (format.isNotEmpty()) {
+                    "res"
                 } else {
                     ""
                 }

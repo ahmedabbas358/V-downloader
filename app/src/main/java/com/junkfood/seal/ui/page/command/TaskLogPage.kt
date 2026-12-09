@@ -60,8 +60,13 @@ fun TaskLogPage(onNavigateBack: () -> Unit, taskHashCode: Int) {
     if (task == null) {
         Scaffold(
             modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
             topBar = {
                 TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ),
                     title = {
                         Text(
                             text = stringResource(R.string.logs),
@@ -94,8 +99,13 @@ fun TaskLogPage(onNavigateBack: () -> Unit, taskHashCode: Int) {
     var expandLog by remember { mutableStateOf(false) }
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
                 title = {
                     Text(
                         text = stringResource(R.string.logs),

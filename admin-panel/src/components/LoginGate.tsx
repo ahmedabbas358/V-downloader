@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Lock, ShieldCheck, KeyRound, AlertTriangle } from "lucide-react";
+import { ShieldCheck, KeyRound, AlertTriangle, Eye, EyeOff } from "lucide-react";
 
 interface LoginGateProps {
   onSuccess: () => void;
@@ -10,6 +10,7 @@ interface LoginGateProps {
 export function LoginGate({ onSuccess }: LoginGateProps) {
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [totpCode, setTotpCode] = useState("");
   const [needsTotp, setNeedsTotp] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -31,6 +32,10 @@ export function LoginGate({ onSuccess }: LoginGateProps) {
       });
       const data = (await res.json()) as { error?: string; requiresTotp?: boolean };
       if (!res.ok) {
+        if (data.requiresTotp && !needsTotp) {
+          setNeedsTotp(true);
+          return;
+        }
         if (data.requiresTotp) setNeedsTotp(true);
         setError(data.error || "تعذر تسجيل الدخول");
         return;
@@ -50,7 +55,7 @@ export function LoginGate({ onSuccess }: LoginGateProps) {
           <div className="w-16 h-16 rounded-2xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center mb-4">
             <ShieldCheck className="w-8 h-8 text-indigo-400" />
           </div>
-          <h1 className="text-2xl font-bold text-white">لوحة تحكم V-Downloader Pro</h1>
+          <h1 className="text-2xl font-bold text-white">لوحة تحكم V-Media Pro</h1>
           <p className="text-sm text-slate-400 mt-1.5">
             إدارة الاشتراكات، بوابات الدفع، والمجانية الموقّعة تشفيرياً
           </p>
@@ -77,21 +82,28 @@ export function LoginGate({ onSuccess }: LoginGateProps) {
             </label>
             <div className="relative">
               <input
-                type="password"
+                type={showPassword ? "text" : "password"}
                 required
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••••••"
-                className="w-full glass-input rounded-xl px-4 py-3 text-sm"
+                className="w-full glass-input rounded-xl pr-4 pl-11 py-3 text-sm"
               />
-              <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
+              <button
+                type="button"
+                aria-label={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute left-3 top-3 text-slate-400 hover:text-slate-200 cursor-pointer p-0.5"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 
           {needsTotp && (
-            <div>
-              <label className="block text-xs font-medium text-amber-300 mb-1.5">
+            <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 p-3.5 space-y-2">
+              <label className="block text-xs font-semibold text-amber-200">
                 رمز التحقق الثنائي (Google Authenticator)
               </label>
               <div className="relative">
@@ -101,12 +113,13 @@ export function LoginGate({ onSuccess }: LoginGateProps) {
                   pattern="\d{6}"
                   maxLength={6}
                   required
+                  autoFocus
                   value={totpCode}
-                  onChange={(e) => setTotpCode(e.target.value)}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                   placeholder="123456"
-                  className="w-full glass-input rounded-xl px-4 py-3 text-sm tracking-[0.35em] text-center font-mono"
+                  className="w-full glass-input rounded-xl pr-4 pl-10 py-2.5 text-sm tracking-[0.35em] text-center font-mono"
                 />
-                <KeyRound className="w-4 h-4 text-amber-400 absolute left-3.5 top-3.5" />
+                <KeyRound className="w-4 h-4 text-amber-400 absolute left-3 top-3" />
               </div>
             </div>
           )}
@@ -123,15 +136,12 @@ export function LoginGate({ onSuccess }: LoginGateProps) {
             disabled={loading}
             className="w-full rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-semibold py-3 text-sm transition cursor-pointer"
           >
-            {loading ? "جارٍ التحقق الآمن..." : "دخول آمن إلى لوحة التحكم"}
+            {loading ? "جارٍ التحقق الآمن..." : needsTotp ? "تأكيد رمز 2FA والدخول" : "دخول آمن إلى لوحة التحكم"}
           </button>
         </form>
 
-        <div className="mt-6 pt-5 border-t border-slate-800 text-[11px] text-slate-400 space-y-1 text-center">
+        <div className="mt-6 pt-5 border-t border-slate-800 text-[11px] text-slate-400 text-center">
           <p>محمي بـ scrypt + HMAC-SHA256 HttpOnly + حماية CSRF وتقييد المحاولات</p>
-          <p className="text-slate-500">
-            في بيئة التطوير المحلية بدون متغير بيئة: كلمة المرور الأولية في <code className="text-slate-300">.env.example</code>
-          </p>
         </div>
       </div>
     </div>

@@ -2,6 +2,7 @@ package com.junkfood.seal.ui.component
 
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -90,7 +91,8 @@ fun PreferenceItem(
 ) {
     Surface(
         shape = Shapes.large,
-        tonalElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
         modifier =
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(Shapes.large).combinedClickable(
                 onClick = onClick,
@@ -191,7 +193,8 @@ fun PreferenceItemVariant(
 ) {
     Surface(
         shape = Shapes.large,
-        tonalElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
         modifier =
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(Shapes.large).combinedClickable(
                 enabled = enabled,
@@ -236,7 +239,12 @@ fun PreferenceSingleChoiceItem(
     contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 16.dp),
     onClick: () -> Unit,
 ) {
-    Surface(shape = Shapes.large, tonalElevation = 2.dp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(Shapes.large).selectable(selected = selected, onClick = onClick)) {
+    Surface(
+        shape = Shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(Shapes.large).selectable(selected = selected, onClick = onClick),
+    ) {
         Row(
             modifier = modifier.fillMaxWidth().padding(contentPadding),
             verticalAlignment = Alignment.CenterVertically,
@@ -358,7 +366,8 @@ fun PreferenceSwitchVariant(
     val interactionSource = remember { MutableInteractionSource() }
     Surface(
         shape = Shapes.large,
-        tonalElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
         modifier =
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(Shapes.large).toggleable(
                 value = isChecked,
@@ -414,7 +423,8 @@ fun PreferenceSwitch(
     val interactionSource = remember { MutableInteractionSource() }
     Surface(
         shape = Shapes.large,
-        tonalElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
         modifier =
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(Shapes.large).toggleable(
                 value = isChecked,
@@ -470,6 +480,7 @@ fun PreferenceSwitchWithDivider(
 ) {
 
     Surface(
+        color = Color.Transparent,
         modifier =
             Modifier.clickable(
                 enabled = enabled,
@@ -876,7 +887,8 @@ fun PreferenceSlider(
 ) {
     Surface(
         shape = Shapes.large,
-        tonalElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(Shapes.large).fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp, 16.dp)) {

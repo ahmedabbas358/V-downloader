@@ -215,7 +215,7 @@ data class PlaylistResult(
 ) : YoutubeDLInfo
 
 @Serializable
-data class Thumbnail(val url: String, val height: Double = .0, val width: Double = .0)
+data class Thumbnail(val url: String = "", val height: Double = .0, val width: Double = .0)
 
 @Serializable
 data class PlaylistEntry(

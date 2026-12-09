@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CreditCard,
   ShieldCheck,
@@ -9,6 +9,9 @@ import {
   XCircle,
   Plus,
   Smartphone,
+  AlertTriangle,
+  Copy,
+  Check,
 } from "lucide-react";
 import type { ManualPaymentRequest, ProProductId } from "@/lib/types";
 
@@ -65,16 +68,23 @@ export interface MaskedProvidersPayload {
 interface PaymentProvidersTabProps {
   providers: MaskedProvidersPayload | null;
   manualPayments: ManualPaymentRequest[];
+  endpoints?: {
+    googlePlayRtdn: string;
+    stripeWebhook: string;
+  };
   onChanged: () => void;
 }
 
 export function PaymentProvidersTab({
   providers,
   manualPayments,
+  endpoints,
   onChanged,
 }: PaymentProvidersTabProps) {
   const [savingKey, setSavingKey] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [copiedId, setCopiedId] = useState("");
+  const [confirmOpenPlay, setConfirmOpenPlay] = useState(false);
 
   // Google Play editable form fields
   const [gpPkg, setGpPkg] = useState(providers?.googlePlay.packageName || "com.vdownloader.app");
@@ -94,6 +104,23 @@ export function PaymentProvidersTab({
   const [lsStore, setLsStore] = useState(providers?.lemonSqueezy.storeId || "");
   const [lsKey, setLsKey] = useState("");
   const [lsWh, setLsWh] = useState("");
+
+  useEffect(() => {
+    if (!providers) return;
+    setGpPkg(providers.googlePlay.packageName || "com.vdownloader.app");
+    setGpPlusMonthly(providers.googlePlay.plusMonthlySku || "vdownloader_plus_monthly");
+    setGpPlusYearly(providers.googlePlay.plusYearlySku || "vdownloader_plus_yearly");
+    setGpMonthly(providers.googlePlay.monthlySku || "vdownloader_pro_monthly");
+    setGpYearly(providers.googlePlay.yearlySku || "vdownloader_pro_yearly");
+    setStripePub(providers.stripe.publishableKey || "");
+    setLsStore(providers.lemonSqueezy.storeId || "");
+  }, [providers]);
+
+  function copyValue(id: string, value: string) {
+    void navigator.clipboard.writeText(value);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(""), 2000);
+  }
 
   // Manual Local Transfer Recording
   const [showManualForm, setShowManualForm] = useState(false);
@@ -118,7 +145,8 @@ export function PaymentProvidersTab({
     config: Record<string, unknown>
   ) {
     setSavingKey(provider);
-    setNotice("");
+    setNotice(null);
+    setConfirmOpenPlay(false);
     try {
       const res = await fetch("/api/admin/payments", {
         method: "PATCH",
@@ -127,9 +155,9 @@ export function PaymentProvidersTab({
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setNotice(data.error || "تعذر حفظ الإعدادات");
+        setNotice({ ok: false, text: data.error || "تعذر حفظ الإعدادات" });
       } else {
-        setNotice(`تم حفظ وتشفير إعدادات (${provider}) بـ AES-256-GCM بنجاح`);
+        setNotice({ ok: true, text: `تم حفظ وتشفير إعدادات (${provider}) بـ AES-256-GCM بنجاح` });
         setGpSaJson("");
         setGpRtdnToken("");
         setStripeSec("");
@@ -138,6 +166,8 @@ export function PaymentProvidersTab({
         setLsWh("");
         onChanged();
       }
+    } catch {
+      setNotice({ ok: false, text: "خطأ اتصال بالخادم أثناء حفظ بوابة الدفع" });
     } finally {
       setSavingKey(null);
     }
@@ -146,6 +176,7 @@ export function PaymentProvidersTab({
   async function recordManualTransfer(e: React.FormEvent) {
     e.preventDefault();
     setSavingKey("manual-new");
+    setNotice(null);
     try {
       const res = await fetch("/api/admin/payments/manual", {
         method: "POST",
@@ -160,14 +191,20 @@ export function PaymentProvidersTab({
           amountUsdCents: Math.round(Number(mAmount || "0") * 100),
         }),
       });
+      const data = (await res.json()) as { error?: string };
       if (res.ok) {
         setShowManualForm(false);
         setMName("");
         setMContact("");
         setMDevice("");
         setMRef("");
+        setNotice({ ok: true, text: "تم تسجيل طلب التحويل اليدوي بنجاح" });
         onChanged();
+      } else {
+        setNotice({ ok: false, text: data.error || "تعذر تسجيل التحويل اليدوي" });
       }
+    } catch {
+      setNotice({ ok: false, text: "خطأ اتصال بالخادم أثناء تسجيل التحويل" });
     } finally {
       setSavingKey(null);
     }
@@ -175,13 +212,28 @@ export function PaymentProvidersTab({
 
   async function reviewManual(id: string, decision: "APPROVE" | "REJECT") {
     setSavingKey(id);
+    setNotice(null);
     try {
-      await fetch("/api/admin/payments/manual", {
+      const res = await fetch("/api/admin/payments/manual", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, decision }),
       });
-      onChanged();
+      const data = (await res.json()) as { error?: string };
+      if (res.ok) {
+        setNotice({
+          ok: true,
+          text:
+            decision === "APPROVE"
+              ? "تم اعتماد الدفع المحلي وإصدار مفتاح VDL1 موقّع بنجاح"
+              : "تم رفض طلب الدفع اليدوي",
+        });
+        onChanged();
+      } else {
+        setNotice({ ok: false, text: data.error || "تعذر مراجعة طلب الدفع" });
+      }
+    } catch {
+      setNotice({ ok: false, text: "خطأ اتصال بالخادم" });
     } finally {
       setSavingKey(null);
     }
@@ -200,9 +252,19 @@ export function PaymentProvidersTab({
       </div>
 
       {notice && (
-        <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/30 px-4 py-3 text-xs text-emerald-200 flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 text-emerald-400" />
-          <span>{notice}</span>
+        <div
+          className={`rounded-xl px-4 py-3 text-xs flex items-center gap-2 border ${
+            notice.ok
+              ? "bg-emerald-500/15 border-emerald-400/30 text-emerald-200"
+              : "bg-rose-500/15 border-rose-400/35 text-rose-200"
+          }`}
+        >
+          {notice.ok ? (
+            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+          )}
+          <span>{notice.text}</span>
         </div>
       )}
 
@@ -224,9 +286,13 @@ export function PaymentProvidersTab({
           </div>
           <button
             disabled={savingKey === "googlePlay"}
-            onClick={() =>
-              void saveProvider("googlePlay", { enabled: !providers.googlePlay.enabled })
-            }
+            onClick={() => {
+              if (!providers.googlePlay.enabled) {
+                setConfirmOpenPlay(true);
+              } else {
+                void saveProvider("googlePlay", { enabled: false });
+              }
+            }}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
               providers.googlePlay.enabled
                 ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-200"
@@ -240,18 +306,42 @@ export function PaymentProvidersTab({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+        {endpoints?.googlePlayRtdn && (
+          <div className="rounded-xl bg-slate-900/70 border border-slate-800 px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-mono" dir="ltr">
+            <span className="text-slate-400 truncate">RTDN Webhook: {endpoints.googlePlayRtdn}</span>
+            <button
+              type="button"
+              onClick={() => copyValue("rtdn-url", endpoints.googlePlayRtdn)}
+              className="text-indigo-300 hover:text-white shrink-0 cursor-pointer"
+            >
+              {copiedId === "rtdn-url" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
           <div>
             <label className="block text-[11px] text-slate-400 mb-1">Package Name</label>
             <input
+              dir="ltr"
               value={gpPkg}
               onChange={(e) => setGpPkg(e.target.value)}
               className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
             />
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Plus السنوي / الشهري SKU</label>
+            <label className="block text-[11px] text-slate-400 mb-1">Plus الشهري SKU</label>
             <input
+              dir="ltr"
+              value={gpPlusMonthly}
+              onChange={(e) => setGpPlusMonthly(e.target.value)}
+              className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-400 mb-1">Plus السنوي SKU</label>
+            <input
+              dir="ltr"
               value={gpPlusYearly}
               onChange={(e) => setGpPlusYearly(e.target.value)}
               className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
@@ -260,6 +350,7 @@ export function PaymentProvidersTab({
           <div>
             <label className="block text-[11px] text-slate-400 mb-1">Pro الشهري SKU</label>
             <input
+              dir="ltr"
               value={gpMonthly}
               onChange={(e) => setGpMonthly(e.target.value)}
               className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
@@ -268,6 +359,7 @@ export function PaymentProvidersTab({
           <div>
             <label className="block text-[11px] text-slate-400 mb-1">Pro السنوي SKU</label>
             <input
+              dir="ltr"
               value={gpYearly}
               onChange={(e) => setGpYearly(e.target.value)}
               className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
@@ -492,12 +584,22 @@ export function PaymentProvidersTab({
                   <div className="font-bold text-white">
                     {m.payerName} · <span className="text-indigo-300 font-mono">{m.referenceCode}</span>
                   </div>
-                  <div className="text-[11px] text-slate-400">
-                    {m.methodLabel} · ${(m.amountUsdCents / 100).toFixed(2)} {m.currency} · {m.productId}
+                  <div className="text-[11px] text-slate-400 tabular-nums">
+                    {m.methodLabel} · {(m.amountUsdCents / 100).toFixed(2)} {m.currency} · {m.productId}
                   </div>
                   {m.issuedLicenseKey && (
-                    <div className="text-[10px] font-mono text-emerald-300 mt-1 break-all">
-                      VDL1: {m.issuedLicenseKey}
+                    <div className="flex items-center gap-2 mt-1">
+                      <span className="text-[10px] font-mono text-emerald-300 break-all">
+                        VDL1: {m.issuedLicenseKey.slice(0, 48)}...
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => copyValue(`key-${m.id}`, m.issuedLicenseKey)}
+                        className="inline-flex items-center gap-1 rounded-md bg-emerald-600/20 hover:bg-emerald-600/35 px-2 py-0.5 text-[10px] text-emerald-200 cursor-pointer shrink-0"
+                      >
+                        {copiedId === `key-${m.id}` ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                        نسخ المفتاح
+                      </button>
                     </div>
                   )}
                 </div>
@@ -530,6 +632,34 @@ export function PaymentProvidersTab({
           )}
         </div>
       </div>
+
+      {confirmOpenPlay && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-md w-full glass-panel rounded-2xl p-6 space-y-4">
+            <div className="flex items-center gap-3 text-amber-300">
+              <AlertTriangle className="w-6 h-6 shrink-0" />
+              <h3 className="text-base font-bold text-white">تأكيد فتح بوابة Google Play Billing</h3>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              تأكد من اعتماد التطبيق في Google Play Console وإضافة حساب الخدمة (Service Account JSON) ورمز RTDN قبل التفعيل الفعلي.
+            </p>
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                onClick={() => setConfirmOpenPlay(false)}
+                className="rounded-xl px-4 py-2 text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer"
+              >
+                إبقاء مغلقاً
+              </button>
+              <button
+                onClick={() => void saveProvider("googlePlay", { enabled: true })}
+                className="rounded-xl px-4 py-2 text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white cursor-pointer"
+              >
+                تأكيد الفتح الآن
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

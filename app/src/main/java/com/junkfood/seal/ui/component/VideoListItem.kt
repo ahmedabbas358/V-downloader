@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Audiotrack
@@ -34,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -45,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.common.AsyncImageImpl
 import com.junkfood.seal.ui.common.LocalDarkTheme
+import com.junkfood.seal.ui.common.LocalGlassEffects
+import com.junkfood.seal.ui.common.cinematicGlass
 import com.junkfood.seal.util.toFileSizeText
 
 private const val AUDIO_REGEX = "\\.(mp3|aac|opus|m4a|flac|wav)"
@@ -106,14 +110,29 @@ fun MediaListItem(
         }
 
     if (isGridMode) {
+        val glassEnabled = LocalGlassEffects.current
         Surface(
-            modifier = itemInteraction.fillMaxWidth().padding(4.dp),
-            shape = RoundedCornerShape(14.dp),
-            color = if (isSelected()) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-            else MaterialTheme.colorScheme.surfaceContainerLow,
-            border = if (!isDark) {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-            } else null,
+            modifier = itemInteraction
+                .fillMaxWidth()
+                .padding(4.dp)
+                .then(
+                    if (glassEnabled && !isSelected()) {
+                        Modifier.cinematicGlass(cornerRadius = 16.dp, accentGlowAlpha = 0.08f)
+                    } else {
+                        Modifier
+                    }
+                ),
+            shape = RoundedCornerShape(16.dp),
+            color = when {
+                isSelected() -> MaterialTheme.colorScheme.secondaryContainer
+                glassEnabled -> Color.Transparent
+                else -> MaterialTheme.colorScheme.surfaceContainerLow
+            },
+            border = when {
+                isSelected() -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                !glassEnabled && !isDark -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                else -> null
+            },
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Box(modifier = Modifier.fillMaxWidth()) {
@@ -124,11 +143,17 @@ fun MediaListItem(
                         fillWidth = true,
                     )
                     if (isSelectEnabled()) {
-                        Checkbox(
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.56f),
                             modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
-                            checked = isSelected(),
-                            onCheckedChange = null,
-                        )
+                        ) {
+                            Checkbox(
+                                modifier = Modifier.padding(2.dp),
+                                checked = isSelected(),
+                                onCheckedChange = null,
+                            )
+                        }
                     }
                 }
                 Row(
@@ -140,7 +165,7 @@ fun MediaListItem(
                             text = title,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = if (isSelected()) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -154,7 +179,8 @@ fun MediaListItem(
                                 text = meta,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isFileAvailable) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    if (isSelected()) MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
                                 } else {
                                     MaterialTheme.colorScheme.error
                                 },
@@ -164,7 +190,7 @@ fun MediaListItem(
                         }
                     }
                     if (!isSelectEnabled()) {
-                        IconButton(onClick = onShowContextMenu, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onShowContextMenu, modifier = Modifier.size(40.dp)) {
                             Icon(
                                 modifier = Modifier.size(18.dp),
                                 imageVector = Icons.Outlined.MoreVert,

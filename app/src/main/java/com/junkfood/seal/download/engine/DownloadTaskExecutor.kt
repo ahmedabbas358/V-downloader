@@ -107,6 +107,7 @@ object DownloadTaskExecutor {
     suspend fun fetchVideoInfo(
         task: Task,
         appContext: Context = context,
+        processId: String = task.id,
     ): Result<VideoInfo> = withContext(Dispatchers.IO) {
         if (!com.junkfood.seal.util.UpgradeManager.isPythonRuntimeIntact(appContext)) {
             com.junkfood.seal.util.UpgradeManager.ensureNativeEnvironment(appContext)
@@ -117,8 +118,11 @@ object DownloadTaskExecutor {
 
         val isDirectVideoUrl =
             fetchUrl.contains("watch?v=", ignoreCase = true) ||
-            fetchUrl.contains("youtu.be/", ignoreCase = true) ||
-            fetchUrl.contains("/shorts/", ignoreCase = true)
+                fetchUrl.contains("youtu.be/", ignoreCase = true) ||
+                fetchUrl.contains("/shorts/", ignoreCase = true) ||
+                fetchUrl.contains("/live/", ignoreCase = true) ||
+                fetchUrl.contains("/embed/", ignoreCase = true) ||
+                fetchUrl.contains("/v/", ignoreCase = true)
 
         val playlistIndex = if (isPlaylist && !isDirectVideoUrl) {
             (taskInfo as TypeInfo.Playlist).index
@@ -126,21 +130,23 @@ object DownloadTaskExecutor {
             null
         }
 
+        // Keep inner retries to 1 so DownloadQueueManager's outer queue backoff/cooldowns avoid 24x amplification
         var retryCount = 0
-        val maxRetries = 3
+        val maxRetries = 1
         var result: Result<VideoInfo>? = null
 
         while (retryCount <= maxRetries) {
             currentCoroutineContext().ensureActive()
             if (retryCount > 0) {
-                delay((1000L * retryCount).coerceAtMost(3000L))
+                delay(1200L)
                 currentCoroutineContext().ensureActive()
             }
 
+            val attemptProcessId = if (retryCount == 0) processId else "${processId}_r$retryCount"
             val executionRes = DownloadUtil.fetchVideoInfoFromUrl(
                 url = fetchUrl,
                 playlistIndex = playlistIndex,
-                taskKey = task.id,
+                taskKey = attemptProcessId,
                 preferences = task.preferences,
                 applyPresetFormatSelector = !task.preferences.skipDownload,
             )
@@ -177,6 +183,7 @@ object DownloadTaskExecutor {
         videoInfo: VideoInfo,
         onProgressUpdate: (Float, String) -> Unit,
         appContext: Context = context,
+        processId: String = task.id,
     ): Result<List<String>> = withContext(Dispatchers.IO) {
         val downloadStartTime = System.currentTimeMillis() - 2000L
         if (!com.junkfood.seal.util.UpgradeManager.isPythonRuntimeIntact(appContext)) {
@@ -213,7 +220,7 @@ object DownloadTaskExecutor {
             destinationDir.mkdirs()
 
             val subtitleRes = SubtitleManager.downloadSubtitles(
-                url = videoInfo.originalUrl ?: videoInfo.webpageUrl ?: task.url,
+                url = videoInfo.webpageUrl ?: videoInfo.originalUrl ?: task.url,
                 videoInfo = videoInfo,
                 preferences = task.preferences,
                 destinationDir = destinationDir,
@@ -244,8 +251,9 @@ object DownloadTaskExecutor {
         }
 
         // ── Regular media download path ─────────────────────────────────────────
+        val effectiveDownloadUrl = videoInfo.webpageUrl ?: videoInfo.originalUrl ?: task.url
         val request = DownloadCommandBuilder.buildDownloadRequest(
-            url = videoInfo.originalUrl ?: videoInfo.webpageUrl ?: task.url,
+            url = effectiveDownloadUrl,
             videoInfo = videoInfo,
             preferences = task.preferences,
             isAudioDownload = isAudioDownload,
@@ -262,12 +270,14 @@ object DownloadTaskExecutor {
         suspend fun runYoutubeDlPass(
             passRequest: com.yausername.youtubedl_android.YoutubeDLRequest,
             logPrefix: String,
+            passSuffix: String = "",
         ): Result<com.yausername.youtubedl_android.YoutubeDLResponse> {
             currentCoroutineContext().ensureActive()
+            val passProcessId = if (passSuffix.isEmpty()) processId else "${processId}_$passSuffix"
             return runCatching {
                 YoutubeDL.getInstance().execute(
                     request = passRequest,
-                    processId = task.id,
+                    processId = passProcessId,
                     callback = { progressPercentage, _, text ->
                         val extractedPath = extractPathFromLine(text)
                         if (extractedPath != null) {
@@ -323,7 +333,7 @@ object DownloadTaskExecutor {
                     embedSubtitle = false
                 )
                 val fallbackRequest = DownloadCommandBuilder.buildDownloadRequest(
-                    url = videoInfo.originalUrl ?: videoInfo.webpageUrl ?: task.url,
+                    url = effectiveDownloadUrl,
                     videoInfo = videoInfo,
                     preferences = fallbackPreferences,
                     isAudioDownload = isAudioDownload,
@@ -333,7 +343,7 @@ object DownloadTaskExecutor {
                     isFallback = isFallback,
                     appContext = appContext,
                 )
-                val retryResult = runYoutubeDlPass(fallbackRequest, "Retry discovered path")
+                val retryResult = runYoutubeDlPass(fallbackRequest, "Retry discovered path", "nosub")
                 if (retryResult.isFailure) {
                     val retryErr = retryResult.exceptionOrNull()
                     if (retryErr is YoutubeDL.CanceledException || retryErr is CancellationException || !currentCoroutineContext().isActive) {
@@ -356,7 +366,7 @@ object DownloadTaskExecutor {
                 currentCoroutineContext().ensureActive()
                 Log.w(TAG, "Encountered player client restriction (${error?.message}), retrying with fallback player clients...")
                 val clientFallbackRequest = DownloadCommandBuilder.buildDownloadRequest(
-                    url = videoInfo.originalUrl ?: videoInfo.webpageUrl ?: task.url,
+                    url = effectiveDownloadUrl,
                     videoInfo = videoInfo,
                     preferences = task.preferences,
                     isAudioDownload = isAudioDownload,
@@ -367,7 +377,7 @@ object DownloadTaskExecutor {
                     appContext = appContext,
                     youtubeClientChain = YoutubeClientStrategy.getFallbackClientChain(),
                 )
-                val retryClientResult = runYoutubeDlPass(clientFallbackRequest, "Client retry discovered path")
+                val retryClientResult = runYoutubeDlPass(clientFallbackRequest, "Client retry discovered path", "client")
                 if (retryClientResult.isFailure) {
                     val clientErr = retryClientResult.exceptionOrNull()
                     if (clientErr is YoutubeDL.CanceledException || clientErr is CancellationException || !currentCoroutineContext().isActive) {

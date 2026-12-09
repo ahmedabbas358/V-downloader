@@ -178,15 +178,27 @@ object TaskFactory {
         }
 
         val taskList =
-            indexEntryMap.map { (index, entry) ->
-                val entryUrlRaw = entry.url.orEmpty()
+            indexEntryMap.entries.mapNotNull { (index, entry) ->
+                val rawTitle = entry.title.orEmpty().trim()
+                val isUnavailableEntry =
+                    rawTitle.equals("[Private video]", ignoreCase = true) ||
+                        rawTitle.equals("[Deleted video]", ignoreCase = true) ||
+                        entry.type.equals("playlist", ignoreCase = true)
+                val entryUrlRaw = entry.url.orEmpty().trim()
                 val itemUrl = when {
                     entryUrlRaw.startsWith("http://", ignoreCase = true) || entryUrlRaw.startsWith("https://", ignoreCase = true) -> entryUrlRaw
+                    entryUrlRaw.startsWith("watch?v=", ignoreCase = true) -> "https://www.youtube.com/$entryUrlRaw"
                     !entry.id.isNullOrEmpty() -> "https://www.youtube.com/watch?v=${entry.id}"
                     else -> ""
                 }
+                if (isUnavailableEntry && itemUrl.isEmpty()) {
+                    return@mapNotNull null
+                }
+                if (entry.type.equals("playlist", ignoreCase = true)) {
+                    return@mapNotNull null
+                }
                 val isSubOnly = sanitizedPreferences.skipDownload && sanitizedPreferences.downloadSubtitle
-                val baseTitle = entry.title ?: "${playlistResult.title} - $index"
+                val baseTitle = rawTitle.ifEmpty { "${playlistResult.title} - $index" }
                 val viewState =
                     Task.ViewState(
                         url = itemUrl,
@@ -197,8 +209,8 @@ object TaskFactory {
                         isSubOnly = isSubOnly,
                     )
                 val task = Task(
-                    url = itemUrl.ifEmpty { playlistUrl }, 
-                    preferences = sanitizedPreferences, 
+                    url = itemUrl.ifEmpty { playlistUrl },
+                    preferences = sanitizedPreferences,
                     type = Task.TypeInfo.Playlist(
                         index = index,
                         playlistTitle = playlistResult.title ?: "",

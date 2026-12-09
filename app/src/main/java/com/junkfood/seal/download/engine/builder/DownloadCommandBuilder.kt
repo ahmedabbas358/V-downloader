@@ -69,13 +69,17 @@ object DownloadCommandBuilder {
             }
 
             // Apply platform-specific resilience, browser headers & extractor args
+            // Always skip manual-to-translated subtitle cross-products during metadata JSON dumps;
+            // original/ASR captions and translationLanguages remain intact and much faster.
             NetworkOptionBuilder.applySocialMediaOptions(
                 request = this,
                 url = normalizedUrl,
                 userAgentString = preferences.userAgentString,
                 acceptLanguage = preferences.subtitleLanguage,
-                skipTranslatedSubs = !preferences.autoTranslatedSubtitles && !preferences.autoSubtitle,
+                skipTranslatedSubs = true,
                 youtubeClientChain = youtubeClientChain,
+                subtitleOnly = preferences.skipDownload && !isFlatPlaylist,
+                isFlatPlaylist = isFlatPlaylist,
             )
 
             if (preferences.cookies) {
@@ -88,7 +92,13 @@ object DownloadCommandBuilder {
             if (preferences.proxy) {
                 NetworkOptionBuilder.applyProxy(this, preferences.proxyUrl)
             }
-            NetworkOptionBuilder.applyNetworkResilience(this, preferences.forceIpv4, preferences.debug, isInfoFetch = true)
+            NetworkOptionBuilder.applyNetworkResilience(
+                request = this,
+                forceIpv4 = preferences.forceIpv4,
+                debug = preferences.debug,
+                isInfoFetch = true,
+                isPlaylistFetch = isFlatPlaylist,
+            )
         }
         return request
     }
@@ -147,19 +157,23 @@ object DownloadCommandBuilder {
         val isDirectSingleVideo = normalizedUrl.contains("watch?v=", ignoreCase = true) ||
                 normalizedUrl.contains("youtu.be/", ignoreCase = true) ||
                 normalizedUrl.contains("/shorts/", ignoreCase = true) ||
+                normalizedUrl.contains("/live/", ignoreCase = true) ||
+                normalizedUrl.contains("/embed/", ignoreCase = true) ||
+                normalizedUrl.contains("/v/", ignoreCase = true) ||
                 normalizedUrl.contains("/reel/", ignoreCase = true) ||
                 normalizedUrl.contains("/p/", ignoreCase = true)
 
         val isPlaylistUrl = !isDirectSingleVideo && (
                 downloadPlaylist ||
                     (normalizedUrl.contains("list=", ignoreCase = true) &&
-                        !normalizedUrl.contains("watch?v=", ignoreCase = true))
+                        !normalizedUrl.contains("watch?v=", ignoreCase = true)) ||
+                    normalizedUrl.contains("/playlist", ignoreCase = true)
                 )
         return buildList {
             if (isFlatPlaylist) {
                 add("--flat-playlist" to null)
                 add("--dump-single-json" to null)
-                if (downloadPlaylist) {
+                if (downloadPlaylist || !isDirectSingleVideo) {
                     add("--yes-playlist" to null)
                 }
             } else if (playlistIndex != null) {
@@ -242,8 +256,9 @@ object DownloadCommandBuilder {
                 userAgentString = preferences.userAgentString,
                 appContext = appContext,
                 acceptLanguage = preferences.subtitleLanguage,
-                skipTranslatedSubs = !preferences.autoTranslatedSubtitles && !preferences.autoSubtitle,
+                skipTranslatedSubs = !preferences.autoTranslatedSubtitles,
                 youtubeClientChain = youtubeClientChain,
+                subtitleOnly = preferences.skipDownload,
             )
 
             // Network & Cookies
@@ -280,8 +295,25 @@ object DownloadCommandBuilder {
                 addOption("-r", "${preferences.maxDownloadRate}K")
             }
 
-            // Playlist / single video setup
-            addOption("--no-playlist")
+            // Playlist / single video setup: only emit --yes-playlist --playlist-items if URL is a playlist URL
+            val isDirectSingleVideo =
+                normalizedUrl.contains("watch?v=", ignoreCase = true) ||
+                    normalizedUrl.contains("youtu.be/", ignoreCase = true) ||
+                    normalizedUrl.contains("/shorts/", ignoreCase = true) ||
+                    normalizedUrl.contains("/live/", ignoreCase = true) ||
+                    normalizedUrl.contains("/embed/", ignoreCase = true) ||
+                    normalizedUrl.contains("/v/", ignoreCase = true)
+            val isPlaylistTargetUrl =
+                playlistItem > 0 &&
+                    !isDirectSingleVideo &&
+                    (normalizedUrl.contains("list=", ignoreCase = true) ||
+                        normalizedUrl.contains("/playlist", ignoreCase = true))
+            if (isPlaylistTargetUrl) {
+                addOption("--yes-playlist")
+                addOption("--playlist-items", playlistItem)
+            } else {
+                addOption("--no-playlist")
+            }
             // Target download directory (handles playlist subdirectories named after the playlist)
             val targetDir = OutputTemplateBuilder.resolveTargetDirectory(
                 preferences = preferences,

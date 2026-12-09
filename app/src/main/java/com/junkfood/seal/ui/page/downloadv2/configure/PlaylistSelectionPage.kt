@@ -1,6 +1,7 @@
 package com.junkfood.seal.ui.page.downloadv2.configure
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,6 +59,7 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -140,33 +143,15 @@ fun PlaylistSelectionPage(
 
     val configureSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    val onDismissConfigurationSheet: () -> Unit = {
+        showConfigurationSheet = false
+    }
+
     SealModalBottomSheet(
         sheetState = sheetState,
         contentPadding = PaddingValues(),
         onDismissRequest = onBack,
     ) {
-        PlaylistSelectionPageImpl(
-            result = state.result,
-            preferences = preferences,
-            onDismissRequest = onBack,
-        ) {
-            taskList = it
-            showConfigurationSheet = true
-        }
-    }
-
-    val onDismissConfigurationSheet: () -> Unit = {
-        scope.launch {
-            try {
-                if (configureSheetState.isVisible) configureSheetState.hide()
-            } catch (_: Throwable) {
-            } finally {
-                showConfigurationSheet = false
-            }
-        }
-    }
-
-    if (showConfigurationSheet) {
         val currentGlobalType = PreferenceUtil.getDownloadType()
         val initialPlaylistType = when (state.initialDownloadType) {
             Audio, Video, DownloadType.Subtitle -> state.initialDownloadType
@@ -179,105 +164,116 @@ fun PlaylistSelectionPage(
             }
         }
 
-        SealModalBottomSheet(
-            sheetState = configureSheetState,
-            contentPadding = PaddingValues(),
-            onDismissRequest = onDismissConfigurationSheet,
-        ) {
-            ConfigurePagePlaylistVariant(
-                modifier = Modifier,
-                initialDownloadType = initialPlaylistType,
-                initialUseFormatSelection = FORMAT_SELECTION.getBoolean(),
-                initialForceRedownload = state.preferences.forceRedownload,
-                preferences = preferences,
-                onPreferencesUpdate = { preferences = it },
-                onPresetEdit = { type ->
-                    when (type) {
-                        Audio -> showAudioPresetDialog = true
+        AnimatedContent(
+            targetState = showConfigurationSheet,
+            label = "PlaylistSheetContent",
+        ) { inConfigure ->
+            if (!inConfigure) {
+                PlaylistSelectionPageImpl(
+                    result = state.result,
+                    preferences = preferences,
+                    onDismissRequest = onBack,
+                ) {
+                    taskList = it
+                    showConfigurationSheet = true
+                }
+            } else {
+                ConfigurePagePlaylistVariant(
+                    modifier = Modifier,
+                    initialDownloadType = initialPlaylistType,
+                    initialUseFormatSelection = FORMAT_SELECTION.getBoolean(),
+                    initialForceRedownload = state.preferences.forceRedownload,
+                    batchCount = taskList.size,
+                    preferences = preferences,
+                    onPreferencesUpdate = { preferences = it },
+                    onPresetEdit = { type ->
+                        when (type) {
+                            Audio -> showAudioPresetDialog = true
 
-                        Video -> showVideoPresetDialog = true
+                            Video -> showVideoPresetDialog = true
 
-                        DownloadType.Subtitle -> showSubtitlePresetDialog = true
+                            DownloadType.Subtitle -> showSubtitlePresetDialog = true
 
-                        else -> {}
-                    }
-                },
-                onNavigateToCookieGeneratorPage = { cookieUrl ->
-                    showConfigurationSheet = false
-                    onNavigateToCookieGeneratorPage(cookieUrl)
-                },
-                onDismissRequest = onDismissConfigurationSheet,
-                onDownload = { type, useFormatSelection ->
-                    PreferenceUtil.updateDownloadType(type)
-                    EXTRACT_AUDIO.updateBoolean(type == Audio)
-                    FORMAT_SELECTION.updateBoolean(useFormatSelection)
-                    val updatedPreferences = preferences.copy(
-                        downloadPlaylist = true,
-                        extractAudio = type == Audio,
-                        skipDownload = type == DownloadType.Subtitle,
-                        downloadSubtitle = if (type == DownloadType.Subtitle) true else preferences.downloadSubtitle,
-                        autoSubtitle = preferences.autoSubtitle,
-                        autoTranslatedSubtitles = preferences.autoTranslatedSubtitles,
-                    )
-
-                    val selectedIndices = taskList.mapNotNull {
-                        (it.task.type as? com.junkfood.seal.download.Task.TypeInfo.Playlist)?.index
-                    }.sorted()
-                    val playlistUrl = state.result.originalUrl ?: state.result.webpageUrl.toString()
-                    val updatedTasks = if (selectedIndices.isNotEmpty() && !state.result.entries.isNullOrEmpty()) {
-                        TaskFactory.createWithPlaylistResult(
-                            playlistUrl = playlistUrl,
-                            indexList = selectedIndices,
-                            playlistResult = state.result,
-                            preferences = updatedPreferences,
-                        )
-                    } else {
-                        val isSubOnly = type == DownloadType.Subtitle
-                        taskList.map {
-                            val oldState = it.state
-                            val oldViewState = oldState.viewState
-                            it.copy(
-                                task = it.task.copy(preferences = updatedPreferences),
-                                state = oldState.copy(
-                                    viewState = oldViewState.copy(
-                                        isSubOnly = isSubOnly,
-                                        title = if (isSubOnly && !oldViewState.title.startsWith("[Subtitle]")) "[Subtitle] ${oldViewState.title}" else oldViewState.title
-                                    )
-                                )
-                            )
+                            else -> {}
                         }
-                    }
-                    
-                    if (useFormatSelection) {
-                        val firstUrl = updatedTasks.firstOrNull()?.task?.url
-                        if (firstUrl != null) {
-                            if (type == DownloadType.Subtitle) {
-                                onActionPost(
-                                    com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel.Action.FetchPlaylistSubtitleFormats(
-                                        firstVideoUrl = firstUrl,
-                                        preferences = updatedPreferences,
-                                        playlistTasks = updatedTasks
-                                    )
-                                )
-                            } else {
-                                onActionPost(
-                                    com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel.Action.FetchFormats(
-                                        url = firstUrl,
-                                        audioOnly = type == Audio,
-                                        preferences = updatedPreferences,
-                                        playlistTasks = updatedTasks,
+                    },
+                    onNavigateToCookieGeneratorPage = { cookieUrl ->
+                        showConfigurationSheet = false
+                        onNavigateToCookieGeneratorPage(cookieUrl)
+                    },
+                    onDismissRequest = onDismissConfigurationSheet,
+                    onDownload = { type, useFormatSelection ->
+                        PreferenceUtil.updateDownloadType(type)
+                        EXTRACT_AUDIO.updateBoolean(type == Audio)
+                        FORMAT_SELECTION.updateBoolean(useFormatSelection)
+                        val updatedPreferences = preferences.copy(
+                            downloadPlaylist = true,
+                            extractAudio = type == Audio,
+                            skipDownload = type == DownloadType.Subtitle,
+                            downloadSubtitle = if (type == DownloadType.Subtitle) true else preferences.downloadSubtitle,
+                            autoSubtitle = preferences.autoSubtitle,
+                            autoTranslatedSubtitles = preferences.autoTranslatedSubtitles,
+                        )
+
+                        val selectedIndices = taskList.mapNotNull {
+                            (it.task.type as? com.junkfood.seal.download.Task.TypeInfo.Playlist)?.index
+                        }.sorted()
+                        val playlistUrl = state.result.originalUrl ?: state.result.webpageUrl.toString()
+                        val updatedTasks = if (selectedIndices.isNotEmpty() && !state.result.entries.isNullOrEmpty()) {
+                            TaskFactory.createWithPlaylistResult(
+                                playlistUrl = playlistUrl,
+                                indexList = selectedIndices,
+                                playlistResult = state.result,
+                                preferences = updatedPreferences,
+                            )
+                        } else {
+                            val isSubOnly = type == DownloadType.Subtitle
+                            taskList.map {
+                                val oldState = it.state
+                                val oldViewState = oldState.viewState
+                                it.copy(
+                                    task = it.task.copy(preferences = updatedPreferences),
+                                    state = oldState.copy(
+                                        viewState = oldViewState.copy(
+                                            isSubOnly = isSubOnly,
+                                            title = if (isSubOnly && !oldViewState.title.startsWith("[Subtitle]")) "[Subtitle] ${oldViewState.title}" else oldViewState.title
+                                        )
                                     )
                                 )
                             }
                         }
-                        showConfigurationSheet = false
-                    } else {
-                        updatedTasks.forEach(downloader::enqueue)
-                        showConfigurationSheet = false
-                        onBack()
-                    }
-                },
-            )
+
+                        if (useFormatSelection) {
+                            val firstUrl = updatedTasks.firstOrNull()?.task?.url
+                            if (firstUrl != null) {
+                                if (type == DownloadType.Subtitle) {
+                                    onActionPost(
+                                        com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel.Action.FetchPlaylistSubtitleFormats(
+                                            firstVideoUrl = firstUrl,
+                                            preferences = updatedPreferences,
+                                            playlistTasks = updatedTasks
+                                        )
+                                    )
+                                } else {
+                                    onActionPost(
+                                        com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel.Action.FetchFormats(
+                                            url = firstUrl,
+                                            audioOnly = type == Audio,
+                                            preferences = updatedPreferences,
+                                            playlistTasks = updatedTasks,
+                                        )
+                                    )
+                                }
+                            }
+                            showConfigurationSheet = false
+                        } else {
+                            updatedTasks.forEach(downloader::enqueue)
+                            showConfigurationSheet = false
+                            onBack()
+                        }
+                    },
+                )
+            }
         }
     }
 
@@ -414,8 +410,15 @@ fun PlaylistSelectionPageImpl(
 
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                ),
                 title = {
                     Text(
                         text =

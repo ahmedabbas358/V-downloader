@@ -164,17 +164,39 @@ export function clearSessionCookie(res: NextResponse): void {
 }
 
 /**
- * CSRF protection: validates Origin header matches Host for mutating admin requests.
+ * CSRF protection: validates Fetch Metadata, Origin, or Referer matches Host for mutating admin requests.
  */
 export function assertSameOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  const host = request.headers.get("host");
+  const secFetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();
+  if (secFetchSite === "cross-site") return false;
+
+  const host = (
+    request.headers.get("x-forwarded-host") ||
+    request.headers.get("host") ||
+    ""
+  )
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
   if (!host) return false;
-  try {
-    const parsed = new URL(origin);
-    return parsed.host === host;
-  } catch {
-    return false;
+
+  const origin = request.headers.get("origin");
+  if (origin) {
+    try {
+      return new URL(origin).host.toLowerCase() === host;
+    } catch {
+      return false;
+    }
   }
+
+  const referer = request.headers.get("referer");
+  if (referer) {
+    try {
+      return new URL(referer).host.toLowerCase() === host;
+    } catch {
+      return false;
+    }
+  }
+
+  return secFetchSite === "same-origin" || secFetchSite === "none" || process.env.NODE_ENV !== "production";
 }

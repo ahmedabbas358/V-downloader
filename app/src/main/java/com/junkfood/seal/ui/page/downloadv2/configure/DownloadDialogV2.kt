@@ -254,6 +254,7 @@ fun DownloadDialog(
     onPreferencesUpdate: (DownloadUtil.DownloadPreferences) -> Unit,
     state: DownloadDialogViewModel.SheetState = InputUrl,
     onNavigateToCookieGeneratorPage: (String) -> Unit = {},
+    onOpenProUpgrade: () -> Unit = {},
     onActionPost: (Action) -> Unit = {},
 ) {
     var showVideoPresetDialog by remember { mutableStateOf(false) }
@@ -436,18 +437,25 @@ private fun ErrorPage(modifier: Modifier = Modifier, state: Error, onActionPost:
             }
         }
 
-        Row(
+        androidx.compose.foundation.layout.FlowRow(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OutlinedButtonWithIcon(
                 onClick = {
-                    if (url.isNotBlank()) {
-                        onActionPost(Action.ShowSheet(listOf(url)))
-                    } else {
-                        onActionPost(Action.ShowSheet(null))
-                    }
+                    val backUrls =
+                        when (val a = state.action) {
+                            is Action.FetchFormats ->
+                                a.playlistTasks.mapNotNull { it.task.url.takeIf { u -> u.isNotBlank() } }.ifEmpty { listOf(a.url) }
+                            is Action.FetchPlaylist -> listOf(a.url)
+                            is Action.FetchPlaylistSubtitleFormats ->
+                                a.playlistTasks.mapNotNull { it.task.url.takeIf { u -> u.isNotBlank() } }.ifEmpty { listOf(a.firstVideoUrl) }
+                            is Action.DownloadWithPreset -> a.urlList
+                            is Action.RunCommand -> listOf(a.url)
+                            else -> if (url.isNotBlank()) listOf(url) else null
+                        }
+                    onActionPost(Action.ShowSheet(backUrls))
                 },
                 icon = Icons.AutoMirrored.Outlined.ArrowBack,
                 text = stringResource(R.string.back),
@@ -506,6 +514,7 @@ private fun DownloadDialogContent(
                             Config.updatePreferences(newValue = it, oldValue = config)
                         },
                         onNavigateToCookieGeneratorPage = onNavigateToCookieGeneratorPage,
+                        onOpenProUpgrade = onOpenProUpgrade,
                         onActionPost = { onActionPost(it) },
                     )
                 } else {
@@ -534,10 +543,27 @@ private fun DownloadDialogContent(
                             oldValue = config,
                         )
                         val effectiveForce = preferences.forceRedownload
+                        val sharedListId = state.urlList.firstNotNullOfOrNull { u ->
+                            Regex("""[?&]list=([a-zA-Z0-9_-]+)""").find(u)?.groupValues?.get(1)
+                        }
+                        val batchContainsPlaylist = state.urlList.any { u ->
+                            val isDirectSingle =
+                                u.contains("watch?v=", ignoreCase = true) ||
+                                    u.contains("youtu.be/", ignoreCase = true) ||
+                                    u.contains("/shorts/", ignoreCase = true) ||
+                                    u.contains("/live/", ignoreCase = true)
+                            !isDirectSingle &&
+                                (u.contains("list=", ignoreCase = true) || u.contains("/playlist", ignoreCase = true))
+                        }
+                        val allSharePlaylist =
+                            !sharedListId.isNullOrBlank() &&
+                                state.urlList.all { u -> u.contains(sharedListId, ignoreCase = true) }
+
                         if (useFormatSelection) {
                             val firstUrl = state.urlList.firstOrNull()
                             if (firstUrl != null) {
                                 val updatedPrefs = preferences.copy(
+                                    downloadPlaylist = false,
                                     extractAudio = selectedDownloadType == Audio,
                                     skipDownload = selectedDownloadType == DownloadType.Subtitle,
                                     downloadSubtitle = if (selectedDownloadType == DownloadType.Subtitle) true else preferences.downloadSubtitle,
@@ -545,19 +571,22 @@ private fun DownloadDialogContent(
                                     autoTranslatedSubtitles = preferences.autoTranslatedSubtitles,
                                     forceRedownload = effectiveForce,
                                 )
-                                val listId = state.urlList.firstNotNullOfOrNull { u ->
-                                    Regex("""[?&]list=([a-zA-Z0-9_-]+)""").find(u)?.groupValues?.get(1)
-                                }
-                                val fallbackTitle = if (!listId.isNullOrBlank()) "Playlist_$listId" else ""
+                                val fallbackTitle = if (allSharePlaylist) "Playlist_$sharedListId" else ""
                                 val batchTasks = state.urlList.mapIndexed { index, itemUrl ->
+                                    val taskType: com.junkfood.seal.download.Task.TypeInfo =
+                                        if (allSharePlaylist) {
+                                            com.junkfood.seal.download.Task.TypeInfo.Playlist(
+                                                index = index + 1,
+                                                playlistTitle = fallbackTitle,
+                                                playlistUrl = firstUrl,
+                                            )
+                                        } else {
+                                            com.junkfood.seal.download.Task.TypeInfo.URL
+                                        }
                                     val task = com.junkfood.seal.download.Task(
                                         url = itemUrl,
                                         preferences = updatedPrefs,
-                                        type = com.junkfood.seal.download.Task.TypeInfo.Playlist(
-                                            index = index + 1,
-                                            playlistTitle = fallbackTitle,
-                                            playlistUrl = firstUrl,
-                                        )
+                                        type = taskType,
                                     )
                                     val itemState = com.junkfood.seal.download.Task.State(
                                         downloadState = com.junkfood.seal.download.Task.DownloadState.Idle,
@@ -596,6 +625,7 @@ private fun DownloadDialogContent(
                                 Action.DownloadWithPreset(
                                     urlList = state.urlList,
                                     preferences = preferences.copy(
+                                        downloadPlaylist = batchContainsPlaylist,
                                         extractAudio = selectedDownloadType == Audio,
                                         skipDownload = selectedDownloadType == DownloadType.Subtitle,
                                         downloadSubtitle = if (selectedDownloadType == DownloadType.Subtitle) true else preferences.downloadSubtitle,
@@ -765,9 +795,11 @@ private fun ConfigurePage(
     onPresetEdit: (DownloadType?) -> Unit = {},
     onConfigSave: (Config) -> Unit,
     onNavigateToCookieGeneratorPage: (String) -> Unit = {},
+    onOpenProUpgrade: () -> Unit = {},
     onActionPost: (Action) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    var showCommandsGateDialog by remember { mutableStateOf(false) }
 
     // Fix: rememberSaveable للحفاظ على الحالة عند تغيير الإعدادات أو اللغة
     var selectedType by rememberSaveable(config.downloadType) {
@@ -795,10 +827,11 @@ private fun ConfigurePage(
     }
 
     LaunchedEffect(url, initialForceRedownload) {
+        val latest = DownloadUtil.DownloadPreferences.createFromPreferences()
         val effectiveForce =
             forceRedownloadOverride ?: (ALLOW_REDOWNLOAD.getBoolean() || initialForceRedownload)
-        if (preferences.forceRedownload != effectiveForce) {
-            onPreferencesUpdate(preferences.copy(forceRedownload = effectiveForce))
+        if (latest.forceRedownload != effectiveForce || preferences != latest) {
+            onPreferencesUpdate(latest.copy(forceRedownload = effectiveForce))
         }
     }
 
@@ -1048,7 +1081,12 @@ private fun ConfigurePage(
                 !url.contains("youtu.be/", ignoreCase = true))
         val downloadCtaSummary =
             when (selectedType) {
-                Video -> PreferenceStrings.getVideoResolutionDesc(preferences.videoResolution)
+                Video ->
+                    if (preferences.formatSorting && preferences.sortingFields.isNotEmpty()) {
+                        preferences.sortingFields
+                    } else {
+                        PreferenceStrings.getVideoResolutionDesc(preferences.videoResolution)
+                    }
                 Audio ->
                     if (preferences.convertAudio) {
                         when (preferences.audioConvertFormat) {
@@ -1131,15 +1169,36 @@ private fun ConfigurePage(
                 }
             },
             onTaskStart = {
-                onConfigSave(
-                    config.copy(
-                        useFormatSelection = useFormatSelection,
-                        downloadType = selectedType,
+                if (
+                    !com.junkfood.seal.billing.EntitlementRuntimeBridge.canUseFeature(
+                        com.junkfood.seal.billing.ProFeature.CUSTOM_COMMANDS
                     )
-                )
-                onActionPost(
-                    Action.RunCommand(url = url, template = template, preferences = preferences)
-                )
+                ) {
+                    showCommandsGateDialog = true
+                } else {
+                    onConfigSave(
+                        config.copy(
+                            useFormatSelection = useFormatSelection,
+                            downloadType = selectedType,
+                        )
+                    )
+                    onActionPost(
+                        Action.RunCommand(url = url, template = template, preferences = preferences)
+                    )
+                }
+            },
+        )
+    }
+
+    if (showCommandsGateDialog) {
+        com.junkfood.seal.ui.component.ProFeatureGateDialog(
+            featureTitle = stringResource(R.string.pro_feat_tools_title),
+            featureDescription = stringResource(R.string.pro_gate_tasks_desc),
+            showUpgradeAction = true,
+            onDismissRequest = { showCommandsGateDialog = false },
+            onOpenUpgrade = {
+                onActionPost(Action.HideSheet)
+                onOpenProUpgrade()
             },
         )
     }
@@ -1167,9 +1226,10 @@ fun ConfigurePagePlaylistVariant(
         mutableStateOf<Boolean?>(if (initialForceRedownload) true else null)
     }
     LaunchedEffect(initialForceRedownload) {
+        val latest = DownloadUtil.DownloadPreferences.createFromPreferences()
         val effectiveForce = forceRedownloadOverride ?: (ALLOW_REDOWNLOAD.getBoolean() || initialForceRedownload)
-        if (preferences.forceRedownload != effectiveForce) {
-            onPreferencesUpdate(preferences.copy(forceRedownload = effectiveForce))
+        if (latest.forceRedownload != effectiveForce || preferences != latest) {
+            onPreferencesUpdate(latest.copy(forceRedownload = effectiveForce))
         }
     }
     val canProceed = selectedType != null
@@ -1286,7 +1346,6 @@ fun ConfigurePagePlaylistVariant(
             onDownload = {
                 selectedType?.let {
                     onDownload(it, useFormatSelection)
-                    onDismissRequest()
                 }
             },
             onFetchInfo = {
@@ -1297,7 +1356,6 @@ fun ConfigurePagePlaylistVariant(
             onTaskStart = {
                 selectedType?.let {
                     onDownload(it, useFormatSelection)
-                    onDismissRequest()
                 }
             },
         )
@@ -1846,7 +1904,7 @@ private fun InlinePresetQuickBar(
     when (selectedType) {
         Video,
         Playlist -> {
-            val resolutions = listOf(0, 1, 2, 3, 4, 5, 6)
+            val resolutions = listOf(0, 1, 2, 3, 4, 5, 6, 7)
             LazyRow(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2132,7 +2190,7 @@ fun SubtitleLanguagePickerDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(vertical = 8.dp)
                     ) {
-                        for ((code, formats) in availableSubs) {
+                        for ((code, formats) in availableSubs.entries.take(24)) {
                             val name = formats.firstOrNull()?.name ?: code
                             val isSelected = selectedCodes.contains(code)
                             FilterChip(
@@ -2158,7 +2216,7 @@ fun SubtitleLanguagePickerDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.padding(vertical = 8.dp)
                         ) {
-                            for ((code, formats) in availableAutoCaptions) {
+                            for ((code, formats) in availableAutoCaptions.entries.take(24)) {
                                 val name = formats.firstOrNull()?.name ?: "$code (auto)"
                                 val isSelected = selectedCodes.contains(code)
                                 FilterChip(

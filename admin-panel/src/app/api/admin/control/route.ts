@@ -36,12 +36,12 @@ const PolicyPatchSchema = z.object({
       plusDailyDownloads: z.number().int().min(5).max(200).optional(),
       plusDailySubtitles: z.number().int().min(5).max(200).optional(),
       plusDailyPlaylistItems: z.number().int().min(10).max(300).optional(),
-      plusDailyTrims: z.number().int().min(1).max(50).optional(),
+      plusDailyTrims: z.number().int().min(2).max(50).optional(),
       plusMaxConcurrency: z.number().int().min(1).max(5).optional(),
       proDailyDownloads: z.number().int().min(50).max(5000).optional(),
       proDailySubtitles: z.number().int().min(50).max(5000).optional(),
       proDailyPlaylistItems: z.number().int().min(100).max(5000).optional(),
-      proDailyTrims: z.number().int().min(10).max(1000).optional(),
+      proDailyTrims: z.number().int().min(20).max(1000).optional(),
       proMaxConcurrency: z.number().int().min(2).max(10).optional(),
     })
     .optional(),
@@ -75,21 +75,9 @@ export async function PATCH(request: Request) {
     );
   }
 
-  const current = await getRemoteControlPolicy();
   const patch = parsed.data;
   const updated = await updateRemoteControlPolicy(
-    {
-      ...patch,
-      featureGates: patch.featureGates
-        ? { ...current.featureGates, ...patch.featureGates }
-        : undefined,
-      tierLimits: patch.tierLimits
-        ? { ...current.tierLimits, ...patch.tierLimits }
-        : undefined,
-      pricingDisplay: patch.pricingDisplay
-        ? { ...current.pricingDisplay, ...patch.pricingDisplay }
-        : undefined,
-    },
+    patch as Parameters<typeof updateRemoteControlPolicy>[0],
     guard.session.username,
     guard.ip
   );

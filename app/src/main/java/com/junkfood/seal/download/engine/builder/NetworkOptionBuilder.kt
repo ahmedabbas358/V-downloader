@@ -77,6 +77,8 @@ object NetworkOptionBuilder {
         acceptLanguage: String = "",
         skipTranslatedSubs: Boolean = false,
         youtubeClientChain: List<YoutubeClient>? = null,
+        subtitleOnly: Boolean = false,
+        isFlatPlaylist: Boolean = false,
     ): YoutubeDLRequest = request.apply {
         val isYouTube = YoutubeCompatibility.isYouTubeUrl(url)
         val ua = resolveSocialMediaUserAgent(url = url, customUserAgent = userAgentString)
@@ -106,16 +108,18 @@ object NetworkOptionBuilder {
             lowerUrl.contains("reddit.com") || lowerUrl.contains("v.redd.it") -> {
                 addOption("--add-header", "Referer: https://www.reddit.com/")
             }
-            isYouTube -> {
+            isYouTube && !isFlatPlaylist -> {
                 val args =
                     if (youtubeClientChain != null) {
                         YoutubeClientStrategy.buildExtractorArgs(
                             clientChain = youtubeClientChain,
                             skipTranslatedSubs = skipTranslatedSubs,
+                            subtitleOnly = subtitleOnly,
                         )
                     } else {
                         YoutubeClientStrategy.buildExtractorArgs(
-                            skipTranslatedSubs = skipTranslatedSubs
+                            skipTranslatedSubs = skipTranslatedSubs,
+                            subtitleOnly = subtitleOnly,
                         )
                     }
                 addOption("--extractor-args", args)
@@ -159,9 +163,15 @@ object NetworkOptionBuilder {
         forceIpv4: Boolean = false,
         debug: Boolean = false,
         isInfoFetch: Boolean = false,
+        isPlaylistFetch: Boolean = false,
     ): YoutubeDLRequest = request.apply {
         val retries = if (isInfoFetch) "3" else "10"
-        val timeout = if (isInfoFetch) "12" else "25"
+        val timeout =
+            when {
+                isPlaylistFetch -> "30"
+                isInfoFetch -> "12"
+                else -> "25"
+            }
         addOption("-R", retries)
         addOption("--retries", retries)
         addOption("--fragment-retries", retries)

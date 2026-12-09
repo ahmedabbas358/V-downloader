@@ -179,6 +179,12 @@ android {
             )
 
 
+            resValue(
+                "string",
+                "app_name",
+                "V-Media Pro"
+            )
+
             if (keystorePropertiesFile.exists()) {
 
                 signingConfig =

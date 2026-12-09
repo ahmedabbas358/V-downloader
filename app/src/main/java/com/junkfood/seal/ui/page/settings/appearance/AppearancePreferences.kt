@@ -64,9 +64,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.material.color.DynamicColors
 import com.junkfood.seal.R
+import com.junkfood.seal.billing.EntitlementRepository
+import com.junkfood.seal.billing.EntitlementState
+import com.junkfood.seal.billing.ProFeature
+import com.junkfood.seal.billing.ProFeatureGate
+import com.junkfood.seal.billing.RemoteControlPolicy
 import com.junkfood.seal.download.Task
+import com.junkfood.seal.ui.component.ProFeatureGateDialog
 import com.junkfood.seal.ui.common.LocalAmbientIntensityLevel
 import com.junkfood.seal.ui.common.LocalAmbientLighting
 import com.junkfood.seal.ui.common.LocalCinemaThemePreset
@@ -152,12 +159,11 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                     model = image,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .cinematicGlass(cornerRadius = 26.dp, accentGlowAlpha = 0.14f),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     intensity = 1.15f,
                 ) {
                     VideoCardV2(
-                        modifier = Modifier.padding(14.dp).clearAndSetSemantics {},
+                        modifier = Modifier.padding(10.dp).clearAndSetSemantics {},
                         title = stringResource(R.string.video_title_sample_text),
                         uploader = stringResource(R.string.video_creator_sample_text),
                         thumbnailModel = image,
@@ -237,15 +243,56 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                 )
                 val isYouTubeTheme = LocalYouTubeTheme.current
                 val currentCinemaPreset = LocalCinemaThemePreset.current
+                val entitlementRepo = remember {
+                    org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<EntitlementRepository>()
+                }
+                val entitlementState =
+                    if (entitlementRepo != null) {
+                        entitlementRepo.entitlementStateFlow.collectAsStateWithLifecycle().value
+                    } else {
+                        EntitlementState.Free
+                    }
+                val remotePolicy =
+                    if (entitlementRepo != null) {
+                        entitlementRepo.remotePolicyFlow.collectAsStateWithLifecycle().value
+                    } else {
+                        RemoteControlPolicy.DEFAULT_CLOSED
+                    }
+                val canUseCinemaThemes =
+                    if (entitlementRepo != null) {
+                        ProFeatureGate.hasAccess(
+                            feature = ProFeature.CINEMA_THEMES,
+                            entitlementState = entitlementState,
+                            enforcementEnabled = entitlementRepo.enforcementEnabled,
+                            policy = remotePolicy,
+                        )
+                    } else {
+                        true
+                    }
+                var showCinemaGateDialog by remember { mutableStateOf(false) }
+
                 PreferenceSubtitle(text = stringResource(R.string.cinema_theme_preset))
                 CinemaThemePresetStrip(
                     selectedPreset = currentCinemaPreset,
                     isDynamicColorEnabled = LocalDynamicColorSwitch.current,
                     isYouTubeTheme = isYouTubeTheme,
                     onSelectPreset = { presetId ->
-                        PreferenceUtil.selectCinemaThemePreset(presetId)
+                        if (presetId != CinemaThemePresetId.ADAPTIVE && !canUseCinemaThemes) {
+                            showCinemaGateDialog = true
+                        } else {
+                            PreferenceUtil.selectCinemaThemePreset(presetId)
+                        }
                     },
                 )
+                if (showCinemaGateDialog) {
+                    ProFeatureGateDialog(
+                        featureTitle = stringResource(R.string.pro_feat_cinema_title),
+                        featureDescription = stringResource(R.string.pro_gate_cinema_desc),
+                        showUpgradeAction = true,
+                        onDismissRequest = { showCinemaGateDialog = false },
+                        onOpenUpgrade = { onNavigateTo(Route.PRO_UPGRADE) },
+                    )
+                }
                 PreferenceSwitch(
                     title = stringResource(id = R.string.youtube_theme_title),
                     description = stringResource(id = R.string.youtube_theme_desc),
@@ -482,6 +529,7 @@ fun RowScope.ColorButton(
     val isSelect =
         !LocalDynamicColorSwitch.current &&
             !LocalYouTubeTheme.current &&
+            LocalCinemaThemePreset.current == CinemaThemePresetId.ADAPTIVE &&
             LocalSeedColor.current == color.toArgb() &&
             LocalPaletteStyleIndex.current == index
     ColorButtonImpl(modifier = modifier, tonalPalettes = tonalPalettes, isSelected = { isSelect }) {

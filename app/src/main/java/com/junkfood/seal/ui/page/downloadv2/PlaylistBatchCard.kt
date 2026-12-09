@@ -275,7 +275,7 @@ fun PlaylistBatchCard(
                     Box {
                         IconButton(
                             onClick = { showMenu = true },
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MoreVert,
@@ -285,7 +285,9 @@ fun PlaylistBatchCard(
                         }
                         DropdownMenu(
                             expanded = showMenu,
-                            onDismissRequest = { showMenu = false }
+                            onDismissRequest = { showMenu = false },
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(16.dp),
                         ) {
                             if (!isRunning && !isAllCompleted) {
                                 DropdownMenuItem(
@@ -674,14 +676,18 @@ fun PlaylistBatchCard(
                         val completedPath = (state.downloadState as? Completed)?.filePath
 
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = when {
-                                isItemRunning -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                                isItemDone -> MaterialTheme.colorScheme.surfaceContainerLowest
-                                isItemError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
-                                else -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.6f)
+                                isItemRunning -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                                isItemDone -> MaterialTheme.colorScheme.surfaceContainerLow
+                                isItemError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.48f)
+                                else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f)
                             },
-                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            contentColor = when {
+                                isItemRunning -> MaterialTheme.colorScheme.onPrimaryContainer
+                                isItemError -> MaterialTheme.colorScheme.onErrorContainer
+                                else -> MaterialTheme.colorScheme.onSurface
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {

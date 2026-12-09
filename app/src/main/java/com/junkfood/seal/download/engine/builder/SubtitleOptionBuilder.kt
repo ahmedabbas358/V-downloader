@@ -28,6 +28,8 @@ object SubtitleOptionBuilder {
 
     /** Preferred subtitle format order for yt-dlp to support all platforms and YouTube formats */
     private const val SUB_FORMAT_PREFERENCE = "srt/best/vtt/ass/lrc/srv3/srv2/srv1"
+    private const val SUB_FORMAT_PREFERENCE_VTT = "vtt/srt/best/ass/lrc/srv3/srv2/srv1"
+    private val LEGACY_SIMPLE_WILDCARD = Regex("^[a-zA-Z]{2,3}\\.\\*$")
 
     /**
      * Builds a yt-dlp --sub-langs value from a raw language string with intelligent language expansion.
@@ -58,7 +60,19 @@ object SubtitleOptionBuilder {
                 return "all"
             }
 
-            // Preserve explicit wildcard / regex patterns directly
+            // Upgrade legacy default wildcards like "ar.*" or "en.*" into safe exact + regional subtags
+            // so we never pull unrelated languages ("arn", "arc") or 20+ cross-translated tracks ("ar-fr").
+            if (LEGACY_SIMPLE_WILDCARD.matches(raw)) {
+                val baseCode = LanguageMatcher.normalizeLangCode(raw.removeSuffix(".*"))
+                if (baseCode.isNotEmpty() && !baseCode.equals("all", ignoreCase = true)) {
+                    expanded.add(baseCode)
+                    expanded.add("$baseCode-orig")
+                    expanded.add("$baseCode-[A-Z].*")
+                    continue
+                }
+            }
+
+            // Preserve explicit custom regex/wildcard patterns directly
             if (raw.contains('*') || raw.contains(".*") || raw.startsWith("^")) {
                 expanded.add(raw)
                 continue
@@ -76,10 +90,12 @@ object SubtitleOptionBuilder {
                     expanded.add("$lang-orig")
                 }
             } else {
-                // Bare language code (e.g. "ar", "en"): match exact code, original tag, and hyphenated subtags ONLY (never "ar.*" which hits "arn"/"arc")
+                // Bare language code (e.g. "ar", "en"): match exact code, original tag, and uppercase
+                // region/script subtags (ar-SA, en-US, zh-Hans) ONLY — never lowercase cross-translations
+                // (ar-en, ar-fr) or unrelated codes (arn, arc).
                 expanded.add(lang)
                 expanded.add("$lang-orig")
-                expanded.add("$lang-.*")
+                expanded.add("$lang-[A-Z].*")
             }
         }
 
@@ -108,9 +124,10 @@ object SubtitleOptionBuilder {
     }
 
     /**
-     * Returns the --sub-format value for maximum compatibility.
+     * Returns the --sub-format value for maximum compatibility and minimal FFmpeg conversion overhead.
      */
-    fun getSubFormatPreference(): String = SUB_FORMAT_PREFERENCE
+    fun getSubFormatPreference(convertSubtitle: Int = NOT_CONVERT): String =
+        if (convertSubtitle == CONVERT_VTT) SUB_FORMAT_PREFERENCE_VTT else SUB_FORMAT_PREFERENCE
 
     /**
      * Maps the user's convertSubtitle preference to the yt-dlp --convert-subs value.
@@ -156,7 +173,7 @@ object SubtitleOptionBuilder {
             writeSubs = true,
             writeAutoSubs = shouldWriteAutoSubs,
             subLangs = buildSubLangsOption(subtitleLanguage),
-            subFormat = SUB_FORMAT_PREFERENCE,
+            subFormat = getSubFormatPreference(convertSubtitle),
             convertSubs = getConvertSubsValue(convertSubtitle),
             embedSubs = false,
         )
@@ -180,7 +197,7 @@ object SubtitleOptionBuilder {
             writeSubs = true,
             writeAutoSubs = shouldWriteAutoSubs,
             subLangs = buildSubLangsOption(subtitleLanguage),
-            subFormat = SUB_FORMAT_PREFERENCE,
+            subFormat = getSubFormatPreference(convertSubtitle),
             convertSubs = subFormat,
             embedSubs = embedSubtitle,
         )

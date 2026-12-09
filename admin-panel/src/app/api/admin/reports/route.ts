@@ -1,22 +1,13 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/adminGuard";
 import { buildReportsOverview, exportSubscriptionsToCsv } from "@/lib/reports";
-import {
-  listCompGrants,
-  listManualPayments,
-  listSubscriptions,
-  recordAuditEvent,
-} from "@/lib/store";
+import { getReportsDataBundle, recordAuditEvent } from "@/lib/store";
 
 export async function GET(request: Request) {
   const guard = await requireAdmin(request);
   if (!guard.ok) return guard.response;
 
-  const [subscriptions, comps, manualPayments] = await Promise.all([
-    listSubscriptions(),
-    listCompGrants(),
-    listManualPayments(),
-  ]);
+  const { subscriptions, comps, manualPayments } = await getReportsDataBundle();
   const overview = buildReportsOverview(subscriptions, comps, manualPayments);
 
   const format = new URL(request.url).searchParams.get("format");

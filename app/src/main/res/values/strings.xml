@@ -255,7 +255,7 @@
     <string name="custom_command_enabled_hint">Some options are unavailable when using custom command</string>  
     <string name="how_does_it_work">How does it work?</string>  
     <string name="cookies_usage_msg">Downloading from some sites requires account authentication information. Click \"Generate new cookies\", enter the URL of the website and then log in with your account in the browser page, the app will generate it for you.</string>  
-    <string name="custom_command_usage_msg">yt-dlp is a powerful command-line tool for downloading videos. V-Downloader makes it easier to use yt-dlp by providing an intuitive GUI, presets for common commands, and other additional features.\n\nFor advanced usage of yt-dlp, V-Downloader allows you to create, save and execute custom command templates directly, just like in a terminal.\n\nWhen using custom commands, most of the GUI options and features would be disabled.</string>  
+    <string name="custom_command_usage_msg">yt-dlp is a powerful command-line tool for downloading videos. V-Media Pro makes it easier to use yt-dlp by providing an intuitive GUI, presets for common commands, and other additional features.\n\nFor advanced usage of yt-dlp, V-Media Pro allows you to create, save and execute custom command templates directly, just like in a terminal.\n\nWhen using custom commands, most of the GUI options and features would be disabled.</string>  
     <string name="telegram_channel">Telegram channel</string>  
     <string name="matrix_space">Matrix space</string>  
     <string name="sdcard_directory">SD card folder</string>  
@@ -320,7 +320,7 @@
     <string name="clip_video_desc">Make video clips in the format selection page</string>  
     <string name="embed_thumbnail" translatable="false">Embed thumbnail</string>  
     <string name="embed_thumbnail_desc" translatable="false">Embed thumbnails into videos</string>  
-    <string name="auto_update_disabled_msg">Auto-update is not available for %1$s builds. If you don\'t have %1$s installed on your device, or would like to preview upcoming new features in V-Downloader, please consider %2$s.</string>  
+    <string name="auto_update_disabled_msg">Auto-update is not available for %1$s builds. If you don\'t have %1$s installed on your device, or would like to preview upcoming new features in V-Media Pro, please consider %2$s.</string>  
     <string name="switch_to_github_builds">switching to GitHub builds</string>  
     <string name="okay">Okay</string>  
     <string name="got_it">Got it</string>  
@@ -992,4 +992,24 @@
     <string name="support_device_id">Support ID</string>
     <string name="support_device_id_copied">Support ID copied</string>
     <string name="pro_billing_paused_notice">All features are currently unlocked in open-access mode while Play Billing is paused.</string>
+    <string name="pro_gate_dialog_title">Pro Feature Locked</string>
+    <string name="pro_gate_cta_upgrade">View Plans</string>
+    <string name="pro_gate_tasks_desc">Running custom tasks and yt-dlp command templates is currently part of the Pro plan. Upgrade to unlock full automation.</string>
+    <string name="pro_gate_cinema_desc">Exclusive cinema palettes &amp; frosted glass presets are part of the Pro plan. Adaptive and standard themes remain free.</string>
+    <string name="pro_gate_sync_desc">Smart playlist differential scanning and automatic background sync require Plus or Pro.</string>
+    <string name="pro_gate_trim_desc">This media trimming action is currently gated to Plus/Pro or has reached its daily limit.</string>
+    <string name="pro_badge_short">PRO</string>
+    <string name="billing_notice_activated_title">Plan Activated</string>
+    <string name="billing_notice_activated_body">Your %1$s access (%2$s) is now active and secured in hardware storage.</string>
+    <string name="billing_notice_pending_title">Payment Pending</string>
+    <string name="billing_notice_pending_body">Your payment is awaiting confirmation from the store. Access will unlock automatically once verified.</string>
+    <string name="billing_notice_canceled_title">Checkout Canceled</string>
+    <string name="billing_notice_canceled_body">You canceled the payment flow. No charges were made.</string>
+    <string name="billing_notice_unavailable_title">Billing Paused</string>
+    <string name="billing_notice_failed_title">Verification Failed</string>
+    <string name="billing_notice_revoked_title">Entitlement Revoked</string>
+    <string name="billing_notice_retry">Retry</string>
+    <string name="billing_notice_copy_support">Copy Support ID</string>
+    <string name="remote_notice_label">Admin Announcement</string>
+    <string name="remote_notice_dismiss">Dismiss</string>
 </resources>

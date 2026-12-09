@@ -564,6 +564,7 @@ fun DownloadSettingDialog(
             videoQuality = videoQuality,
             onDismissRequest = { showVideoQualityDialog = false },
             onConfirm = {
+                com.junkfood.seal.util.FORMAT_SORTING.updateBoolean(false)
                 VIDEO_QUALITY.updateInt(it)
                 videoQuality = it
             },

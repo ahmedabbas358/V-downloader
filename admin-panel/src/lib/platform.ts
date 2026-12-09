@@ -69,7 +69,10 @@ export function detectStorageDriver(): StorageDriverId {
   return "encrypted-file-vault";
 }
 
-export function inspectEnvironmentReadiness(): RuntimePlatformDiagnostics {
+export function inspectEnvironmentReadiness(overrides?: {
+  hasVaultDeployHook?: boolean;
+  hasPasswordOverride?: boolean;
+}): RuntimePlatformDiagnostics {
   const detectedProvider = detectRuntimePlatform();
   const storageDriver = detectStorageDriver();
   const ephemeralWarning =
@@ -90,7 +93,9 @@ export function inspectEnvironmentReadiness(): RuntimePlatformDiagnostics {
     {
       key: "ADMIN_PASSWORD_HASH",
       labelAr: "بصمة كلمة مرور المشرف (scrypt)",
-      configured: Boolean(process.env.ADMIN_PASSWORD_HASH?.trim()),
+      configured: Boolean(
+        process.env.ADMIN_PASSWORD_HASH?.trim() || overrides?.hasPasswordOverride
+      ),
       requiredForProd: true,
     },
     {
@@ -114,7 +119,9 @@ export function inspectEnvironmentReadiness(): RuntimePlatformDiagnostics {
     {
       key: "VERCEL_DEPLOY_HOOK_URL",
       labelAr: "رابط إعادة النشر السريع (Vercel Deploy Hook)",
-      configured: Boolean(process.env.VERCEL_DEPLOY_HOOK_URL?.trim()),
+      configured: Boolean(
+        process.env.VERCEL_DEPLOY_HOOK_URL?.trim() || overrides?.hasVaultDeployHook
+      ),
       requiredForProd: false,
     },
   ];
@@ -178,13 +185,18 @@ export function validatePublicMigrationUrl(rawUrl: string): { valid: boolean; re
   if (parsed.protocol !== "https:") {
     return { valid: false, reason: "يجب استخدام HTTPS فقط لنطاق الإنتاج والمنصة البديلة" };
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (
     host === "localhost" ||
+    host === "0.0.0.0" ||
     host.endsWith(".local") ||
     host.endsWith(".internal") ||
-    host === "127.0.0.1" ||
+    host.startsWith("127.") ||
     host === "::1" ||
+    host === "::" ||
+    host.startsWith("fc") ||
+    host.startsWith("fd") ||
+    host.startsWith("fe80:") ||
     host.startsWith("10.") ||
     host.startsWith("192.168.") ||
     host.startsWith("169.254.") ||
@@ -218,9 +230,9 @@ export async function fetchVercelProjectOverview(params: {
     Accept: "application/json",
   };
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
     const [projRes, depsRes] = await Promise.all([
       fetch(`https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}${teamQuery}`, {
         headers,
@@ -234,7 +246,6 @@ export async function fetchVercelProjectOverview(params: {
         { headers, signal: controller.signal, cache: "no-store" }
       ),
     ]);
-    clearTimeout(timer);
 
     if (!projRes.ok) {
       return {
@@ -290,6 +301,8 @@ export async function fetchVercelProjectOverview(params: {
       deployments: [],
       errorMessage: err instanceof Error ? err.message : "فشل الاتصال بواجهة Vercel API",
     };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -300,15 +313,14 @@ export async function triggerVercelDeployHook(
   if (!check.valid) {
     return { triggered: false, error: check.reason };
   }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
     const res = await fetch(deployHookUrl, {
       method: "POST",
       signal: controller.signal,
       cache: "no-store",
     });
-    clearTimeout(timer);
     if (!res.ok) {
       return { triggered: false, error: `رفض Vercel تنفيذ النشر (HTTP ${res.status})` };
     }
@@ -325,5 +337,7 @@ export async function triggerVercelDeployHook(
       triggered: false,
       error: err instanceof Error ? err.message : "فشل استدعاء Vercel Deploy Hook",
     };
+  } finally {
+    clearTimeout(timer);
   }
 }

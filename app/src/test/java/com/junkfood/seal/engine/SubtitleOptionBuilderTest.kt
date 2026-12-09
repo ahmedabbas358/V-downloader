@@ -23,11 +23,21 @@ class SubtitleOptionBuilderTest {
         assertEquals("all", SubtitleOptionBuilder.buildSubLangsOption(""))
         assertEquals("all", SubtitleOptionBuilder.buildSubLangsOption("all"))
 
-        // Single bare language (e.g. "ar") expands strictly to exact + hyphenated subtags, never "ar.*"
+        // Single bare language (e.g. "ar") expands strictly to exact + uppercase region/script subtags,
+        // never "ar.*" (arn/arc) or lowercase cross-translations ("ar-fr")
         val expandedAr = SubtitleOptionBuilder.buildSubLangsOption("ar")
         val arTokens = expandedAr.split(",")
-        assertTrue("Expanded Arabic pattern must include ar and ar-.* / ar-orig", arTokens.contains("ar") && arTokens.contains("ar-.*") && arTokens.contains("ar-orig"))
+        assertTrue("Expanded Arabic pattern must include ar, ar-[A-Z].*, and ar-orig", arTokens.contains("ar") && arTokens.contains("ar-[A-Z].*") && arTokens.contains("ar-orig"))
         assertFalse("Must never emit unanchored ar.* that matches arn/arc", arTokens.contains("ar.*"))
+
+        // Legacy persisted "ar.*,en.*" default must be safely normalized
+        val legacyTokens = SubtitleOptionBuilder.buildSubLangsOption("ar.*,en.*").split(",")
+        assertTrue(legacyTokens.contains("ar") && legacyTokens.contains("en"))
+        assertFalse(legacyTokens.contains("ar.*") || legacyTokens.contains("en.*"))
+
+        // VTT conversion prefers native VTT directly to avoid unnecessary FFmpeg transcoding
+        val vttOpts = SubtitleOptionBuilder.buildForSubtitleOnlyDownload("ar", CONVERT_VTT)
+        assertTrue(vttOpts.subFormat.startsWith("vtt/"))
 
         // Specific script/region tag (e.g. "zh-Hant") must not expand into sibling "zh" / "zh-Hans"
         val expandedZhHant = SubtitleOptionBuilder.buildSubLangsOption("zh-Hant").split(",")

@@ -138,51 +138,50 @@ fun ProUpgradePage(
         return null
     }
 
-    CinematicAmbientBackdrop(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = Color.Transparent,
-            topBar = {
-                TopAppBar(
-                    title = { Text(stringResource(R.string.pro_title), fontWeight = FontWeight.Bold) },
-                    navigationIcon = { BackButton(onNavigateBack) },
-                    actions = {
-                        val statusTextRes =
-                            when {
-                                entitlementState is EntitlementState.VerificationPending ->
-                                    R.string.pro_status_pending
-                                currentTier == PlanTier.PRO -> R.string.pro_status_active
-                                currentTier == PlanTier.PLUS -> R.string.pro_status_plus_active
-                                else -> R.string.pro_status_free
-                            }
-                        Row(
-                            modifier =
-                                Modifier.padding(end = 12.dp)
-                                    .cinematicGlassChip(cornerRadius = 50.dp, selected = isPro)
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = if (isPro) Icons.Outlined.CheckCircle else Icons.Rounded.WorkspacePremium,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp),
-                                tint =
-                                    if (isPro) MaterialTheme.colorScheme.onPrimaryContainer
-                                    else MaterialTheme.colorScheme.primary,
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = stringResource(statusTextRes),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color =
-                                    if (isPro) MaterialTheme.colorScheme.onPrimaryContainer
-                                    else MaterialTheme.colorScheme.onSurface,
-                            )
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.pro_title), fontWeight = FontWeight.Bold) },
+                navigationIcon = { BackButton(onNavigateBack) },
+                actions = {
+                    val statusTextRes =
+                        when {
+                            entitlementState is EntitlementState.VerificationPending ->
+                                R.string.pro_status_pending
+                            currentTier == PlanTier.PRO -> R.string.pro_status_active
+                            currentTier == PlanTier.PLUS -> R.string.pro_status_plus_active
+                            else -> R.string.pro_status_free
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-                )
-            },
+                    Row(
+                        modifier =
+                            Modifier.padding(end = 12.dp)
+                                .cinematicGlassChip(cornerRadius = 50.dp, selected = isPro)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = if (isPro) Icons.Outlined.CheckCircle else Icons.Rounded.WorkspacePremium,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint =
+                                if (isPro) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = stringResource(statusTextRes),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color =
+                                if (isPro) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+            )
+        },
         ) { innerPadding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -342,19 +341,8 @@ fun ProUpgradePage(
                                 val targetId = selectedProduct?.productId ?: ProProductId.PRO_YEARLY
                                 isBusy = true
                                 scope.launch {
-                                    val outcome = entitlementRepository.launchPurchase(activity, targetId)
+                                    entitlementRepository.launchPurchase(activity, targetId)
                                     isBusy = false
-                                    when (outcome) {
-                                        is PurchaseOutcome.Activated ->
-                                            ToastUtil.makeToast(context.getString(R.string.pro_license_activated))
-                                        is PurchaseOutcome.Unavailable ->
-                                            ToastUtil.makeToast(outcome.message)
-                                        is PurchaseOutcome.Failed ->
-                                            ToastUtil.makeToast(outcome.message)
-                                        PurchaseOutcome.Pending ->
-                                            ToastUtil.makeToast(context.getString(R.string.pro_status_pending))
-                                        else -> {}
-                                    }
                                 }
                             },
                             enabled = !isBusy && !isPlayCheckoutClosed,
@@ -513,7 +501,6 @@ fun ProUpgradePage(
                 }
             }
         }
-    }
 
     if (showLicenseDialog && !isPlayChannel) {
         AlertDialog(
@@ -539,15 +526,9 @@ fun ProUpgradePage(
                         scope.launch {
                             val res = entitlementRepository.activateSignedLicense(licenseInput)
                             isBusy = false
-                            when (res) {
-                                is PurchaseOutcome.Activated -> {
-                                    showLicenseDialog = false
-                                    licenseInput = ""
-                                    ToastUtil.makeToast(context.getString(R.string.pro_license_activated))
-                                }
-                                is PurchaseOutcome.Failed -> ToastUtil.makeToast(res.message)
-                                is PurchaseOutcome.Unavailable -> ToastUtil.makeToast(res.message)
-                                else -> {}
+                            if (res is PurchaseOutcome.Activated) {
+                                showLicenseDialog = false
+                                licenseInput = ""
                             }
                         }
                     },

@@ -19,10 +19,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
@@ -62,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.junkfood.seal.R
+import com.junkfood.seal.ui.common.GlassTier
 import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
 import com.junkfood.seal.ui.common.LocalDarkTheme
 import com.junkfood.seal.ui.common.LocalGlassEffects
@@ -75,6 +78,7 @@ private data class BottomNavDestination(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val badgeCount: Int = 0,
+    val isProLocked: Boolean = false,
 )
 
 @Composable
@@ -83,6 +87,7 @@ fun GlassBottomNavigationBar(
     currentTopDestination: String?,
     activeDownloadCount: Int = 0,
     runningTaskCount: Int = 0,
+    isTasksLocked: Boolean = false,
     onNavigateToRoute: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -92,7 +97,7 @@ fun GlassBottomNavigationBar(
     val pillShape = RoundedCornerShape(28.dp)
 
     val destinations =
-        remember(activeDownloadCount, runningTaskCount) {
+        remember(activeDownloadCount, runningTaskCount, isTasksLocked) {
             listOf(
                 BottomNavDestination(
                     route = Route.HOME,
@@ -123,6 +128,7 @@ fun GlassBottomNavigationBar(
                     selectedIcon = Icons.Filled.Terminal,
                     unselectedIcon = Icons.Outlined.Terminal,
                     badgeCount = runningTaskCount,
+                    isProLocked = isTasksLocked,
                 ),
                 BottomNavDestination(
                     route = Route.SETTINGS_PAGE,
@@ -132,14 +138,6 @@ fun GlassBottomNavigationBar(
                     unselectedIcon = Icons.Outlined.Settings,
                 ),
             )
-        }
-
-    val barContainerColor =
-        when {
-            glassEnabled && isDark -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)
-            glassEnabled && !isDark -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.97f)
-            isDark -> MaterialTheme.colorScheme.surfaceContainer
-            else -> MaterialTheme.colorScheme.surfaceContainerLowest
         }
 
     Box(
@@ -157,15 +155,15 @@ fun GlassBottomNavigationBar(
                     .fillMaxWidth()
                     .height(64.dp)
                     .shadow(
-                        elevation = if (glassEnabled) 14.dp else 8.dp,
+                        elevation = if (glassEnabled) 16.dp else 8.dp,
                         shape = pillShape,
-                        ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f),
-                        spotColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.16f),
+                        ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.14f),
+                        spotColor = Color.Black.copy(alpha = if (isDark) 0.50f else 0.18f),
                     )
                     .cinematicGlass(
                         cornerRadius = 28.dp,
-                        backgroundColor = barContainerColor,
-                        accentGlowAlpha = 0.12f,
+                        tier = GlassTier.Overlay,
+                        accentGlowAlpha = 0.14f,
                     )
                     .padding(horizontal = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -202,17 +200,18 @@ private fun GlassBottomNavItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LocalDarkTheme.current.isDarkTheme()
     val glassEnabled = LocalGlassEffects.current
     val glowColor = MaterialTheme.colorScheme.primary
     val indicatorWidth by
         animateDpAsState(
-            targetValue = if (isSelected) 54.dp else 0.dp,
+            targetValue = if (isSelected) 50.dp else 0.dp,
             animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
             label = "navIndicatorWidth",
         )
     val iconScale by
         animateFloatAsState(
-            targetValue = if (isSelected) 1.12f else 1.0f,
+            targetValue = if (isSelected) 1.08f else 1.0f,
             animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
             label = "navIconScale",
         )
@@ -282,8 +281,8 @@ private fun GlassBottomNavItem(
                                 Brush.verticalGradient(
                                     colors =
                                         listOf(
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.96f),
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
+                                            MaterialTheme.colorScheme.primaryContainer,
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.84f),
                                         )
                                 )
                             )
@@ -295,8 +294,9 @@ private fun GlassBottomNavItem(
                                             Brush.verticalGradient(
                                                 colors =
                                                     listOf(
-                                                        Color.White.copy(alpha = 0.45f),
-                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.32f),
+                                                        if (isDark) Color.White.copy(alpha = 0.28f)
+                                                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                                                     )
                                             ),
                                         shape = RoundedCornerShape(15.dp),
@@ -314,36 +314,62 @@ private fun GlassBottomNavItem(
                     scaleX = iconScale
                     scaleY = iconScale
                 }
+            Icon(
+                imageVector = iconVector,
+                contentDescription = stringResource(destination.a11yLabelRes),
+                tint = contentColor,
+                modifier = iconModifier,
+            )
             if (destination.badgeCount > 0) {
-                BadgedBox(
-                    badge = {
-                        Badge(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ) {
-                            Text(
-                                text =
-                                    if (destination.badgeCount > 99) "99+"
-                                    else destination.badgeCount.toString(),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                            )
-                        }
-                    }
+                Badge(
+                    modifier =
+                        Modifier.align(Alignment.TopEnd)
+                            .offset(x = (-10).dp, y = 0.dp)
+                            .border(
+                                width = 1.5.dp,
+                                color =
+                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = CircleShape,
+                            ),
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
                 ) {
-                    Icon(
-                        imageVector = iconVector,
-                        contentDescription = stringResource(destination.a11yLabelRes),
-                        tint = contentColor,
-                        modifier = iconModifier,
+                    Text(
+                        text =
+                            if (destination.badgeCount > 99) "99+"
+                            else destination.badgeCount.toString(),
+                        style =
+                            MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
                     )
                 }
-            } else {
-                Icon(
-                    imageVector = iconVector,
-                    contentDescription = stringResource(destination.a11yLabelRes),
-                    tint = contentColor,
-                    modifier = iconModifier,
-                )
+            } else if (destination.isProLocked) {
+                Badge(
+                    modifier =
+                        Modifier.align(Alignment.TopEnd)
+                            .offset(x = (-9).dp, y = 0.dp)
+                            .border(
+                                width = 1.5.dp,
+                                color =
+                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = CircleShape,
+                            ),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Text(
+                        text = stringResource(R.string.pro_badge_short),
+                        style =
+                            MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 7.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            ),
+                    )
+                }
             }
         }
         Spacer(Modifier.height(2.dp))
@@ -351,7 +377,7 @@ private fun GlassBottomNavItem(
             text = stringResource(destination.labelRes),
             style =
                 MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
+                    fontSize = 10.5.sp,
                     letterSpacing = 0.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 ),

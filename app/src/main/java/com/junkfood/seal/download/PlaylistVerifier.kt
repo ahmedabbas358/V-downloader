@@ -588,6 +588,7 @@ object PlaylistVerifier {
         val isAudioOnly = missingItems.firstOrNull()?.preferences?.run { extractAudio && !skipDownload } == true
         val isSafTarget = targetDirectory.startsWith("content://", ignoreCase = true)
 
+        val preparedTasks = mutableListOf<TaskFactory.TaskWithState>()
         missingItems.forEach { item ->
             if (item.state == com.junkfood.seal.download.engine.playlist.AuditState.DOWNLOADED) {
                 return@forEach
@@ -615,7 +616,7 @@ object PlaylistVerifier {
             } else if (isSubOnly && targetDirectory.isNotBlank()) {
                 val cleanTitle = FileUtil.cleanFileName(item.playlistTitle).trim()
                 if (cleanTitle.isNotEmpty() && !targetDirectory.contains("[Subtitle]") && !targetDirectory.contains("[Subtitles]")) {
-                    val subFolderName = "[Subtitle] $cleanTitle"
+                    val subFolderName = "[Subtitles] $cleanTitle"
                     val dirFile = File(targetDirectory)
                     if (dirFile.name.equals(cleanTitle, ignoreCase = true)) {
                         File(dirFile.parentFile ?: dirFile, subFolderName).absolutePath
@@ -672,7 +673,12 @@ object PlaylistVerifier {
                 videoInfo = null,
                 viewState = viewState
             )
-            downloader.enqueue(TaskFactory.TaskWithState(task, state))
+            preparedTasks.add(TaskFactory.TaskWithState(task, state))
+        }
+        if (preparedTasks.isNotEmpty()) {
+            withContext(Dispatchers.Main) {
+                preparedTasks.forEach(downloader::enqueue)
+            }
         }
     }
 

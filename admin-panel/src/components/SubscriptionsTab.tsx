@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Search, Plus, Ban, RefreshCw, Gift, CalendarPlus, CheckCircle } from "lucide-react";
+import { Search, Plus, Ban, RefreshCw, Gift, CalendarPlus, CheckCircle, AlertTriangle, PauseCircle } from "lucide-react";
 import type { BillingChannel, PaymentProviderId, ProProductId, SubscriptionRecord } from "@/lib/types";
 
 interface SubscriptionsTabProps {
@@ -23,7 +23,13 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [toast, setToast] = useState("");
+  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<null | {
+    id: string;
+    action: "REVOKE_IMMEDIATE" | "REFUND_AND_REVOKE" | "CONVERT_VIP_FREE";
+    title: string;
+    desc: string;
+  }>(null);
   const [showCreate, setShowCreate] = useState(false);
 
   const [newUser, setNewUser] = useState("");
@@ -56,7 +62,8 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
     extra: Record<string, unknown> = {}
   ) {
     setBusyId(id);
-    setToast("");
+    setToast(null);
+    setConfirmAction(null);
     try {
       const res = await fetch(`/api/admin/subscriptions/${id}`, {
         method: "PATCH",
@@ -65,11 +72,16 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
       });
       const data = (await res.json()) as { upstreamNotice?: string; error?: string };
       if (!res.ok) {
-        setToast(data.error || "فشلت العملية");
+        setToast({ ok: false, text: data.error || "فشلت العملية" });
       } else {
-        setToast(data.upstreamNotice || "تم تحديث حالة الاشتراك وتسجيله في سجل التدقيق");
+        setToast({
+          ok: true,
+          text: data.upstreamNotice || "تم تحديث حالة الاشتراك وتسجيله في سجل التدقيق",
+        });
         onChanged();
       }
+    } catch {
+      setToast({ ok: false, text: "خطأ اتصال بالخادم" });
     } finally {
       setBusyId(null);
     }
@@ -78,6 +90,7 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
   async function createManualSub(e: React.FormEvent) {
     e.preventDefault();
     setBusyId("create");
+    setToast(null);
     try {
       const res = await fetch("/api/admin/subscriptions", {
         method: "POST",
@@ -91,13 +104,18 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
           amountUsdCents: Math.round(Number(newAmountUsd || "0") * 100),
         }),
       });
+      const data = (await res.json()) as { error?: string };
       if (res.ok) {
         setShowCreate(false);
         setNewUser("");
         setNewDevice("");
-        setToast("تم إنشاء الاشتراك بنجاح");
+        setToast({ ok: true, text: "تم إنشاء الاشتراك بنجاح" });
         onChanged();
+      } else {
+        setToast({ ok: false, text: data.error || "تعذر إنشاء الاشتراك" });
       }
+    } catch {
+      setToast({ ok: false, text: "خطأ اتصال بالخادم أثناء إنشاء الاشتراك" });
     } finally {
       setBusyId(null);
     }
@@ -122,9 +140,19 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
       </div>
 
       {toast && (
-        <div className="rounded-xl bg-indigo-500/15 border border-indigo-400/30 px-4 py-2.5 text-xs text-indigo-200 flex items-center gap-2">
-          <CheckCircle className="w-4 h-4 text-indigo-400" />
-          <span>{toast}</span>
+        <div
+          className={`rounded-xl px-4 py-2.5 text-xs flex items-center gap-2 border ${
+            toast.ok
+              ? "bg-emerald-500/15 border-emerald-400/30 text-emerald-200"
+              : "bg-rose-500/15 border-rose-400/35 text-rose-200"
+          }`}
+        >
+          {toast.ok ? (
+            <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+          )}
+          <span>{toast.text}</span>
         </div>
       )}
 
@@ -263,8 +291,8 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
                       </span>
                     </td>
                     <td className="py-3.5 px-4 font-mono">
-                      <div className="text-white font-semibold">
-                        ${(s.amountUsdCents / 100).toFixed(2)} {s.currency}
+                      <div className="text-white font-semibold tabular-nums">
+                        {(s.amountUsdCents / 100).toFixed(2)} {s.currency}
                       </div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
                         {s.expiresAtMs ? new Date(s.expiresAtMs).toLocaleDateString("ar-EG") : "مفتوح من الإدارة"}
@@ -276,7 +304,23 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
                           <>
                             <button
                               disabled={busyId === s.id}
-                              onClick={() => void mutate(s.id, "REVOKE_IMMEDIATE")}
+                              onClick={() => void mutate(s.id, "CANCEL_AUTO_RENEW")}
+                              title="إيقاف التجديد التلقائي مع بقاء الصلاحية لنهاية المدة"
+                              className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/30 text-amber-200 px-2.5 py-1 text-[11px] cursor-pointer"
+                            >
+                              <PauseCircle className="w-3.5 h-3.5" />
+                              إيقاف التجديد
+                            </button>
+                            <button
+                              disabled={busyId === s.id}
+                              onClick={() =>
+                                setConfirmAction({
+                                  id: s.id,
+                                  action: "REVOKE_IMMEDIATE",
+                                  title: "تأكيد الإلغاء الفوري للاشتراك",
+                                  desc: `سيتم إيقاف صلاحية ${s.userIdentifier} فوراً في المزامنة القادمة. هل تريد المتابعة؟`,
+                                })
+                              }
                               title="إلغاء فوري وإيقاف الصلاحية"
                               className="inline-flex items-center gap-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-400/30 text-rose-200 px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
                             >
@@ -285,7 +329,14 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
                             </button>
                             <button
                               disabled={busyId === s.id}
-                              onClick={() => void mutate(s.id, "REFUND_AND_REVOKE")}
+                              onClick={() =>
+                                setConfirmAction({
+                                  id: s.id,
+                                  action: "REFUND_AND_REVOKE",
+                                  title: "تأكيد الاسترداد وإلغاء الصلاحية",
+                                  desc: `سيتم تسجيل استرداد الدفعة وإلغاء صلاحية ${s.userIdentifier} نهائياً. هل تريد المتابعة؟`,
+                                })
+                              }
                               className="inline-flex items-center gap-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/25 border border-rose-400/25 text-rose-300 px-2.5 py-1 text-[11px] cursor-pointer"
                             >
                               استرداد الدفعة
@@ -312,7 +363,14 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
                         {s.provider !== "VIP_COMP" && (
                           <button
                             disabled={busyId === s.id}
-                            onClick={() => void mutate(s.id, "CONVERT_VIP_FREE")}
+                            onClick={() =>
+                              setConfirmAction({
+                                id: s.id,
+                                action: "CONVERT_VIP_FREE",
+                                title: "تأكيد التحويل إلى VIP مجاني",
+                                desc: `سيتم تحويل ${s.userIdentifier} إلى منحة مجانية VIP من الإدارة بدون رسوم.`,
+                              })
+                            }
                             className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/30 text-amber-200 px-2.5 py-1 text-[11px] cursor-pointer"
                           >
                             <Gift className="w-3.5 h-3.5" />
@@ -328,6 +386,33 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
           </table>
         </div>
       </div>
+
+      {confirmAction && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-md w-full glass-panel rounded-2xl p-6 space-y-4">
+            <div className="flex items-center gap-3 text-amber-300">
+              <AlertTriangle className="w-6 h-6 shrink-0" />
+              <h3 className="text-base font-bold text-white">{confirmAction.title}</h3>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">{confirmAction.desc}</p>
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                onClick={() => setConfirmAction(null)}
+                className="rounded-xl px-4 py-2 text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer"
+              >
+                تراجع
+              </button>
+              <button
+                disabled={busyId === confirmAction.id}
+                onClick={() => void mutate(confirmAction.id, confirmAction.action)}
+                className="rounded-xl px-4 py-2 text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+              >
+                تأكيد التنفيذ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

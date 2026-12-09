@@ -70,13 +70,31 @@ export async function POST(request: Request) {
   if (security.totpEnabled && security.totpSecretEnc) {
     const code = parsed.data.totpCode?.trim() || "";
     if (!code) {
+      // Valid primary credentials; do not penalize rate-limit while asking for 2FA step
+      resetRateLimit(rlKey);
       return NextResponse.json(
-        { error: "رمز التحقق الثنائي (2FA) مطلوب", requiresTotp: true },
+        { error: "أدخل رمز التحقق الثنائي (2FA) لإتمام الدخول", requiresTotp: true },
         { status: 401 }
       );
     }
-    const secret = decryptSecret(security.totpSecretEnc);
+    let secret = "";
+    try {
+      secret = decryptSecret(security.totpSecretEnc);
+    } catch {
+      return NextResponse.json(
+        { error: "تعذر فك تشفير مفتاح 2FA؛ يرجى التحقق من ADMIN_MASTER_ENCRYPTION_KEY" },
+        { status: 500 }
+      );
+    }
     if (!verifyTotpCode(secret, code)) {
+      await recordAuditEvent({
+        actor: parsed.data.username.trim(),
+        ipAddress: ip,
+        action: "ADMIN_TOTP_FAILED",
+        targetType: "auth",
+        targetId: "totp",
+        summary: `رمز تحقق ثنائي خاطئ للحساب (${parsed.data.username.trim()})`,
+      });
       return NextResponse.json(
         { error: "رمز التحقق الثنائي غير صحيح", requiresTotp: true },
         { status: 401 }

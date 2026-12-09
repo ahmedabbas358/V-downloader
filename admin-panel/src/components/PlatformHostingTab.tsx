@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Cloud,
   CheckCircle2,
@@ -14,6 +14,7 @@ import {
   Check,
   Database,
   ArrowLeftRight,
+  Activity,
 } from "lucide-react";
 import type { HostingProviderId } from "@/lib/types";
 import type {
@@ -64,8 +65,44 @@ export function PlatformHostingTab({
 
   const [saving, setSaving] = useState(false);
   const [deploying, setDeploying] = useState(false);
+  const [probingHealth, setProbingHealth] = useState(false);
+  const [healthProbe, setHealthProbe] = useState<{ ok: boolean; text: string } | null>(null);
   const [copiedId, setCopiedId] = useState("");
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!cfg) return;
+    setActiveProvider(cfg.activeProvider);
+    setStandbyProvider(cfg.standbyProvider);
+    setVercelProjectId(cfg.vercelProjectId);
+    setVercelTeamId(cfg.vercelTeamId);
+    setProductionBaseUrl(cfg.productionBaseUrl);
+    setStandbyApiBaseUrl(cfg.standbyApiBaseUrl);
+    setAutoSyncOnDeploy(cfg.autoSyncOnDeploy);
+  }, [cfg]);
+
+  async function probeLiveHealth() {
+    setProbingHealth(true);
+    setHealthProbe(null);
+    const t0 = performance.now();
+    try {
+      const res = await fetch("/api/v1/health", { cache: "no-store" });
+      const ms = Math.round(performance.now() - t0);
+      const data = (await res.json()) as { status?: string; storageDriver?: string; platform?: string };
+      if (res.ok && data.status === "ok") {
+        setHealthProbe({
+          ok: true,
+          text: `سليم 200 OK · ${ms}ms · ${data.platform} (${data.storageDriver})`,
+        });
+      } else {
+        setHealthProbe({ ok: false, text: `استجابة غير متوقعة (HTTP ${res.status})` });
+      }
+    } catch {
+      setHealthProbe({ ok: false, text: "تعذر الوصول إلى نقطة فحص الصحة" });
+    } finally {
+      setProbingHealth(false);
+    }
+  }
 
   async function savePlatformSettings() {
     setSaving(true);
@@ -233,12 +270,34 @@ docker run -d -p 3100:3100 --env-file .env.production v-media-pro-admin`;
                 {diag?.vercelEnv ?? "local"} · {diag?.region ?? "default"}
               </div>
             </div>
-            <div className="rounded-xl bg-slate-900/70 border border-slate-800 p-3 col-span-2">
-              <div className="text-slate-400">فحص الصحة المباشر (Health Endpoint)</div>
-              <div className="text-emerald-300 font-mono mt-1 flex items-center justify-between">
+            <div className="rounded-xl bg-slate-900/70 border border-slate-800 p-3 col-span-2 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-slate-400">فحص الصحة المباشر (Health Endpoint)</div>
+                <button
+                  type="button"
+                  disabled={probingHealth}
+                  onClick={() => void probeLiveHealth()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-400/30 text-emerald-200 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                >
+                  <Activity className="w-3 h-3" />
+                  {probingHealth ? "جارٍ الفحص..." : "اختبار مباشر"}
+                </button>
+              </div>
+              <div className="text-emerald-300 font-mono flex items-center justify-between">
                 <span>GET /api/v1/health</span>
                 <span>Node {diag?.nodeVersion ?? "-"}</span>
               </div>
+              {healthProbe && (
+                <div
+                  className={`text-[11px] font-mono rounded-lg px-2.5 py-1.5 border ${
+                    healthProbe.ok
+                      ? "bg-emerald-500/10 border-emerald-400/25 text-emerald-200"
+                      : "bg-rose-500/10 border-rose-400/30 text-rose-200"
+                  }`}
+                >
+                  {healthProbe.text}
+                </div>
+              )}
             </div>
           </div>
 
@@ -399,7 +458,14 @@ docker run -d -p 3100:3100 --env-file .env.production v-media-pro-admin`;
         </div>
       </div>
 
-      {/* Live Vercel Deployments */}
+      {/* Live Vercel Deployments or Connection Error */}
+      {vercel && !vercel.connected && vercel.errorMessage && (
+        <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 px-4 py-3 text-xs text-amber-200 flex items-center gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+          <span>{vercel.errorMessage}</span>
+        </div>
+      )}
+
       {vercel?.connected && (
         <div className="glass-panel rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between">
@@ -425,10 +491,26 @@ docker run -d -p 3100:3100 --env-file .env.production v-media-pro-admin`;
                 className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900/70 border border-slate-800 px-3.5 py-2.5 text-xs"
               >
                 <div className="space-y-0.5">
-                  <div className="font-mono text-white">{d.url || d.id}</div>
+                  {d.url ? (
+                    <a
+                      href={d.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      dir="ltr"
+                      className="font-mono text-indigo-200 hover:text-white inline-flex items-center gap-1"
+                    >
+                      {d.url}
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ) : (
+                    <div className="font-mono text-white">{d.id}</div>
+                  )}
                   {d.commitMessage && (
                     <div className="text-[11px] text-slate-400">{d.commitMessage}</div>
                   )}
+                  <div className="text-[10px] text-slate-500 font-mono">
+                    {new Date(d.createdAtMs).toLocaleString("ar-EG")}
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 uppercase text-[10px]">
@@ -465,7 +547,7 @@ docker run -d -p 3100:3100 --env-file .env.production v-media-pro-admin`;
               نسخ
             </button>
           </div>
-          <pre className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 text-[11px] font-mono text-slate-200 overflow-x-auto dir-ltr text-left">
+          <pre dir="ltr" className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 text-[11px] font-mono text-slate-200 overflow-x-auto text-left">
             {cliBootstrapSnippet}
           </pre>
         </div>
@@ -481,7 +563,7 @@ docker run -d -p 3100:3100 --env-file .env.production v-media-pro-admin`;
               نسخ
             </button>
           </div>
-          <pre className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 text-[11px] font-mono text-slate-200 overflow-x-auto dir-ltr text-left">
+          <pre dir="ltr" className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 text-[11px] font-mono text-slate-200 overflow-x-auto text-left">
             {dockerPortableSnippet}
           </pre>
         </div>

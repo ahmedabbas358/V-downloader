@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sha256Hex } from "@/lib/crypto";
 import { verifyStripeWebhookSignature } from "@/lib/googlePlay";
 import { extractClientIp } from "@/lib/rateLimit";
 import {
@@ -9,6 +10,13 @@ import {
   recordAuditEvent,
 } from "@/lib/store";
 import type { ProProductId } from "@/lib/types";
+
+const VALID_PRODUCT_IDS = new Set<ProProductId>([
+  "vdownloader_plus_monthly",
+  "vdownloader_plus_yearly",
+  "vdownloader_pro_monthly",
+  "vdownloader_pro_yearly",
+]);
 
 /**
  * Stripe Webhook Receiver (DIRECT channel ONLY — never used by Google Play flavor).
@@ -33,6 +41,8 @@ export async function POST(request: Request) {
         currency?: string;
         metadata?: Record<string, string>;
         subscription?: string;
+        payment_intent?: string;
+        invoice?: string;
       };
     };
   };
@@ -44,9 +54,14 @@ export async function POST(request: Request) {
 
   const obj = event.data?.object;
   if (event.type === "checkout.session.completed" && obj) {
-    const productId = (obj.metadata?.productId || "vdownloader_pro_yearly") as ProProductId;
+    const rawProductId = obj.metadata?.productId || "vdownloader_pro_yearly";
+    const productId: ProProductId = VALID_PRODUCT_IDS.has(rawProductId as ProProductId)
+      ? (rawProductId as ProProductId)
+      : "vdownloader_pro_yearly";
     const isYearly = productId === "vdownloader_pro_yearly" || productId === "vdownloader_plus_yearly";
     const expiresAtMs = Date.now() + (isYearly ? 365 : 31) * 86_400_000;
+    const orderRef = obj.subscription || obj.payment_intent || obj.id || "";
+    const dedupHash = orderRef ? sha256Hex(`stripe:${orderRef}`) : "";
     await createOrUpsertSubscription(
       {
         userIdentifier: obj.customer_email || obj.id || "stripe-customer",
@@ -57,8 +72,9 @@ export async function POST(request: Request) {
         status: "ACTIVE",
         amountUsdCents: obj.amount_total ?? 1999,
         currency: (obj.currency || "USD").toUpperCase(),
-        orderId: obj.subscription || obj.id || "",
-        autoRenew: true,
+        orderId: orderRef,
+        purchaseTokenHash: dedupHash,
+        autoRenew: Boolean(obj.subscription),
         expiresAtMs,
       },
       "stripe-webhook",
@@ -69,7 +85,12 @@ export async function POST(request: Request) {
     obj?.id
   ) {
     const subs = await listSubscriptions();
-    const target = subs.find((s) => s.orderId === obj.id || s.orderId === obj.subscription);
+    const candidateIds = new Set(
+      [obj.id, obj.subscription, obj.payment_intent, obj.invoice, obj.metadata?.orderId].filter(
+        Boolean
+      )
+    );
+    const target = subs.find((s) => candidateIds.has(s.orderId));
     if (target) {
       await mutateSubscription(
         target.id,

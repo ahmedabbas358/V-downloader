@@ -5,10 +5,7 @@ import { verifyGooglePlayPurchase } from "@/lib/googlePlay";
 import { checkRateLimit, extractClientIp } from "@/lib/rateLimit";
 import {
   createOrUpsertSubscription,
-  findSubscriptionByTokenHash,
-  getRawPaymentProvidersVault,
-  getRemoteControlPolicy,
-  resolveClientDeviceEntitlement,
+  getClientVerifyBundle,
 } from "@/lib/store";
 import type { ProProductId } from "@/lib/types";
 
@@ -57,11 +54,25 @@ export async function POST(request: Request) {
       { status: 403 }
     );
   }
+  const allowedCerts = (process.env.VDL_ALLOWED_SIGNING_CERTS || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (
+    allowedCerts.length > 0 &&
+    !allowedCerts.includes(data.signingCertSha256.trim().toLowerCase())
+  ) {
+    return NextResponse.json(
+      { verified: false, revokedReason: "APK signing certificate rejected" },
+      { status: 403 }
+    );
+  }
 
   const tokenHash = sha256Hex(data.purchaseToken);
+  const { existingSub, deviceEntitlement, policy, providers: vault } =
+    await getClientVerifyBundle(tokenHash, data.installIdHash);
 
   // 1. Check Admin Revocation / Cancellation Ledger FIRST
-  const existingSub = await findSubscriptionByTokenHash(tokenHash);
   if (
     existingSub &&
     (existingSub.status === "REVOKED" ||
@@ -79,31 +90,25 @@ export async function POST(request: Request) {
 
   // 2. Check VIP Free Comp grant bound to this device
   if (data.installIdHash) {
-    const devEnt = await resolveClientDeviceEntitlement(data.installIdHash);
-    if (devEnt.vipGrant) {
+    if (deviceEntitlement.vipGrant) {
       return NextResponse.json({
         verified: true,
         productId: "vdownloader_pro_yearly",
-        isLifetime: devEnt.vipGrant.expiresAtMs == null,
-        expiresAtMs: devEnt.vipGrant.expiresAtMs,
+        isLifetime: deviceEntitlement.vipGrant.expiresAtMs == null,
+        expiresAtMs: deviceEntitlement.vipGrant.expiresAtMs,
       });
     }
-    if (devEnt.revokedRecord) {
+    if (deviceEntitlement.revokedRecord) {
       return NextResponse.json({
         verified: false,
         productId: data.productId,
         isLifetime: false,
-        revokedReason: devEnt.revokedRecord.reason,
+        revokedReason: deviceEntitlement.revokedRecord.reason,
       });
     }
   }
 
-  const [policy, vault] = await Promise.all([
-    getRemoteControlPolicy(),
-    getRawPaymentProvidersVault(),
-  ]);
-
-  if (!policy.googlePlayBillingEnabled && !vault.googlePlay.enabled) {
+  if (!policy.googlePlayBillingEnabled || !vault.googlePlay.enabled) {
     return NextResponse.json({
       verified: false,
       productId: data.productId,
@@ -156,7 +161,20 @@ export async function POST(request: Request) {
     });
   }
 
-  // If Google Service Account is not yet uploaded, log pending-local purchase in ledger when Play switch is ON
+  // Fail closed when Google Service Account JSON is not uploaded, unless explicit testMode is enabled
+  if (!vault.googlePlay.testMode) {
+    return NextResponse.json(
+      {
+        verified: false,
+        productId: data.productId,
+        isLifetime: false,
+        revokedReason:
+          "Google Play Service Account JSON is required for authoritative receipt verification",
+      },
+      { status: 503 }
+    );
+  }
+
   const fallbackExpiry = data.isSubscription
     ? Date.now() +
       (data.productId === "vdownloader_pro_yearly" || data.productId === "vdownloader_plus_yearly"
@@ -166,21 +184,21 @@ export async function POST(request: Request) {
     : null;
   await createOrUpsertSubscription(
     {
-      userIdentifier: `PlayUser-${tokenHash.slice(0, 8)}`,
+      userIdentifier: `PlayTestUser-${tokenHash.slice(0, 8)}`,
       installIdHash: data.installIdHash || "",
       channel: "PLAY",
       provider: "GOOGLE_PLAY",
       productId: data.productId,
-      status: "ACTIVE",
-      amountUsdCents: DEFAULT_PRICE_CENTS[data.productId],
-      orderId: `GPA-LOCAL-${tokenHash.slice(0, 8).toUpperCase()}`,
+      status: "TRIALING",
+      amountUsdCents: 0,
+      orderId: `GPA-TEST-${tokenHash.slice(0, 8).toUpperCase()}`,
       purchaseTokenHash: tokenHash,
       rawPurchaseToken: data.purchaseToken,
       autoRenew: data.isSubscription,
       expiresAtMs: fallbackExpiry,
-      notes: "Verified before Google Service Account JSON upload",
+      notes: "Test Mode verification (non-revenue, before Google Service Account JSON upload)",
     },
-    "play-local-bridge",
+    "play-test-bridge",
     ip
   );
 

@@ -181,4 +181,6 @@ test("Platform hosting defaults & SSRF-safe Vercel Deploy Hook and migration URL
   assert.equal(validatePublicMigrationUrl("https://v-media-api.up.railway.app").valid, true);
   assert.equal(validatePublicMigrationUrl("http://localhost:3100").valid, false);
   assert.equal(validatePublicMigrationUrl("https://169.254.169.254/latest/meta-data").valid, false);
+  assert.equal(validatePublicMigrationUrl("https://[::1]/admin").valid, false);
+  assert.equal(validatePublicMigrationUrl("https://0.0.0.0/api").valid, false);
 });

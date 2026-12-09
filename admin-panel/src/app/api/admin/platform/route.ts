@@ -9,7 +9,7 @@ import {
   validateVercelDeployHookUrl,
 } from "@/lib/platform";
 import {
-  getMaskedPlatformHostingConfig,
+  getPlatformHostingBundle,
   getServerVercelCredentials,
   recordPlatformDeploymentAudit,
   updatePlatformHostingConfig,
@@ -47,11 +47,11 @@ export async function GET(request: Request) {
   const guard = await requireAdmin(request);
   if (!guard.ok) return guard.response;
 
-  const [config, diagnostics, creds] = await Promise.all([
-    getMaskedPlatformHostingConfig(),
-    Promise.resolve(inspectEnvironmentReadiness()),
-    getServerVercelCredentials(),
-  ]);
+  const { config, credentials: creds, hasPasswordOverride } = await getPlatformHostingBundle();
+  const diagnostics = inspectEnvironmentReadiness({
+    hasVaultDeployHook: config.hasDeployHook,
+    hasPasswordOverride,
+  });
 
   const vercelOverview =
     creds.token && creds.projectId

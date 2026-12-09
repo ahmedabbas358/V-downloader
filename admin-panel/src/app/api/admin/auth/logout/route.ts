@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
-import { clearSessionCookie } from "@/lib/auth";
+import { assertSameOrigin, clearSessionCookie } from "@/lib/auth";
 import { requireAdmin } from "@/lib/adminGuard";
 import { recordAuditEvent, updateAdminSecurityState } from "@/lib/store";
 
 export async function POST(request: Request) {
+  if (!assertSameOrigin(request)) {
+    return NextResponse.json({ error: "CSRF origin rejected" }, { status: 403 });
+  }
   const guard = await requireAdmin(request, { requireSameOrigin: true });
   let revokeAll = false;
   try {

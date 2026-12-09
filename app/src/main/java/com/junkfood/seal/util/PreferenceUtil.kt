@@ -450,7 +450,7 @@ private val StringPreferenceDefaults =
     mapOf(
         SPONSORBLOCK_CATEGORIES to "default",
         MAX_RATE to "1000",
-        SUBTITLE_LANGUAGE to "ar.*,en.*,.*-orig",
+        SUBTITLE_LANGUAGE to "ar,en",
         OUTPUT_TEMPLATE to DownloadUtil.OUTPUT_TEMPLATE_ID,
         CUSTOM_OUTPUT_TEMPLATE to DownloadUtil.OUTPUT_TEMPLATE_ID,
     )
@@ -770,17 +770,21 @@ object PreferenceUtil {
         enabled: Boolean = !mutableAppSettingsStateFlow.value.isYouTubeThemeEnabled
     ) {
         applicationScope.launch(Dispatchers.IO) {
+            val resetMono = !enabled && mutableAppSettingsStateFlow.value.paletteStyleIndex == STYLE_MONOCHROME
             mutableAppSettingsStateFlow.update {
                 it.copy(
                     isYouTubeThemeEnabled = enabled,
                     isDynamicColorEnabled = if (enabled) false else it.isDynamicColorEnabled,
                     cinemaThemePreset = if (enabled) 0 else it.cinemaThemePreset,
+                    paletteStyleIndex = if (resetMono) STYLE_TONAL_SPOT else it.paletteStyleIndex,
                 )
             }
             kv.encode(YOUTUBE_THEME, enabled)
             if (enabled) {
                 kv.encode(DYNAMIC_COLOR, false)
                 kv.encode(CINEMA_THEME_PRESET, 0)
+            } else if (resetMono) {
+                kv.encode(PALETTE_STYLE, STYLE_TONAL_SPOT)
             }
         }
     }
@@ -806,17 +810,20 @@ object PreferenceUtil {
     fun selectCinemaThemePreset(presetIndex: Int) {
         val coerced = presetIndex.coerceIn(0, 6)
         applicationScope.launch(Dispatchers.IO) {
+            val resetMono = mutableAppSettingsStateFlow.value.paletteStyleIndex == STYLE_MONOCHROME
             mutableAppSettingsStateFlow.update {
                 it.copy(
                     cinemaThemePreset = coerced,
-                    isYouTubeThemeEnabled = if (coerced > 0) false else it.isYouTubeThemeEnabled,
-                    isDynamicColorEnabled = if (coerced > 0) false else it.isDynamicColorEnabled,
+                    isYouTubeThemeEnabled = false,
+                    isDynamicColorEnabled = false,
+                    paletteStyleIndex = if (resetMono) STYLE_TONAL_SPOT else it.paletteStyleIndex,
                 )
             }
             kv.encode(CINEMA_THEME_PRESET, coerced)
-            if (coerced > 0) {
-                kv.encode(YOUTUBE_THEME, false)
-                kv.encode(DYNAMIC_COLOR, false)
+            kv.encode(YOUTUBE_THEME, false)
+            kv.encode(DYNAMIC_COLOR, false)
+            if (resetMono) {
+                kv.encode(PALETTE_STYLE, STYLE_TONAL_SPOT)
             }
         }
     }

@@ -122,15 +122,21 @@ object MediaStorageScanner {
         .map { it.absolutePath }
         .toMutableList()
 
-        // 2. Fallback: recently modified files within the current download session
+        // 2. Fallback: recently modified files within the current download session (excluding files stamped for another videoId)
         if (matchedFiles.isEmpty()) {
             Log.w(TAG, "No title/ID match for '$title'. Falling back to files modified after cutoff ($effectiveCutoff).")
             val recentlyModified = allFiles.filter { file ->
                 val name = file.name
+                val embeddedId = Regex("""\[([a-zA-Z0-9_-]{6,})]""").find(name)?.groupValues?.get(1)
+                val belongsToOtherVideo =
+                    !videoId.isNullOrBlank() &&
+                        videoId.length >= 6 &&
+                        !embeddedId.isNullOrBlank() &&
+                        !embeddedId.equals(videoId, ignoreCase = true)
                 val isSubFile = SUBTITLE_REGEX.containsMatchIn(name)
                 val typeMatches = if (isSubtitleOnly) isSubFile
                     else !isSubFile && !THUMBNAIL_REGEX.containsMatchIn(name)
-                typeMatches && file.lastModified() >= effectiveCutoff
+                !belongsToOtherVideo && typeMatches && file.lastModified() >= effectiveCutoff
             }
             .sortedByDescending { it.lastModified() }
             .map { it.absolutePath }

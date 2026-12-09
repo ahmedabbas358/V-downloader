@@ -1,4 +1,4 @@
-name: Build & Release V-Downloader APKs
+name: Build & Release V-Media Pro APKs
 
 on:
   workflow_dispatch:
@@ -128,7 +128,7 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           files: app/build/outputs/apk/generic/release/*.apk
-          name: V-Downloader ${{ env.APP_VERSION }} — تحسينات شاملة للأداء والمظهر والإشعارات والأذونات
+          name: V-Media Pro ${{ env.APP_VERSION }} — تحسينات شاملة للأداء والمظهر والإشعارات والأذونات
           tag_name: ${{ env.APP_VERSION }}
           target_commitish: ${{ github.sha }}
           draft: false

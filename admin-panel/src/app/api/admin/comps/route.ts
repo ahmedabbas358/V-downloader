@@ -46,6 +46,22 @@ export async function POST(request: Request) {
     );
   }
 
+  if (
+    parsed.data.scope === "CUSTOM_FEATURES" &&
+    parsed.data.allowedFeatures.length === 0
+  ) {
+    return NextResponse.json(
+      { error: "يجب اختيار ميزة واحدة على الأقل عند تحديد نطاق الميزات المخصّصة" },
+      { status: 400 }
+    );
+  }
+  if (parsed.data.grantType !== "FOREVER_VIP" && !parsed.data.durationDays) {
+    return NextResponse.json(
+      { error: "يجب تحديد مدة الصلاحية بالأيام للمنح المؤقتة والتجريبية" },
+      { status: 400 }
+    );
+  }
+
   const grant = await createCompGrant(parsed.data, guard.session.username, guard.ip);
   return NextResponse.json({ grant }, { status: 201 });
 }

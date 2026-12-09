@@ -672,7 +672,17 @@ object CustomCommandRunner {
     }
 
     fun executeCommandWithUrl(url: String) =
-        applicationScope.launch(Dispatchers.IO) { DownloadUtil.executeCommandInBackground(url) }
+        applicationScope.launch(Dispatchers.IO) {
+            if (
+                !com.junkfood.seal.billing.EntitlementRuntimeBridge.canUseFeature(
+                    com.junkfood.seal.billing.ProFeature.CUSTOM_COMMANDS
+                )
+            ) {
+                ToastUtil.makeToastSuspend(context.getString(R.string.pro_gate_tasks_desc))
+                return@launch
+            }
+            DownloadUtil.executeCommandInBackground(url)
+        }
 
     fun openDownloadResult() {
         if (taskState.value.progress == 100f) FileUtil.openFileFromResult(downloadResultTemp)

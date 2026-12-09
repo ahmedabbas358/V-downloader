@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { signRemoteEnvelope } from "@/lib/crypto";
 import { checkRateLimit, extractClientIp } from "@/lib/rateLimit";
-import { getRemoteControlPolicy, resolveClientDeviceEntitlement } from "@/lib/store";
+import { getClientSyncBundle } from "@/lib/store";
 import type { ClientSyncResponsePayload } from "@/lib/types";
 
 const ClientSyncSchema = z.object({
@@ -44,10 +44,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "APK signing certificate rejected" }, { status: 403 });
   }
 
-  const [rawPolicy, entitlement] = await Promise.all([
-    getRemoteControlPolicy(),
-    resolveClientDeviceEntitlement(parsed.data.installIdHash),
-  ]);
+  const { policy: rawPolicy, entitlement } = await getClientSyncBundle(
+    parsed.data.installIdHash
+  );
 
   // Hard Play Store compliance invariant
   const effectivePolicy =
@@ -62,6 +61,7 @@ export async function POST(request: Request) {
       ? {
           active: true,
           grantId: entitlement.vipGrant.id,
+          tier: entitlement.vipGrant.reason === "PLUS" ? ("PLUS" as const) : ("PRO" as const),
           isLifetime: entitlement.vipGrant.expiresAtMs == null,
           expiresAtMs: entitlement.vipGrant.expiresAtMs,
           allowedFeatures: entitlement.vipGrant.allowedFeatures,

@@ -15,9 +15,10 @@ import type { ReportsOverview } from "@/lib/reports";
 interface ReportsTabProps {
   overview: ReportsOverview | null;
   onRefresh: () => void;
+  onOpenPayments?: () => void;
 }
 
-export function ReportsTab({ overview, onRefresh }: ReportsTabProps) {
+export function ReportsTab({ overview, onRefresh, onOpenPayments }: ReportsTabProps) {
   if (!overview) {
     return (
       <div className="glass-card rounded-2xl p-8 text-center text-slate-400">
@@ -26,7 +27,7 @@ export function ReportsTab({ overview, onRefresh }: ReportsTabProps) {
     );
   }
 
-  const { kpis, byChannel, byProvider, monthlySeries } = overview;
+  const { kpis, byChannel, byProvider, byProduct, monthlySeries } = overview;
   const maxRev = Math.max(10, ...monthlySeries.map((m) => m.revenueUsd));
 
   const cards = [
@@ -122,11 +123,21 @@ export function ReportsTab({ overview, onRefresh }: ReportsTabProps) {
       </div>
 
       {kpis.pendingManualPayments > 0 && (
-        <div className="rounded-2xl bg-amber-500/10 border border-amber-400/30 p-4 flex items-center gap-3 text-amber-200 text-sm">
-          <Clock className="w-5 h-5 text-amber-400 shrink-0" />
-          <span>
-            يوجد <strong>{kpis.pendingManualPayments}</strong> طلب دفع محلي بانتظار المراجعة والاعتماد في تبويب «بوابات الدفع».
-          </span>
+        <div className="rounded-2xl bg-amber-500/10 border border-amber-400/30 p-4 flex flex-wrap items-center justify-between gap-3 text-amber-200 text-sm">
+          <div className="flex items-center gap-3">
+            <Clock className="w-5 h-5 text-amber-400 shrink-0" />
+            <span>
+              يوجد <strong>{kpis.pendingManualPayments}</strong> طلب دفع محلي بانتظار المراجعة والاعتماد.
+            </span>
+          </div>
+          {onOpenPayments && (
+            <button
+              onClick={onOpenPayments}
+              className="rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 px-3.5 py-1.5 text-xs font-bold text-amber-100 cursor-pointer"
+            >
+              مراجعة الطلبات الآن
+            </button>
+          )}
         </div>
       )}
 
@@ -179,12 +190,26 @@ export function ReportsTab({ overview, onRefresh }: ReportsTabProps) {
             {Object.entries(byProvider).map(([prov, stats]) => (
               <div key={prov} className="flex items-center justify-between text-xs text-slate-300">
                 <span>{providerLabels[prov] ?? prov}</span>
-                <span className="font-mono text-slate-400">
+                <span className="font-mono text-slate-400 tabular-nums">
                   {stats.count} (${stats.revenueUsd.toFixed(2)})
                 </span>
               </div>
             ))}
           </div>
+
+          {Object.keys(byProduct).length > 0 && (
+            <div className="pt-2 border-t border-slate-800 space-y-2">
+              <div className="text-[11px] font-semibold text-slate-400">حسب الباقة (SKU)</div>
+              {Object.entries(byProduct).map(([sku, stats]) => (
+                <div key={sku} className="flex items-center justify-between text-xs text-slate-300">
+                  <span className="font-mono text-[11px]">{sku}</span>
+                  <span className="font-mono text-slate-400 tabular-nums">
+                    {stats.count} (${stats.revenueUsd.toFixed(2)})
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

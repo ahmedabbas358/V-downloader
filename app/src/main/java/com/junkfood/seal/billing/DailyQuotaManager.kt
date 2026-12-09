@@ -119,14 +119,14 @@ object DailyQuotaEngine {
     ): Pair<QuotaDecision, DailyQuotaSnapshot> {
         val safeAmount = amount.coerceAtLeast(1)
         val normalized = rollDayIfValid(snapshot, nowWallMs, nowElapsedMs)
-        if (normalized.clockTampered) {
-            return QuotaDecision.ClockTampered("Device clock rollback detected; daily reset frozen") to
-                normalized
-        }
-
         val limit = limitForResource(limits, resource)
         if (limit == Int.MAX_VALUE) {
             return QuotaDecision.Allowed(used = 0, limit = limit, remaining = Int.MAX_VALUE) to
+                normalized
+        }
+
+        if (normalized.clockTampered) {
+            return QuotaDecision.ClockTampered("Device clock rollback detected; daily reset frozen") to
                 normalized
         }
 

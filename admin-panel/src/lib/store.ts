@@ -2,7 +2,12 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { get as getBlob, put as putBlob } from "@vercel/blob";
+import {
+  BlobNotFoundError,
+  BlobPreconditionFailedError,
+  get as getBlob,
+  put as putBlob,
+} from "@vercel/blob";
 import { neon } from "@neondatabase/serverless";
 import {
   decryptSecret,
@@ -98,7 +103,27 @@ async function ensurePostgresSchema(): Promise<void> {
 let fileQueue: Promise<unknown> = Promise.resolve();
 
 function enqueueExclusive<T>(fn: () => Promise<T>): Promise<T> {
-  const next = fileQueue.then(fn, fn);
+  const runWithCasRetry = async (): Promise<T> => {
+    const maxAttempts = getSql() || hasVercelBlob() ? 5 : 1;
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      activeMutationMeta = null;
+      try {
+        return await fn();
+      } catch (err) {
+        if (attempt + 1 < maxAttempts && isPreconditionError(err)) {
+          lastErr = err;
+          await new Promise((r) => setTimeout(r, 30 + Math.floor(Math.random() * 90)));
+          continue;
+        }
+        throw err;
+      } finally {
+        activeMutationMeta = null;
+      }
+    }
+    throw lastErr ?? new Error("Concurrent vault write conflict");
+  };
+  const next = fileQueue.then(runWithCasRetry, runWithCasRetry);
   fileQueue = next.then(
     () => undefined,
     () => undefined
@@ -106,13 +131,68 @@ function enqueueExclusive<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-async function readSnapshot(): Promise<VaultSnapshot> {
+interface SnapshotReadResult {
+  snapshot: VaultSnapshot;
+  etag: string | null;
+  exists: boolean;
+}
+
+export class ManualPaymentConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ManualPaymentConflictError";
+  }
+}
+
+function isNotFoundError(err: unknown): boolean {
+  if (err instanceof BlobNotFoundError) return true;
+  if (err && typeof err === "object") {
+    const code = (err as { code?: unknown }).code;
+    const status = (err as { status?: unknown }).status;
+    const name = (err as { name?: unknown }).name;
+    if (code === "ENOENT" || status === 404 || name === "BlobNotFoundError") return true;
+  }
+  return false;
+}
+
+class PgPreconditionFailedError extends Error {
+  status = 412;
+  constructor() {
+    super("Postgres optimistic lock conflict");
+    this.name = "PgPreconditionFailedError";
+  }
+}
+
+function isPreconditionError(err: unknown): boolean {
+  if (err instanceof BlobPreconditionFailedError || err instanceof PgPreconditionFailedError) {
+    return true;
+  }
+  if (err && typeof err === "object") {
+    const status = (err as { status?: unknown }).status;
+    const name = (err as { name?: unknown }).name;
+    const msg = (err as { message?: unknown }).message;
+    if (
+      status === 412 ||
+      name === "BlobPreconditionFailedError" ||
+      (typeof msg === "string" && /precondition|already exists|if-match/i.test(msg))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function readSnapshotWithMeta(): Promise<SnapshotReadResult> {
   const sql = getSql();
   if (sql) {
     await ensurePostgresSchema();
-    const rows = (await sql`
-      SELECT payload_json FROM vdl_kv_state WHERE state_key = 'root_snapshot_v1'
-    `) as Array<{ payload_json: VaultSnapshot }>;
+    let rows = (await sql`
+      SELECT
+        payload_json,
+        to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ver
+      FROM vdl_kv_state
+      WHERE state_key = 'root_snapshot_v1'
+    `) as Array<{ payload_json: VaultSnapshot; ver?: string }>;
     if (rows.length === 0) {
       const initial = createEmptySnapshot();
       await sql`
@@ -120,9 +200,22 @@ async function readSnapshot(): Promise<VaultSnapshot> {
         VALUES ('root_snapshot_v1', ${JSON.stringify(initial)}::jsonb)
         ON CONFLICT (state_key) DO NOTHING
       `;
-      return initial;
+      rows = (await sql`
+        SELECT
+          payload_json,
+          to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ver
+        FROM vdl_kv_state
+        WHERE state_key = 'root_snapshot_v1'
+      `) as Array<{ payload_json: VaultSnapshot; ver?: string }>;
+      if (rows.length === 0) {
+        return { snapshot: initial, etag: null, exists: false };
+      }
     }
-    return mergeDefaults(rows[0].payload_json);
+    return {
+      snapshot: mergeDefaults(rows[0].payload_json),
+      etag: rows[0].ver ?? null,
+      exists: true,
+    };
   }
 
   if (hasVercelBlob()) {
@@ -131,35 +224,72 @@ async function readSnapshot(): Promise<VaultSnapshot> {
         access: "private",
         useCache: false,
       });
-      if (!result || result.statusCode !== 200 || !result.stream) {
-        return createEmptySnapshot();
+      if (!result) {
+        return { snapshot: createEmptySnapshot(), etag: null, exists: false };
+      }
+      if (result.statusCode !== 200 || !result.stream) {
+        throw new Error(`Unexpected Vercel Blob status (${result.statusCode}) while reading vault.`);
       }
       const sealed = (await new Response(result.stream).text()).trim();
-      if (!sealed) return createEmptySnapshot();
+      if (!sealed) {
+        throw new Error("Vercel Blob vault payload is empty; refusing to reset vault.");
+      }
       const jsonText = decryptSecret(sealed, "vdl-admin-vault-v1");
-      return mergeDefaults(JSON.parse(jsonText) as Partial<VaultSnapshot>);
-    } catch {
-      return createEmptySnapshot();
+      return {
+        snapshot: mergeDefaults(JSON.parse(jsonText) as Partial<VaultSnapshot>),
+        etag: result.blob?.etag ?? null,
+        exists: true,
+      };
+    } catch (err) {
+      if (isNotFoundError(err)) {
+        return { snapshot: createEmptySnapshot(), etag: null, exists: false };
+      }
+      throw err;
     }
   }
 
   // Encrypted local file store (AES-256-GCM)
   if (!fs.existsSync(VAULT_FILE)) {
-    return createEmptySnapshot();
+    return { snapshot: createEmptySnapshot(), etag: null, exists: false };
   }
-  try {
-    const sealed = fs.readFileSync(VAULT_FILE, "utf8").trim();
-    const jsonText = decryptSecret(sealed, "vdl-admin-vault-v1");
-    return mergeDefaults(JSON.parse(jsonText) as Partial<VaultSnapshot>);
-  } catch {
-    return createEmptySnapshot();
+  const sealed = fs.readFileSync(VAULT_FILE, "utf8").trim();
+  if (!sealed) {
+    throw new Error("Local encrypted vault file is empty; refusing to overwrite.");
   }
+  const jsonText = decryptSecret(sealed, "vdl-admin-vault-v1");
+  return {
+    snapshot: mergeDefaults(JSON.parse(jsonText) as Partial<VaultSnapshot>),
+    etag: null,
+    exists: true,
+  };
+}
+
+let activeMutationMeta: { etag: string | null; exists: boolean } | null = null;
+
+async function readSnapshot(): Promise<VaultSnapshot> {
+  const meta = await readSnapshotWithMeta();
+  activeMutationMeta = { etag: meta.etag, exists: meta.exists };
+  return meta.snapshot;
 }
 
 async function writeSnapshot(snapshot: VaultSnapshot): Promise<void> {
   const sql = getSql();
   if (sql) {
     await ensurePostgresSchema();
+    const meta = activeMutationMeta;
+    if (meta?.exists && meta.etag) {
+      const updated = (await sql`
+        UPDATE vdl_kv_state
+        SET payload_json = ${JSON.stringify(snapshot)}::jsonb, updated_at = NOW()
+        WHERE state_key = 'root_snapshot_v1'
+          AND to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') = ${meta.etag}
+        RETURNING state_key
+      `) as Array<{ state_key: string }>;
+      if (updated.length === 0) {
+        throw new PgPreconditionFailedError();
+      }
+      return;
+    }
     await sql`
       INSERT INTO vdl_kv_state (state_key, payload_json, updated_at)
       VALUES ('root_snapshot_v1', ${JSON.stringify(snapshot)}::jsonb, NOW())
@@ -172,12 +302,30 @@ async function writeSnapshot(snapshot: VaultSnapshot): Promise<void> {
   const sealed = encryptSecret(JSON.stringify(snapshot), "vdl-admin-vault-v1");
 
   if (hasVercelBlob()) {
-    await putBlob(BLOB_VAULT_PATHNAME, sealed, {
-      access: "private",
-      addRandomSuffix: false,
-      allowOverwrite: true,
-      contentType: "text/plain; charset=utf-8",
-    });
+    const meta = activeMutationMeta;
+    if (meta && meta.exists && meta.etag) {
+      await putBlob(BLOB_VAULT_PATHNAME, sealed, {
+        access: "private",
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        ifMatch: meta.etag,
+        contentType: "text/plain; charset=utf-8",
+      });
+    } else if (meta && !meta.exists) {
+      await putBlob(BLOB_VAULT_PATHNAME, sealed, {
+        access: "private",
+        addRandomSuffix: false,
+        allowOverwrite: false,
+        contentType: "text/plain; charset=utf-8",
+      });
+    } else {
+      await putBlob(BLOB_VAULT_PATHNAME, sealed, {
+        access: "private",
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        contentType: "text/plain; charset=utf-8",
+      });
+    }
     return;
   }
 
@@ -245,8 +393,10 @@ function appendAuditInPlace(
   }
 }
 
-export function getStorageMode(): "neon-postgres" | "encrypted-local-vault" {
-  return process.env.DATABASE_URL?.trim() ? "neon-postgres" : "encrypted-local-vault";
+export function getStorageMode(): "neon-postgres" | "vercel-blob" | "encrypted-local-vault" {
+  if (process.env.DATABASE_URL?.trim()) return "neon-postgres";
+  if (hasVercelBlob()) return "vercel-blob";
+  return "encrypted-local-vault";
 }
 
 // ============================================================================
@@ -513,7 +663,7 @@ export async function mutateSubscription(
         next.status = "ACTIVE";
         next.amountUsdCents = 0;
         next.autoRenew = false;
-        next.expiresAtMs = now + 3650 * 24 * 60 * 60 * 1000;
+        next.expiresAtMs = null;
         next.canceledAtMs = null;
         next.cancelReason = "";
         auditSummary = `تحويل ${current.userIdentifier} إلى منحة مجانية VIP عبر الإدارة`;
@@ -644,15 +794,16 @@ export async function revokeCompGrant(
   });
 }
 
-export async function resolveClientDeviceEntitlement(installIdHash: string): Promise<{
+export function resolveDeviceEntitlementFromSnapshot(
+  snap: VaultSnapshot,
+  installIdHash: string
+): {
   vipGrant: FreeCompGrant | null;
   revokedRecord: { reason: string; revokedAtMs: number } | null;
-}> {
+} {
   if (!installIdHash) return { vipGrant: null, revokedRecord: null };
-  const snap = await readSnapshot();
   const now = Date.now();
 
-  // 1. Check active non-expired VIP Free Comp grant bound to this device
   const activeComp = snap.comps.find(
     (c) =>
       c.active &&
@@ -663,14 +814,18 @@ export async function resolveClientDeviceEntitlement(installIdHash: string): Pro
     return { vipGrant: activeComp, revokedRecord: null };
   }
 
-  // 2. Check active VIP subscription converted in subscriptions table
-  const activeVipSub = snap.subscriptions.find(
-    (s) =>
-      s.provider === "VIP_COMP" &&
-      s.status === "ACTIVE" &&
-      deviceIdentifiersMatch(s.installIdHash, installIdHash) &&
-      (s.expiresAtMs == null || s.expiresAtMs > now)
-  );
+  const activeDeviceSubs = snap.subscriptions
+    .filter(
+      (s) =>
+        (s.status === "ACTIVE" || s.status === "TRIALING") &&
+        deviceIdentifiersMatch(s.installIdHash, installIdHash) &&
+        (s.expiresAtMs == null || s.expiresAtMs > now)
+    )
+    .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+
+  const latestActiveSub = activeDeviceSubs[0] ?? null;
+
+  const activeVipSub = activeDeviceSubs.find((s) => s.provider === "VIP_COMP");
   if (activeVipSub) {
     return {
       vipGrant: {
@@ -693,26 +848,65 @@ export async function resolveClientDeviceEntitlement(installIdHash: string): Pro
     };
   }
 
-  // 3. Check explicit revocation on this device
-  const revokedSub = snap.subscriptions.find(
-    (s) =>
-      (s.status === "REVOKED" || s.status === "REFUNDED") &&
-      deviceIdentifiersMatch(s.installIdHash, installIdHash)
-  );
-  if (revokedSub) {
+  if (latestActiveSub && latestActiveSub.channel === "DIRECT") {
+    const isPlus =
+      latestActiveSub.productId === "vdownloader_plus_monthly" ||
+      latestActiveSub.productId === "vdownloader_plus_yearly";
+    return {
+      vipGrant: {
+        id: latestActiveSub.id,
+        recipientName: latestActiveSub.userIdentifier,
+        recipientEmail: "",
+        installIdHash: latestActiveSub.installIdHash,
+        scope: "ALL_PRO_FEATURES",
+        allowedFeatures: [],
+        grantType: latestActiveSub.expiresAtMs == null ? "FOREVER_VIP" : "TIME_LIMITED",
+        expiresAtMs: latestActiveSub.expiresAtMs,
+        signedLicenseKey: "",
+        active: true,
+        revokedAtMs: null,
+        reason: isPlus ? "PLUS" : "PRO",
+        createdBy: "billing",
+        createdAtMs: latestActiveSub.startedAtMs,
+      },
+      revokedRecord: null,
+    };
+  }
+
+  const latestRevokedSub = snap.subscriptions
+    .filter(
+      (s) =>
+        (s.status === "REVOKED" || s.status === "REFUNDED") &&
+        deviceIdentifiersMatch(s.installIdHash, installIdHash)
+    )
+    .sort((a, b) => (b.canceledAtMs || b.updatedAtMs) - (a.canceledAtMs || a.updatedAtMs))[0];
+
+  if (
+    latestRevokedSub &&
+    (!latestActiveSub ||
+      (latestRevokedSub.canceledAtMs || latestRevokedSub.updatedAtMs) > latestActiveSub.updatedAtMs)
+  ) {
     return {
       vipGrant: null,
       revokedRecord: {
-        reason: revokedSub.cancelReason || "Subscription revoked by administrator",
-        revokedAtMs: revokedSub.canceledAtMs || revokedSub.updatedAtMs,
+        reason: latestRevokedSub.cancelReason || "Subscription revoked by administrator",
+        revokedAtMs: latestRevokedSub.canceledAtMs || latestRevokedSub.updatedAtMs,
       },
     };
   }
 
-  const revokedComp = snap.comps.find(
-    (c) => !c.active && c.revokedAtMs != null && deviceIdentifiersMatch(c.installIdHash, installIdHash)
-  );
-  if (revokedComp) {
+  const revokedComp = snap.comps
+    .filter(
+      (c) =>
+        !c.active &&
+        c.revokedAtMs != null &&
+        deviceIdentifiersMatch(c.installIdHash, installIdHash)
+    )
+    .sort((a, b) => (b.revokedAtMs ?? 0) - (a.revokedAtMs ?? 0))[0];
+  if (
+    revokedComp &&
+    (!latestActiveSub || (revokedComp.revokedAtMs ?? 0) > latestActiveSub.updatedAtMs)
+  ) {
     return {
       vipGrant: null,
       revokedRecord: {
@@ -723,6 +917,67 @@ export async function resolveClientDeviceEntitlement(installIdHash: string): Pro
   }
 
   return { vipGrant: null, revokedRecord: null };
+}
+
+export async function resolveClientDeviceEntitlement(installIdHash: string): Promise<{
+  vipGrant: FreeCompGrant | null;
+  revokedRecord: { reason: string; revokedAtMs: number } | null;
+}> {
+  if (!installIdHash) return { vipGrant: null, revokedRecord: null };
+  const snap = await readSnapshot();
+  return resolveDeviceEntitlementFromSnapshot(snap, installIdHash);
+}
+
+export async function getClientSyncBundle(installIdHash: string): Promise<{
+  policy: RemoteControlPolicy;
+  entitlement: {
+    vipGrant: FreeCompGrant | null;
+    revokedRecord: { reason: string; revokedAtMs: number } | null;
+  };
+}> {
+  const snap = await readSnapshot();
+  return {
+    policy: snap.policy,
+    entitlement: resolveDeviceEntitlementFromSnapshot(snap, installIdHash),
+  };
+}
+
+export async function getClientVerifyBundle(
+  tokenHash: string,
+  installIdHash?: string
+): Promise<{
+  existingSub: SubscriptionRecord | null;
+  deviceEntitlement: {
+    vipGrant: FreeCompGrant | null;
+    revokedRecord: { reason: string; revokedAtMs: number } | null;
+  };
+  policy: RemoteControlPolicy;
+  providers: PaymentProvidersVault;
+}> {
+  const snap = await readSnapshot();
+  return {
+    existingSub: tokenHash
+      ? snap.subscriptions.find((s) => s.purchaseTokenHash === tokenHash) ?? null
+      : null,
+    deviceEntitlement: installIdHash
+      ? resolveDeviceEntitlementFromSnapshot(snap, installIdHash)
+      : { vipGrant: null, revokedRecord: null },
+    policy: snap.policy,
+    providers: snap.providers,
+  };
+}
+
+export async function getReportsDataBundle(): Promise<{
+  subscriptions: SubscriptionRecord[];
+  comps: FreeCompGrant[];
+  manualPayments: ManualPaymentRequest[];
+}> {
+  const snap = await readSnapshot();
+  return {
+    subscriptions: [...snap.subscriptions].sort((a, b) => b.updatedAtMs - a.updatedAtMs),
+    comps: [...snap.comps].sort((a, b) => b.createdAtMs - a.createdAtMs),
+    manualPayments: [...snap.manualPayments].sort((a, b) => b.createdAtMs - a.createdAtMs),
+  };
 }
 
 // ============================================================================
@@ -996,6 +1251,9 @@ export async function reviewManualPaymentRequest(
     const idx = snap.manualPayments.findIndex((p) => p.id === id);
     if (idx < 0) return null;
     const req = snap.manualPayments[idx];
+    if (req.status !== "PENDING") {
+      throw new ManualPaymentConflictError("تمت مراجعة طلب الدفع هذا مسبقاً ولا يمكن تكرار الإجراء.");
+    }
     const now = Date.now();
 
     if (decision === "REJECT") {
@@ -1098,38 +1356,65 @@ export interface MaskedPlatformHostingConfig {
   updatedAtMs: number;
 }
 
-export async function getMaskedPlatformHostingConfig(): Promise<MaskedPlatformHostingConfig> {
+function safeDecryptPlatformSecret(enc: string): string {
+  if (!enc) return "";
+  try {
+    return decryptSecret(enc, PLATFORM_AAD);
+  } catch {
+    return "";
+  }
+}
+
+export async function getPlatformHostingBundle() {
   const snap = await readSnapshot();
   const cfg = snap.platformHosting;
   const envToken = process.env.VERCEL_TOKEN?.trim() || "";
   const envHook = process.env.VERCEL_DEPLOY_HOOK_URL?.trim() || "";
-  const vaultToken = cfg.vercelTokenEnc ? decryptSecret(cfg.vercelTokenEnc, PLATFORM_AAD) : "";
-  const vaultHook = cfg.vercelDeployHookUrlEnc
-    ? decryptSecret(cfg.vercelDeployHookUrlEnc, PLATFORM_AAD)
-    : "";
+  const vaultToken = safeDecryptPlatformSecret(cfg.vercelTokenEnc);
+  const vaultHook = safeDecryptPlatformSecret(cfg.vercelDeployHookUrlEnc);
   const effectiveToken = vaultToken || envToken;
   const effectiveHook = vaultHook || envHook;
+  const productionBaseUrl =
+    cfg.productionBaseUrl ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : process.env.VERCEL_URL
+        ? `https://${process.env.VERCEL_URL}`
+        : "");
+  const projectId = cfg.vercelProjectId || process.env.VERCEL_PROJECT_ID?.trim() || "";
+  const teamId = cfg.vercelTeamId || process.env.VERCEL_ORG_ID?.trim() || "";
 
-  return {
+  const config: MaskedPlatformHostingConfig = {
     activeProvider: cfg.activeProvider,
     standbyProvider: cfg.standbyProvider,
-    vercelProjectId: cfg.vercelProjectId || process.env.VERCEL_PROJECT_ID?.trim() || "",
-    vercelTeamId: cfg.vercelTeamId || process.env.VERCEL_ORG_ID?.trim() || "",
+    vercelProjectId: projectId,
+    vercelTeamId: teamId,
     hasVercelToken: Boolean(effectiveToken),
-    vercelTokenMasked: effectiveToken ? maskSecret(effectiveToken).preview : "",
+    vercelTokenMasked: effectiveToken ? maskSecret(effectiveToken, false).preview : "",
     hasDeployHook: Boolean(effectiveHook),
-    deployHookMasked: effectiveHook ? maskSecret(effectiveHook).preview : "",
-    productionBaseUrl:
-      cfg.productionBaseUrl ||
-      (process.env.VERCEL_PROJECT_PRODUCTION_URL
-        ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-        : process.env.VERCEL_URL
-          ? `https://${process.env.VERCEL_URL}`
-          : ""),
+    deployHookMasked: effectiveHook ? maskSecret(effectiveHook, false).preview : "",
+    productionBaseUrl,
     standbyApiBaseUrl: cfg.standbyApiBaseUrl,
     autoSyncOnDeploy: cfg.autoSyncOnDeploy,
     updatedAtMs: cfg.updatedAtMs,
   };
+
+  return {
+    config,
+    credentials: {
+      projectId,
+      teamId,
+      token: effectiveToken,
+      deployHookUrl: effectiveHook,
+      productionBaseUrl,
+    },
+    hasPasswordOverride: Boolean(snap.security.passwordHashOverride),
+  };
+}
+
+export async function getMaskedPlatformHostingConfig(): Promise<MaskedPlatformHostingConfig> {
+  const { config } = await getPlatformHostingBundle();
+  return config;
 }
 
 export async function getServerVercelCredentials(): Promise<{
@@ -1139,27 +1424,8 @@ export async function getServerVercelCredentials(): Promise<{
   deployHookUrl: string;
   productionBaseUrl: string;
 }> {
-  const snap = await readSnapshot();
-  const cfg = snap.platformHosting;
-  const token =
-    (cfg.vercelTokenEnc ? decryptSecret(cfg.vercelTokenEnc, PLATFORM_AAD) : "") ||
-    process.env.VERCEL_TOKEN?.trim() ||
-    "";
-  const deployHookUrl =
-    (cfg.vercelDeployHookUrlEnc ? decryptSecret(cfg.vercelDeployHookUrlEnc, PLATFORM_AAD) : "") ||
-    process.env.VERCEL_DEPLOY_HOOK_URL?.trim() ||
-    "";
-  return {
-    projectId: cfg.vercelProjectId || process.env.VERCEL_PROJECT_ID?.trim() || "",
-    teamId: cfg.vercelTeamId || process.env.VERCEL_ORG_ID?.trim() || "",
-    token,
-    deployHookUrl,
-    productionBaseUrl:
-      cfg.productionBaseUrl ||
-      (process.env.VERCEL_PROJECT_PRODUCTION_URL
-        ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-        : ""),
-  };
+  const { credentials } = await getPlatformHostingBundle();
+  return credentials;
 }
 
 export async function updatePlatformHostingConfig(

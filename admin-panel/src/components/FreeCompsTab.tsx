@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Gift, Copy, Check, Ban, Sparkles, KeyRound } from "lucide-react";
+import { Gift, Copy, Check, Ban, Sparkles, KeyRound, AlertTriangle } from "lucide-react";
 import {
   ALL_PRO_FEATURES,
   PRO_FEATURE_LABELS_AR,
@@ -28,6 +28,7 @@ export function FreeCompsTab({ comps, onChanged }: FreeCompsTabProps) {
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [latestKey, setLatestKey] = useState("");
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   function toggleFeature(f: ProFeature) {
     setSelectedFeatures((prev) =>
@@ -37,6 +38,11 @@ export function FreeCompsTab({ comps, onChanged }: FreeCompsTabProps) {
 
   async function handleGrant(e: React.FormEvent) {
     e.preventDefault();
+    setFeedback(null);
+    if (scope === "CUSTOM_FEATURES" && selectedFeatures.length === 0) {
+      setFeedback({ ok: false, text: "اختر ميزة واحدة على الأقل عند تحديد نطاق الميزات المخصّصة" });
+      return;
+    }
     setBusy(true);
     setLatestKey("");
     try {
@@ -54,15 +60,20 @@ export function FreeCompsTab({ comps, onChanged }: FreeCompsTabProps) {
           reason,
         }),
       });
-      const data = (await res.json()) as { grant?: FreeCompGrant };
+      const data = (await res.json()) as { grant?: FreeCompGrant; error?: string };
       if (res.ok && data.grant) {
         setLatestKey(data.grant.signedLicenseKey);
         setRecipientName("");
         setRecipientEmail("");
         setInstallIdHash("");
         setReason("");
+        setFeedback({ ok: true, text: "تم إصدار المنحة المجانية وتوقيع المفتاح بنجاح" });
         onChanged();
+      } else {
+        setFeedback({ ok: false, text: data.error || "تعذر إصدار المنحة المجانية" });
       }
+    } catch {
+      setFeedback({ ok: false, text: "خطأ اتصال بالخادم" });
     } finally {
       setBusy(false);
     }
@@ -70,13 +81,22 @@ export function FreeCompsTab({ comps, onChanged }: FreeCompsTabProps) {
 
   async function handleRevoke(id: string) {
     setBusy(true);
+    setFeedback(null);
     try {
-      await fetch(`/api/admin/comps/${id}`, {
+      const res = await fetch(`/api/admin/comps/${id}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reason: "تم إلغاء المنحة المجانية من الإدارة" }),
       });
-      onChanged();
+      const data = (await res.json()) as { error?: string };
+      if (res.ok) {
+        setFeedback({ ok: true, text: "تم إلغاء المنحة المجانية فوراً" });
+        onChanged();
+      } else {
+        setFeedback({ ok: false, text: data.error || "تعذر إلغاء المنحة" });
+      }
+    } catch {
+      setFeedback({ ok: false, text: "خطأ اتصال بالخادم" });
     } finally {
       setBusy(false);
     }
@@ -169,7 +189,7 @@ export function FreeCompsTab({ comps, onChanged }: FreeCompsTabProps) {
               onChange={(e) => setScope(e.target.value as CompScope)}
               className="w-full glass-input rounded-xl px-3.5 py-2.5 text-xs"
             >
-              <option value="ALL_PRO_FEATURES">فتح جميع ميزات V-Downloader Pro</option>
+              <option value="ALL_PRO_FEATURES">فتح جميع ميزات V-Media Pro</option>
               <option value="CUSTOM_FEATURES">تحديد ميزات مخصّصة فقط</option>
             </select>
           </div>
@@ -209,13 +229,26 @@ export function FreeCompsTab({ comps, onChanged }: FreeCompsTabProps) {
           />
           <button
             type="submit"
-            disabled={busy}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold px-5 py-2.5 text-xs transition cursor-pointer"
+            disabled={busy || (scope === "CUSTOM_FEATURES" && selectedFeatures.length === 0)}
+            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-extrabold px-5 py-2.5 text-xs transition cursor-pointer"
           >
             <Sparkles className="w-4 h-4" />
             إصدار المنحة المجانية وتوقيع المفتاح
           </button>
         </div>
+
+        {feedback && (
+          <div
+            className={`rounded-xl px-4 py-2.5 text-xs flex items-center gap-2 border ${
+              feedback.ok
+                ? "bg-emerald-500/15 border-emerald-400/30 text-emerald-200"
+                : "bg-rose-500/15 border-rose-400/35 text-rose-200"
+            }`}
+          >
+            {!feedback.ok && <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />}
+            <span>{feedback.text}</span>
+          </div>
+        )}
 
         {latestKey && (
           <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/35 p-4 space-y-2">
@@ -285,15 +318,22 @@ export function FreeCompsTab({ comps, onChanged }: FreeCompsTabProps) {
                       </div>
                     </td>
                     <td className="py-3.5 px-4">
-                      <span
-                        className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold border ${
-                          c.active
-                            ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"
-                            : "bg-rose-500/15 text-rose-300 border-rose-400/30"
-                        }`}
-                      >
-                        {c.active ? "نشط مجاناً" : "ملغي"}
-                      </span>
+                      {(() => {
+                        const isExpired = c.active && c.expiresAtMs != null && c.expiresAtMs <= Date.now();
+                        return (
+                          <span
+                            className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                              !c.active
+                                ? "bg-rose-500/15 text-rose-300 border-rose-400/30"
+                                : isExpired
+                                  ? "bg-slate-700/40 text-slate-300 border-slate-500/40"
+                                  : "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"
+                            }`}
+                          >
+                            {!c.active ? "ملغي" : isExpired ? "منتهي الصلاحية" : "نشط مجاناً"}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-2">

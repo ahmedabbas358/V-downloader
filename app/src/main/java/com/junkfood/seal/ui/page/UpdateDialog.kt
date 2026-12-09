@@ -377,8 +377,9 @@ fun ReleaseNotesView(releaseNote: String, latestVersionTag: String = "") {
                 .map { it.trim() }
                 .filter { line ->
                     val l = line.removePrefix(">").trim()
-                    !(l.startsWith("🚀") && l.contains("V-Downloader", ignoreCase = true)) &&
+                    !(l.startsWith("🚀") && (l.contains("V-Downloader", ignoreCase = true) || l.contains("V-Media", ignoreCase = true))) &&
                         !l.equals("V-Downloader", ignoreCase = true) &&
+                        !l.equals("V-Media Pro", ignoreCase = true) &&
                         !(latestVersionTag.isNotEmpty() &&
                             l.equals(latestVersionTag, ignoreCase = true))
                 }
@@ -439,7 +440,7 @@ fun UpdateDialogImpl(
         remember(title, release) {
             val raw = release?.name ?: title
             // Clean out the version tag prefix if title contains extra details
-            raw.replace(Regex("""^🚀?\s*V-Downloader\s*v?\d+\.\d+(\.\d+)?\s*(-|—)?\s*"""), "")
+            raw.replace(Regex("""^🚀?\s*(?:V-Downloader|V-Media\s+Pro)\s*v?\d+\.\d+(\.\d+)?\s*(-|—)?\s*"""), "")
                 .trim()
         }
 
@@ -657,7 +658,7 @@ private fun Preview() {
         onDismissRequest = { b = false },
         release =
             UpdateUtil.Release(
-                name = "🚀 V-Downloader v3.0.8 استقرار التشغيل والإنتاج",
+                name = "🚀 V-Media Pro v3.0.8 استقرار التشغيل والإنتاج",
                 tagName = "v3.0.8",
                 body =
                     """> 🔥 **أبرز التحديثات في v3.0.8 | What's New:**

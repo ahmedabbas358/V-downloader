@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -24,9 +25,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import coil.imageLoader
@@ -118,8 +121,8 @@ object AmbientColorExtractor {
 
     private fun normalizeGlowArgb(rawArgb: Int, isDarkTheme: Boolean): Int {
         val hct = Hct.fromInt(rawArgb)
-        val targetTone = if (isDarkTheme) hct.tone.coerceIn(48.0, 68.0) else hct.tone.coerceIn(72.0, 86.0)
-        val targetChroma = hct.chroma.coerceIn(22.0, 56.0)
+        val targetTone = if (isDarkTheme) hct.tone.coerceIn(48.0, 68.0) else hct.tone.coerceIn(54.0, 72.0)
+        val targetChroma = if (isDarkTheme) hct.chroma.coerceIn(22.0, 56.0) else hct.chroma.coerceIn(28.0, 58.0)
         return Hct.from(hct.hue, targetChroma, targetTone).toInt()
     }
 
@@ -137,23 +140,29 @@ object AmbientColorExtractor {
         val cacheKey = "$modelKey|$isDarkTheme|${posBucket ?: "static"}"
         colorCache.get(cacheKey)?.let { return it }
 
-        val bitmap = withContext(Dispatchers.IO) {
+        val (bitmap, isOwned) = withContext(Dispatchers.IO) {
             loadSampleBitmap(context, model, videoPositionMs)
         } ?: return fallbackArgb to fallbackArgb
 
         val pair = withContext(Dispatchers.Default) {
-            runCatching {
-                val scaled =
-                    if (bitmap.width > 40 || bitmap.height > 40) {
-                        Bitmap.createScaledBitmap(bitmap, 32, 32, true)
-                    } else {
-                        bitmap
-                    }
-                val pixels = IntArray(scaled.width * scaled.height)
-                scaled.getPixels(pixels, 0, scaled.width, 0, 0, scaled.width, scaled.height)
-                if (scaled !== bitmap) scaled.recycle()
-                extractDominantAmbientPairFromPixels(pixels, isDarkTheme, fallbackArgb)
-            }.getOrDefault(fallbackArgb to fallbackArgb)
+            try {
+                runCatching {
+                    val scaled =
+                        if (bitmap.width > 40 || bitmap.height > 40) {
+                            Bitmap.createScaledBitmap(bitmap, 32, 32, true)
+                        } else {
+                            bitmap
+                        }
+                    val pixels = IntArray(scaled.width * scaled.height)
+                    scaled.getPixels(pixels, 0, scaled.width, 0, 0, scaled.width, scaled.height)
+                    if (scaled !== bitmap) scaled.recycle()
+                    extractDominantAmbientPairFromPixels(pixels, isDarkTheme, fallbackArgb)
+                }.getOrDefault(fallbackArgb to fallbackArgb)
+            } finally {
+                if (isOwned && !bitmap.isRecycled) {
+                    runCatching { bitmap.recycle() }
+                }
+            }
         }
 
         colorCache.put(cacheKey, pair)
@@ -164,9 +173,9 @@ object AmbientColorExtractor {
         context: Context,
         model: Any,
         videoPositionMs: Long?,
-    ): Bitmap? {
+    ): Pair<Bitmap, Boolean>? {
         if (model is String && (model.startsWith("/") || model.startsWith("content://") || model.startsWith("file://"))) {
-            extractLocalMediaBitmap(context, model, videoPositionMs)?.let { return it }
+            extractLocalMediaBitmap(context, model, videoPositionMs)?.let { return it to true }
         }
         return runCatching {
             val request = ImageRequest.Builder(context)
@@ -176,7 +185,7 @@ object AmbientColorExtractor {
                 .allowHardware(false)
                 .build()
             val result = context.imageLoader.execute(request) as? SuccessResult
-            (result?.drawable as? BitmapDrawable)?.bitmap
+            (result?.drawable as? BitmapDrawable)?.bitmap?.let { it to false }
         }.getOrNull()
     }
 
@@ -196,10 +205,20 @@ object AmbientColorExtractor {
             }
             val embedded = retriever.embeddedPicture
             if (embedded != null) {
-                android.graphics.BitmapFactory.decodeByteArray(embedded, 0, embedded.size)
+                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+                android.graphics.BitmapFactory.decodeByteArray(embedded, 0, embedded.size, opts)
             } else {
                 val timeUs = (videoPositionMs ?: 1500L).coerceAtLeast(0L) * 1000L
-                retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    retriever.getScaledFrameAtTime(
+                        timeUs,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                        64,
+                        64,
+                    )
+                } else {
+                    retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                }
             }
         } catch (_: Throwable) {
             null
@@ -329,12 +348,41 @@ fun CinematicAmbientBackdrop(
     enabled: Boolean = LocalAmbientLighting.current,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val isDark = LocalDarkTheme.current.isDarkTheme()
-    val intensityScale = LocalAmbientIntensity.current
+    val darkTheme = LocalDarkTheme.current
+    val isDark = darkTheme.isDarkTheme()
+    val isHighContrast = darkTheme.isHighContrastModeEnabled
+    val oledScale = if (isDark && isHighContrast) 0.62f else 1f
+    val intensityScale = LocalAmbientIntensity.current * oledScale
     val colorScheme = MaterialTheme.colorScheme
-    val primaryGlow = colorScheme.primary
-    val tertiaryGlow = colorScheme.tertiary
-    val secondaryGlow = colorScheme.secondary
+
+    // Sanitize achromatic/black-on-white themes (e.g. YouTube Light) so light blooms stay clean and luminous
+    val primaryGlow =
+        remember(colorScheme.primary, isDark) {
+            val hct = Hct.fromInt(colorScheme.primary.toArgb())
+            if (hct.chroma < 8.0) {
+                if (isDark) Color(0xFF7B9DFF) else Color(0xFF8AA8FF)
+            } else {
+                colorScheme.primary
+            }
+        }
+    val tertiaryGlow =
+        remember(colorScheme.tertiary, isDark) {
+            val hct = Hct.fromInt(colorScheme.tertiary.toArgb())
+            if (hct.chroma < 8.0) {
+                if (isDark) Color(0xFFFF5E62) else Color(0xFFFF8F8A)
+            } else {
+                colorScheme.tertiary
+            }
+        }
+    val secondaryGlow =
+        remember(colorScheme.secondary, isDark) {
+            val hct = Hct.fromInt(colorScheme.secondary.toArgb())
+            if (hct.chroma < 8.0) {
+                if (isDark) Color(0xFF56CCF2) else Color(0xFF74C2F8)
+            } else {
+                colorScheme.secondary
+            }
+        }
 
     val driftPhaseState =
         if (enabled) {
@@ -353,60 +401,66 @@ fun CinematicAmbientBackdrop(
             remember { mutableStateOf(0f) }
         }
 
-    val topAuraAlpha = ((if (isDark) 0.19f else 0.095f) * intensityScale).coerceIn(0f, 0.34f)
-    val bottomAuraAlpha = ((if (isDark) 0.145f else 0.072f) * intensityScale).coerceIn(0f, 0.28f)
-    val midWashAlpha = ((if (isDark) 0.085f else 0.05f) * intensityScale).coerceIn(0f, 0.18f)
-    val zenithWashAlpha = ((if (isDark) 0.10f else 0.055f) * intensityScale).coerceIn(0f, 0.20f)
+    val topAuraAlpha = ((if (isDark) 0.19f else 0.105f) * intensityScale).coerceIn(0f, 0.34f)
+    val bottomAuraAlpha = ((if (isDark) 0.145f else 0.08f) * intensityScale).coerceIn(0f, 0.28f)
+    val midWashAlpha = ((if (isDark) 0.085f else 0.055f) * intensityScale).coerceIn(0f, 0.18f)
+    val zenithWashAlpha = ((if (isDark) 0.10f else 0.06f) * intensityScale).coerceIn(0f, 0.20f)
 
     Box(
-        modifier = modifier.drawBehind {
-            if (!enabled || size.width <= 0f || size.height <= 0f) return@drawBehind
-            val phase = driftPhaseState.value.toDouble()
-            val driftX = (sin(phase) * 0.055).toFloat()
-            val driftY = (cos(phase) * 0.035).toFloat()
-            val maxDim = size.maxDimension
-            // Subtle cinema spotlight wash along top navigation chrome
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        primaryGlow.copy(alpha = zenithWashAlpha),
-                        Color.Transparent,
-                    ),
+        modifier = modifier.drawWithCache {
+            val maxDim = size.maxDimension.coerceAtLeast(1f)
+            val zenithBrush =
+                Brush.verticalGradient(
+                    colors = listOf(primaryGlow.copy(alpha = zenithWashAlpha), Color.Transparent),
                     endY = size.height * 0.28f,
                 )
-            )
-            drawRect(
-                brush = Brush.radialGradient(
+            val topAuraBrush =
+                Brush.radialGradient(
                     colors = listOf(
                         primaryGlow.copy(alpha = topAuraAlpha),
                         primaryGlow.copy(alpha = topAuraAlpha * 0.36f),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * (0.16f + driftX), size.height * (0.07f + driftY)),
+                    center = Offset(size.width * 0.16f, size.height * 0.07f),
                     radius = maxDim * 0.78f,
                 )
-            )
-            drawRect(
-                brush = Brush.radialGradient(
+            val bottomAuraBrush =
+                Brush.radialGradient(
                     colors = listOf(
                         tertiaryGlow.copy(alpha = bottomAuraAlpha),
                         tertiaryGlow.copy(alpha = bottomAuraAlpha * 0.32f),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * (0.86f - driftX), size.height * (0.86f - driftY)),
+                    center = Offset(size.width * 0.86f, size.height * 0.86f),
                     radius = maxDim * 0.72f,
                 )
-            )
-            drawRect(
-                brush = Brush.radialGradient(
+            val midWashBrush =
+                Brush.radialGradient(
                     colors = listOf(
                         secondaryGlow.copy(alpha = midWashAlpha),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * (0.80f + driftY), size.height * (0.24f - driftX)),
+                    center = Offset(size.width * 0.80f, size.height * 0.24f),
                     radius = maxDim * 0.58f,
                 )
-            )
+
+            onDrawBehind {
+                if (!enabled || size.width <= 0f || size.height <= 0f) return@onDrawBehind
+                val phase = driftPhaseState.value.toDouble()
+                val driftPxX = (sin(phase) * 0.055 * size.width).toFloat()
+                val driftPxY = (cos(phase) * 0.035 * size.height).toFloat()
+
+                drawRect(brush = zenithBrush)
+                withTransform({ translate(left = driftPxX, top = driftPxY) }) {
+                    drawRect(brush = topAuraBrush)
+                }
+                withTransform({ translate(left = -driftPxX, top = -driftPxY) }) {
+                    drawRect(brush = bottomAuraBrush)
+                }
+                withTransform({ translate(left = driftPxY, top = -driftPxX) }) {
+                    drawRect(brush = midWashBrush)
+                }
+            }
         },
         content = content,
     )

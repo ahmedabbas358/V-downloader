@@ -48,9 +48,13 @@ export function resetRateLimit(key: string): void {
 }
 
 export function extractClientIp(headers: Headers): string {
-  const forwarded = headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0].trim();
+  const vercelIp = headers.get("x-vercel-forwarded-for");
+  if (vercelIp) return vercelIp.split(",")[0].trim();
+  const cfIp = headers.get("cf-connecting-ip");
+  if (cfIp) return cfIp.trim();
   const realIp = headers.get("x-real-ip");
   if (realIp) return realIp.trim();
+  const forwarded = headers.get("x-forwarded-for");
+  if (forwarded) return forwarded.split(",")[0].trim();
   return "127.0.0.1";
 }

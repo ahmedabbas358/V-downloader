@@ -103,8 +103,16 @@ object OutputTemplateBuilder {
         val isAudio = isAudioDownload || (preferences.extractAudio && !isSubtitleOnly)
 
         val customCmdDir = preferences.commandDirectory.trim()
+        val defaultVideoDir =
+            runCatching { com.junkfood.seal.util.VIDEO_DIRECTORY.getString().trim() }
+                .getOrDefault("")
+                .ifBlank { App.videoDownloadDir }
+        val isGenericRootDefault =
+            customCmdDir.equals(App.videoDownloadDir.trim(), ignoreCase = true) ||
+                customCmdDir.equals(defaultVideoDir, ignoreCase = true)
         val hasDirectCustomDir =
             customCmdDir.isNotBlank() &&
+                !isGenericRootDefault &&
                 !customCmdDir.startsWith("content://", ignoreCase = true) &&
                 !preferences.sdcard &&
                 !preferences.privateDirectory

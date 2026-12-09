@@ -207,6 +207,65 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
         }
     }
 
+    private fun isStandalonePlaylistUrl(url: String): Boolean {
+        val isDirectSingleVideo =
+            url.contains("watch?v=", ignoreCase = true) ||
+                url.contains("youtu.be/", ignoreCase = true) ||
+                url.contains("/shorts/", ignoreCase = true) ||
+                url.contains("/live/", ignoreCase = true) ||
+                url.contains("/embed/", ignoreCase = true) ||
+                url.contains("/v/", ignoreCase = true)
+        return !isDirectSingleVideo &&
+            (url.contains("list=", ignoreCase = true) || url.contains("/playlist", ignoreCase = true))
+    }
+
+    private fun resolvePlaylistEntryUrl(entry: com.junkfood.seal.util.PlaylistEntry, fallbackUrl: String): String {
+        val raw = entry.url.orEmpty().trim()
+        return when {
+            raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true) -> raw
+            raw.startsWith("watch?v=", ignoreCase = true) -> "https://www.youtube.com/$raw"
+            !entry.id.isNullOrBlank() -> "https://www.youtube.com/watch?v=${entry.id}"
+            else -> fallbackUrl
+        }
+    }
+
+    private suspend fun enqueueOnMain(tasks: List<TaskFactory.TaskWithState>) {
+        if (tasks.isEmpty()) return
+        withContext(Dispatchers.Main + NonCancellable) {
+            tasks.forEach(downloader::enqueue)
+        }
+    }
+
+    private fun buildSubOnlyPrecomputedTask(
+        url: String,
+        preferences: DownloadUtil.DownloadPreferences,
+    ): TaskFactory.TaskWithState? {
+        val isSubOnly = preferences.skipDownload && preferences.downloadSubtitle
+        if (!isSubOnly || !com.junkfood.seal.download.engine.subtitle.youtube.YoutubeCompatibility.isYouTubeUrl(url)) {
+            return null
+        }
+        val videoId = com.junkfood.seal.download.engine.resilience.FileCollisionResolver.extractVideoId(url, fallbackId = "video")
+        val precomputedInfo = VideoInfo(
+            id = videoId,
+            title = preferences.newTitle.ifBlank { "Video_$videoId" },
+            webpageUrl = url,
+            originalUrl = url,
+            extractor = "Youtube",
+            extractorKey = "Youtube",
+        )
+        val task = Task(url = url, preferences = preferences)
+        val state = Task.State(
+            downloadState = Task.DownloadState.ReadyWithInfo,
+            videoInfo = precomputedInfo,
+            viewState = Task.ViewState(
+                url = url,
+                title = "[Subtitle] ${precomputedInfo.title}",
+                isSubOnly = true,
+            ),
+        )
+        return TaskFactory.TaskWithState(task, state)
+    }
+
     private fun dispatchDirectDownload(validUrls: List<String>, forceRedownload: Boolean) {
         val basePreferences = DownloadUtil.DownloadPreferences.createFromPreferences()
         val preferences =
@@ -218,7 +277,8 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
         } else if (
             FORMAT_SELECTION.getBoolean() &&
                 validUrls.size == 1 &&
-                !preferences.downloadPlaylist
+                !preferences.downloadPlaylist &&
+                !isStandalonePlaylistUrl(validUrls.first())
         ) {
             fetchFormat(
                 Action.FetchFormats(
@@ -227,9 +287,16 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                     preferences = preferences,
                 )
             )
+        } else if (FORMAT_SELECTION.getBoolean() && validUrls.size == 1 && isStandalonePlaylistUrl(validUrls.first())) {
+            val plPrefs = preferences.copy(downloadPlaylist = true)
+            fetchPlaylist(
+                Action.FetchPlaylist(
+                    url = validUrls.first(),
+                    preferences = plPrefs,
+                )
+            )
         } else {
             downloadWithPreset(validUrls, preferences)
-            hideDialog()
         }
     }
 
@@ -261,39 +328,65 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                                 }
                                 withContext(Dispatchers.Main) { dismissSheet() }
                             } else {
-                                // Default to the first video in the playlist if user didn't request a playlist
-                                val rawEntryUrl = info.entries?.firstOrNull()?.url
-                                val entryId = info.entries?.firstOrNull()?.id
-                                val firstVideoUrl = when {
-                                    rawEntryUrl?.startsWith("http://", ignoreCase = true) == true || rawEntryUrl?.startsWith("https://", ignoreCase = true) == true -> rawEntryUrl
-                                    rawEntryUrl?.startsWith("watch?v=", ignoreCase = true) == true -> "https://www.youtube.com/$rawEntryUrl"
-                                    !entryId.isNullOrEmpty() -> "https://www.youtube.com/watch?v=$entryId"
-                                    else -> url
-                                }
+                                // Probe up to first 5 valid entries in case entry #1 is deleted/private
+                                val candidateEntries =
+                                    info.entries
+                                        .orEmpty()
+                                        .filter {
+                                            val t = it.title.orEmpty().trim()
+                                            !t.equals("[Private video]", ignoreCase = true) &&
+                                                !t.equals("[Deleted video]", ignoreCase = true) &&
+                                                !it.type.equals("playlist", ignoreCase = true)
+                                        }
+                                        .take(5)
+                                val probeUrls =
+                                    candidateEntries
+                                        .map { resolvePlaylistEntryUrl(it, url) }
+                                        .ifEmpty { listOf(url) }
+                                        .distinct()
+
                                 val isAudioOnly = preferences.extractAudio
                                 val isSubOnly = preferences.skipDownload && preferences.downloadSubtitle
 
-                                DownloadUtil.fetchVideoInfoFromUrl(
-                                    url = firstVideoUrl,
-                                    taskKey = taskKey,
-                                    preferences = preferences,
-                                ).onSuccess { firstVideoInfo ->
+                                var probeSuccess: VideoInfo? = null
+                                var lastProbeErr: Throwable? = null
+                                for (probeUrl in probeUrls) {
+                                    if (!isActive) break
+                                    val res = DownloadUtil.fetchVideoInfoFromUrl(
+                                        url = probeUrl,
+                                        taskKey = taskKey,
+                                        preferences = preferences,
+                                        applyPresetFormatSelector = !preferences.skipDownload,
+                                    )
+                                    if (res.isSuccess) {
+                                        probeSuccess = res.getOrNull()
+                                        break
+                                    } else {
+                                        val th = res.exceptionOrNull()
+                                        if (th is kotlinx.coroutines.CancellationException || th is YoutubeDL.CanceledException) {
+                                            throw th
+                                        }
+                                        lastProbeErr = th
+                                    }
+                                }
+
+                                if (probeSuccess != null) {
                                     if (!isActive) return@onSuccess
                                     mSelectionStateFlow.update {
                                         SelectionState.FormatSelection(
-                                            info = firstVideoInfo,
+                                            info = probeSuccess,
                                             audioOnly = isAudioOnly,
                                             isSubtitleOnly = isSubOnly,
                                             preferences = preferences,
                                         )
                                     }
                                     withContext(Dispatchers.Main) { dismissSheet() }
-                                }.onFailure { th ->
-                                    if (!isActive || th is kotlinx.coroutines.CancellationException || th is YoutubeDL.CanceledException) {
-                                        return@onFailure
-                                    }
+                                } else if (isActive) {
                                     mSheetStateFlow.update {
-                                        SheetState.Error(action = action, throwable = th)
+                                        SheetState.Error(
+                                            action = action,
+                                            throwable = lastProbeErr ?: IllegalStateException("No playable items found in playlist"),
+                                        )
                                     }
                                 }
                             }
@@ -354,32 +447,53 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
         val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             try {
                 com.junkfood.seal.util.UpgradeManager.ensureInitialized(com.junkfood.seal.App.context)
-                DownloadUtil.fetchVideoInfoFromUrl(
-                    url = url,
-                    taskKey = taskKey,
-                    preferences = preferences,
-                )
-                    .onSuccess { info ->
-                        if (!isActive) return@onSuccess
-                        mSelectionStateFlow.update {
-                            SelectionState.FormatSelection(
-                                info = info,
-                                playlistTasks = action.playlistTasks.ifEmpty { null },
-                                audioOnly = isAudioOnly,
-                                isSubtitleOnly = isSubOnly,
-                                preferences = preferences,
-                            )
-                        }
-                        withContext(Dispatchers.Main) { dismissSheet() }
+                val probeCandidates =
+                    if (action.playlistTasks.isNotEmpty()) {
+                        action.playlistTasks.map { it.task.url }.filter { it.isNotBlank() }.take(5)
+                    } else {
+                        listOf(url)
                     }
-                    .onFailure { th ->
-                        if (!isActive || th is kotlinx.coroutines.CancellationException || th is YoutubeDL.CanceledException) {
-                            return@onFailure
+                var fetchedInfo: VideoInfo? = null
+                var lastErr: Throwable? = null
+                for (probeUrl in probeCandidates) {
+                    if (!isActive) break
+                    val res = DownloadUtil.fetchVideoInfoFromUrl(
+                        url = probeUrl,
+                        taskKey = taskKey,
+                        preferences = preferences,
+                        applyPresetFormatSelector = !preferences.skipDownload,
+                    )
+                    if (res.isSuccess) {
+                        fetchedInfo = res.getOrNull()
+                        break
+                    } else {
+                        val th = res.exceptionOrNull()
+                        if (th is kotlinx.coroutines.CancellationException || th is YoutubeDL.CanceledException) {
+                            throw th
                         }
-                        mSheetStateFlow.update {
-                            SheetState.Error(action = action, throwable = th)
-                        }
+                        lastErr = th
                     }
+                }
+                if (!isActive) return@launch
+                if (fetchedInfo != null) {
+                    mSelectionStateFlow.update {
+                        SelectionState.FormatSelection(
+                            info = fetchedInfo,
+                            playlistTasks = action.playlistTasks.ifEmpty { null },
+                            audioOnly = isAudioOnly,
+                            isSubtitleOnly = isSubOnly,
+                            preferences = preferences,
+                        )
+                    }
+                    withContext(Dispatchers.Main) { dismissSheet() }
+                } else {
+                    mSheetStateFlow.update {
+                        SheetState.Error(
+                            action = action,
+                            throwable = lastErr ?: IllegalStateException("Failed to fetch format info"),
+                        )
+                    }
+                }
             } catch (th: Throwable) {
                 if (!isActive || th is kotlinx.coroutines.CancellationException || th is YoutubeDL.CanceledException) {
                     return@launch
@@ -432,40 +546,62 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
 
                 if (!isActive) return@launch
 
-                val fetchUrl = effectiveTasks.firstOrNull()?.task?.url?.takeIf { it.isNotBlank() } ?: url
-                val isDirectWatchUrl = fetchUrl.contains("watch?v=", ignoreCase = true) ||
-                        fetchUrl.contains("youtu.be/", ignoreCase = true) ||
-                        fetchUrl.contains("/shorts/", ignoreCase = true)
-                val fetchIndex = if (!isDirectWatchUrl && (fetchUrl.contains("list=", ignoreCase = true) || fetchUrl.contains("/playlist", ignoreCase = true))) 1 else null
+                val candidateProbeUrls =
+                    if (effectiveTasks.isNotEmpty()) {
+                        effectiveTasks.map { it.task.url }.filter { it.isNotBlank() }.take(5)
+                    } else {
+                        listOf(url)
+                    }
 
-                DownloadUtil.fetchVideoInfoFromUrl(
-                    url = fetchUrl,
-                    playlistIndex = fetchIndex,
-                    taskKey = taskKey,
-                    preferences = preferences,
-                )
-                    .onSuccess { info ->
-                        if (!isActive) return@onSuccess
-                        mSelectionStateFlow.update {
-                            SelectionState.FormatSelection(
-                                info = info,
-                                playlistTasks = effectiveTasks.ifEmpty { null },
-                                audioOnly = preferences.extractAudio,
-                                isSubtitleOnly = preferences.skipDownload && preferences.downloadSubtitle,
-                                preferences = preferences,
-                            )
+                var fetchedInfo: VideoInfo? = null
+                var lastErr: Throwable? = null
+                for (probeUrl in candidateProbeUrls) {
+                    if (!isActive) break
+                    val isDirectWatchUrl = probeUrl.contains("watch?v=", ignoreCase = true) ||
+                        probeUrl.contains("youtu.be/", ignoreCase = true) ||
+                        probeUrl.contains("/shorts/", ignoreCase = true) ||
+                        probeUrl.contains("/live/", ignoreCase = true) ||
+                        probeUrl.contains("/embed/", ignoreCase = true)
+                    val fetchIndex = if (!isDirectWatchUrl && (probeUrl.contains("list=", ignoreCase = true) || probeUrl.contains("/playlist", ignoreCase = true))) 1 else null
+                    val res = DownloadUtil.fetchVideoInfoFromUrl(
+                        url = probeUrl,
+                        playlistIndex = fetchIndex,
+                        taskKey = taskKey,
+                        preferences = preferences,
+                        applyPresetFormatSelector = !preferences.skipDownload,
+                    )
+                    if (res.isSuccess) {
+                        fetchedInfo = res.getOrNull()
+                        break
+                    } else {
+                        val th = res.exceptionOrNull()
+                        if (th is kotlinx.coroutines.CancellationException || th is YoutubeDL.CanceledException) {
+                            throw th
                         }
-                        withContext(Dispatchers.Main) { dismissSheet() }
+                        lastErr = th
                     }
-                    .onFailure { th ->
-                        if (!isActive || th is kotlinx.coroutines.CancellationException || th is YoutubeDL.CanceledException) {
-                            return@onFailure
-                        }
-                        Log.e(TAG, "fetchPlaylistSubtitleFormats failed", th)
-                        mSheetStateFlow.update {
-                            SheetState.Error(action = action, throwable = th)
-                        }
+                }
+
+                if (!isActive) return@launch
+                if (fetchedInfo != null) {
+                    mSelectionStateFlow.update {
+                        SelectionState.FormatSelection(
+                            info = fetchedInfo,
+                            playlistTasks = effectiveTasks.ifEmpty { null },
+                            audioOnly = preferences.extractAudio,
+                            isSubtitleOnly = preferences.skipDownload && preferences.downloadSubtitle,
+                            preferences = preferences,
+                        )
                     }
+                    withContext(Dispatchers.Main) { dismissSheet() }
+                } else {
+                    mSheetStateFlow.update {
+                        SheetState.Error(
+                            action = action,
+                            throwable = lastErr ?: IllegalStateException("Failed to fetch subtitle formats"),
+                        )
+                    }
+                }
             } catch (th: Throwable) {
                 if (!isActive || th is kotlinx.coroutines.CancellationException || th is YoutubeDL.CanceledException) {
                     return@launch
@@ -490,56 +626,131 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
         urlList: List<String>,
         preferences: DownloadUtil.DownloadPreferences,
     ) {
-        val validUrls = sanitizeUrls(urlList).filter { isValidUrl(it) }
-        validUrls.forEach { url ->
-            val isPlaylistUrl = preferences.downloadPlaylist || ((url.contains("list=", ignoreCase = true) || url.contains("/playlist", ignoreCase = true)) && !url.contains("watch?v=", ignoreCase = true) && !url.contains("youtu.be/", ignoreCase = true))
-            if (isPlaylistUrl) {
-                val taskKey = "FetchAndDownload_$url"
-                if (activeJobs.containsKey(taskKey)) return@forEach
+        val validUrls = sanitizeUrls(urlList, notifyIfTruncated = true).filter { isValidUrl(it) }
+        if (validUrls.isEmpty()) {
+            com.junkfood.seal.util.ToastUtil.makeToast(com.junkfood.seal.R.string.url_validation_error)
+            return
+        }
 
-                val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
-                    try {
-                        com.junkfood.seal.util.UpgradeManager.ensureInitialized(com.junkfood.seal.App.context)
-                        DownloadUtil.getPlaylistOrVideoInfo(url, preferences, taskKey = taskKey)
-                            .onSuccess { info ->
-                                if (!isActive) return@onSuccess
-                                if (info is PlaylistResult && !info.entries.isNullOrEmpty()) {
-                                    val indices = info.entries.indices.map { it + 1 }
-                                    val tasks = TaskFactory.createWithPlaylistResult(
-                                        playlistUrl = url,
-                                        indexList = indices,
-                                        playlistResult = info,
-                                        preferences = preferences
-                                    )
-                                    tasks.forEach { taskWithState ->
-                                        downloader.enqueue(taskWithState)
-                                    }
-                                } else {
-                                    downloader.enqueue(Task(url = url, preferences = preferences))
-                                }
+        val playlistUrls = mutableListOf<String>()
+        val directUrls = mutableListOf<String>()
+        validUrls.forEach { url ->
+            val shouldExpandPlaylist =
+                isStandalonePlaylistUrl(url) || (preferences.downloadPlaylist && validUrls.size == 1 && url.contains("list=", ignoreCase = true))
+            if (shouldExpandPlaylist) {
+                playlistUrls.add(url)
+            } else {
+                directUrls.add(url)
+            }
+        }
+
+        // Enqueue direct non-playlist items immediately with clean per-item downloadPlaylist = false
+        val directPrefs = preferences.copy(downloadPlaylist = false)
+        directUrls.forEach { url ->
+            val precomputed = buildSubOnlyPrecomputedTask(url, directPrefs)
+            if (precomputed != null) {
+                downloader.enqueue(precomputed)
+            } else {
+                downloader.enqueue(Task(url = url, preferences = directPrefs))
+            }
+        }
+
+        if (playlistUrls.isEmpty()) {
+            dismissSheet()
+            return
+        }
+
+        // Expand all playlist URLs before dismissing the Loading sheet so QuickDownloadActivity
+        // does not finish and cancel ViewModel work before playlist items are enqueued.
+        val taskKey = "FetchAndDownload_${playlistUrls.first()}"
+        if (activeJobs.containsKey(taskKey)) return
+
+        val job = com.junkfood.seal.App.applicationScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+            var enqueuedPlaylistCount = 0
+            var lastError: Throwable? = null
+            try {
+                com.junkfood.seal.util.UpgradeManager.ensureInitialized(com.junkfood.seal.App.context)
+                for (playlistUrl in playlistUrls) {
+                    if (!isActive) break
+                    val itemPrefs = preferences.copy(downloadPlaylist = true)
+                    val res = DownloadUtil.getPlaylistOrVideoInfo(playlistUrl, itemPrefs, taskKey = taskKey)
+                    res.onSuccess { info ->
+                        if (!isActive) return@onSuccess
+                        if (info is PlaylistResult && !info.entries.isNullOrEmpty()) {
+                            val indices = info.entries.indices.map { it + 1 }
+                            val tasks = TaskFactory.createWithPlaylistResult(
+                                playlistUrl = playlistUrl,
+                                indexList = indices,
+                                playlistResult = info,
+                                preferences = itemPrefs,
+                            )
+                            if (tasks.isNotEmpty()) {
+                                enqueueOnMain(tasks)
+                                enqueuedPlaylistCount += tasks.size
                             }
-                            .onFailure {
-                                if (!isActive) return@onFailure
-                                downloader.enqueue(Task(url = url, preferences = preferences))
-                            }
-                    } catch (e: Exception) {
-                        if (!isActive || e is kotlinx.coroutines.CancellationException || e is YoutubeDL.CanceledException) {
-                            return@launch
+                        } else if (info is VideoInfo) {
+                            val singleUrl = info.webpageUrl ?: info.originalUrl ?: playlistUrl
+                            val itemPrefsSingle = preferences.copy(downloadPlaylist = false)
+                            val task = Task(url = singleUrl, preferences = itemPrefsSingle)
+                            val state = Task.State(
+                                downloadState = Task.DownloadState.ReadyWithInfo,
+                                videoInfo = info,
+                                viewState = Task.ViewState.fromVideoInfo(info, itemPrefsSingle),
+                            )
+                            enqueueOnMain(listOf(TaskFactory.TaskWithState(task, state)))
+                            enqueuedPlaylistCount++
+                        } else {
+                            lastError = IllegalStateException(
+                                com.junkfood.seal.App.context.getString(com.junkfood.seal.R.string.no_result_returned)
+                            )
                         }
-                        downloader.enqueue(Task(url = url, preferences = preferences))
-                    } finally {
-                        withContext(Dispatchers.Main + NonCancellable) {
-                            activeJobs.remove(taskKey)
+                    }.onFailure { th ->
+                        if (th is kotlinx.coroutines.CancellationException || th is YoutubeDL.CanceledException) {
+                            throw th
+                        }
+                        lastError = th
+                        Log.w(TAG, "Playlist expansion failed for $playlistUrl: ${th.message}")
+                    }
+                }
+
+                withContext(Dispatchers.Main + NonCancellable) {
+                    if (enqueuedPlaylistCount > 0 || directUrls.isNotEmpty()) {
+                        dismissSheet()
+                    } else {
+                        mSheetValueFlow.update { SheetValue.Expanded }
+                        mSheetStateFlow.update {
+                            SheetState.Error(
+                                action = Action.DownloadWithPreset(urlList, preferences),
+                                throwable = lastError ?: IllegalStateException(
+                                    com.junkfood.seal.App.context.getString(com.junkfood.seal.R.string.fetch_info_error_msg)
+                                ),
+                            )
                         }
                     }
                 }
-                activeJobs[taskKey] = job
-                job.start()
-            } else {
-                downloader.enqueue(Task(url = url, preferences = preferences))
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException || e is YoutubeDL.CanceledException) {
+                    return@launch
+                }
+                withContext(Dispatchers.Main + NonCancellable) {
+                    mSheetValueFlow.update { SheetValue.Expanded }
+                    mSheetStateFlow.update {
+                        SheetState.Error(
+                            action = Action.DownloadWithPreset(urlList, preferences),
+                            throwable = e,
+                        )
+                    }
+                }
+            } finally {
+                withContext(Dispatchers.Main + NonCancellable) {
+                    activeJobs.remove(taskKey)
+                }
             }
         }
-        dismissSheet()
+        activeJobs[taskKey] = job
+        mSheetValueFlow.update { SheetValue.Expanded }
+        mSheetStateFlow.update { SheetState.Loading(taskKey = taskKey, job = job) }
+        job.start()
     }
 
     private fun runCommand(

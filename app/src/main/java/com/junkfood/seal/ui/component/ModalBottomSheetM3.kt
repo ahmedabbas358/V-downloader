@@ -18,7 +18,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.junkfood.seal.ui.common.LocalDarkTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -26,16 +28,13 @@ fun SealModalBottomSheet(
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     onDismissRequest: () -> Unit,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 28.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 24.dp),
+    bottomSpacer: Dp = 12.dp,
     properties: ModalBottomSheetProperties = ModalBottomSheetDefaults.properties,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
-    // NOTE: we intentionally do NOT apply Modifier.glassmorphism() here. That modifier can only
-    // blur its own content (this sheet's children), not whatever screen is visually behind the
-    // sheet — Android has no real backdrop-blur without a library like `haze`, which isn't wired
-    // up yet. Combining a transparent containerColor with a no-op blur let the previous screen's
-    // content show through (unblurred) inside the sheet bounds. Until real backdrop blur is
-    // added, the sheet surface must stay fully opaque so nothing bleeds through.
+    val isDark = LocalDarkTheme.current.isDarkTheme()
+    // Keep modal sheets fully opaque so underlying screens never bleed through unblurred.
     ModalBottomSheet(
         modifier = modifier,
         onDismissRequest = onDismissRequest,
@@ -43,17 +42,21 @@ fun SealModalBottomSheet(
         properties = properties,
         shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        scrimColor = Color.Black.copy(alpha = if (isDark) 0.62f else 0.42f),
         dragHandle = {
             androidx.compose.material3.BottomSheetDefaults.DragHandle(
                 modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-                width = 48.dp,
-                height = 5.dp
+                width = 44.dp,
+                height = 4.dp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
             )
         },
     ) {
         Column(modifier = Modifier.padding(paddingValues = contentPadding)) {
             content()
-            Spacer(modifier = Modifier.height(32.dp))
+            if (bottomSpacer > 0.dp) {
+                Spacer(modifier = Modifier.height(bottomSpacer))
+            }
         }
     }
 }

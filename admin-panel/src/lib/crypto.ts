@@ -27,10 +27,7 @@ function resolveMasterKey(): Buffer {
     return crypto.createHash("sha256").update(`vdl-master-v1:${envKey}`).digest();
   }
   if (process.env.NODE_ENV === "production") {
-    const fallbackSeed =
-      process.env.ADMIN_SESSION_SECRET?.trim() ||
-      process.env.VERCEL_PROJECT_ID?.trim() ||
-      "";
+    const fallbackSeed = process.env.ADMIN_SESSION_SECRET?.trim() || "";
     if (fallbackSeed.length >= 16) {
       return crypto.createHash("sha256").update(`vdl-prod-fallback:${fallbackSeed}`).digest();
     }
@@ -150,16 +147,22 @@ export function getSigningKeyMaterial(): SigningKeyMaterial {
 
   const envPem = process.env.VDL_SIGNING_PRIVATE_KEY_PEM?.replace(/\\n/g, "\n").trim();
   if (envPem) {
-    cachedKeyMaterial = buildKeyMaterial(envPem, "env");
-    return cachedKeyMaterial;
+    try {
+      cachedKeyMaterial = buildKeyMaterial(envPem, "env");
+      return cachedKeyMaterial;
+    } catch {
+      console.error("[crypto] Invalid VDL_SIGNING_PRIVATE_KEY_PEM; falling back to ephemeral key.");
+    }
   }
+
+  const isEphemeralServerless = process.env.VERCEL === "1";
 
   try {
     ensureDataDir();
     if (fs.existsSync(KEY_VAULT_PATH)) {
       const sealed = fs.readFileSync(KEY_VAULT_PATH, "utf8").trim();
       const pem = decryptSecret(sealed, "vdl-ecdsa-key-v1");
-      cachedKeyMaterial = buildKeyMaterial(pem, "local-vault");
+      cachedKeyMaterial = buildKeyMaterial(pem, isEphemeralServerless ? "ephemeral" : "local-vault");
       return cachedKeyMaterial;
     }
     const { privateKey } = crypto.generateKeyPairSync("ec", {
@@ -169,7 +172,10 @@ export function getSigningKeyMaterial(): SigningKeyMaterial {
     fs.writeFileSync(KEY_VAULT_PATH, encryptSecret(privateKeyPem, "vdl-ecdsa-key-v1"), {
       mode: 0o600,
     });
-    cachedKeyMaterial = buildKeyMaterial(privateKeyPem, "local-vault");
+    cachedKeyMaterial = buildKeyMaterial(
+      privateKeyPem,
+      isEphemeralServerless ? "ephemeral" : "local-vault"
+    );
     return cachedKeyMaterial;
   } catch {
     // Serverless read-only FS fallback when VDL_SIGNING_PRIVATE_KEY_PEM was not yet configured

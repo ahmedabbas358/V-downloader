@@ -191,12 +191,34 @@ sealed interface PurchaseOutcome {
     data class Failed(val message: String) : PurchaseOutcome
 }
 
+sealed interface BillingNoticeEvent {
+    data class PurchaseActivated(
+        val productId: String,
+        val tier: PlanTier,
+        val viaVipGrant: Boolean = false,
+    ) : BillingNoticeEvent
+
+    data object PurchasePending : BillingNoticeEvent
+
+    data object PurchaseCanceled : BillingNoticeEvent
+
+    data class PurchaseUnavailable(val reason: String) : BillingNoticeEvent
+
+    data class PurchaseFailed(val reason: String) : BillingNoticeEvent
+
+    data class EntitlementRevoked(val reason: String) : BillingNoticeEvent
+}
+
 interface BillingGatewayCallback {
     fun onRecordVerified(record: EntitlementRecord)
 
     fun onPurchasePending()
 
     fun onEntitlementRevoked(reason: String)
+
+    fun onPurchaseCanceled() {}
+
+    fun onPurchaseFailed(reason: String) {}
 }
 
 interface BillingGateway {

@@ -39,12 +39,14 @@ import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.ViewComfy
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
@@ -58,7 +60,11 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -66,7 +72,10 @@ import com.junkfood.seal.App
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.common.LocalBottomNavBarPadding
 import com.junkfood.seal.ui.common.LocalCinemaThemePreset
+import com.junkfood.seal.ui.common.LocalDynamicColorSwitch
+import com.junkfood.seal.ui.common.LocalPaletteStyleIndex
 import com.junkfood.seal.ui.common.LocalYouTubeTheme
+import com.junkfood.seal.util.STYLE_MONOCHROME
 import com.junkfood.seal.ui.common.Route
 import com.junkfood.seal.ui.common.cinematicGlass
 import com.junkfood.seal.ui.component.BackButton
@@ -155,12 +164,13 @@ fun SettingsPage(
         } else {
             false
         }
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     val activeVideoQuality = PreferenceStrings.getVideoResolutionDesc(VIDEO_QUALITY.getInt())
     val activeThemeSummary =
         when {
             LocalYouTubeTheme.current -> stringResource(R.string.youtube_theme_title)
+            LocalDynamicColorSwitch.current -> stringResource(R.string.dynamic_color)
             LocalCinemaThemePreset.current == CinemaThemePresetId.MIDNIGHT_CINEMA ->
                 stringResource(R.string.theme_preset_midnight_cinema)
             LocalCinemaThemePreset.current == CinemaThemePresetId.EMERALD_FROST ->
@@ -173,6 +183,7 @@ fun SettingsPage(
                 stringResource(R.string.theme_preset_sunset_amber)
             LocalCinemaThemePreset.current == CinemaThemePresetId.OCEANIC_ABYSS ->
                 stringResource(R.string.theme_preset_oceanic_abyss)
+            LocalPaletteStyleIndex.current == STYLE_MONOCHROME -> stringResource(R.string.youtube_theme_title)
             else -> stringResource(R.string.display_settings)
         }
 
@@ -180,10 +191,21 @@ fun SettingsPage(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = Color.Transparent,
         topBar = {
-            LargeTopAppBar(
-                title = { Text(text = stringResource(id = R.string.settings)) },
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(id = R.string.settings),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style =
+                            MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                    )
+                },
                 colors =
-                    TopAppBarDefaults.largeTopAppBarColors(
+                    TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                         scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                     ),
@@ -269,6 +291,11 @@ fun SettingsPage(
                     ) {
                         onNavigateTo(Route.GENERAL_DOWNLOAD_PREFERENCES)
                     }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = Dp.Hairline,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    )
                     SettingItem(
                         title = stringResource(id = R.string.download_directory),
                         description = stringResource(id = R.string.download_directory_desc),
@@ -276,6 +303,11 @@ fun SettingsPage(
                     ) {
                         onNavigateTo(Route.DOWNLOAD_DIRECTORY)
                     }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = Dp.Hairline,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    )
                     SettingItem(
                         title = stringResource(id = R.string.format),
                         description = "${stringResource(id = R.string.format_settings_desc)} · $activeVideoQuality",
@@ -304,6 +336,11 @@ fun SettingsPage(
                     ) {
                         onNavigateTo(Route.APPEARANCE)
                     }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = Dp.Hairline,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    )
                     SettingItem(
                         title = stringResource(id = R.string.interface_and_interaction),
                         description = "${stringResource(id = R.string.settings_before_download)} · ${stringResource(id = R.string.player_section)}",
@@ -333,6 +370,11 @@ fun SettingsPage(
                     ) {
                         onNavigateTo(Route.NETWORK_PREFERENCES)
                     }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = Dp.Hairline,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    )
                     SettingItem(
                         title = stringResource(id = R.string.cookies),
                         description = stringResource(id = R.string.cookies_desc),
@@ -340,6 +382,11 @@ fun SettingsPage(
                     ) {
                         onNavigateTo(Route.COOKIE_PROFILE)
                     }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = Dp.Hairline,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    )
                     SettingItem(
                         title = stringResource(id = R.string.custom_command),
                         description = stringResource(id = R.string.custom_command_desc),
@@ -366,6 +413,11 @@ fun SettingsPage(
                     ) {
                         onNavigateTo(Route.TROUBLESHOOTING)
                     }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = Dp.Hairline,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    )
                     SettingItem(
                         title = stringResource(id = R.string.about),
                         description = stringResource(id = R.string.about_page),

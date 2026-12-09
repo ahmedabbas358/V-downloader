@@ -2,6 +2,7 @@ package com.junkfood.seal.engine
 
 import com.junkfood.seal.download.engine.builder.FormatSelectorBuilder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,9 +41,13 @@ class FormatSelectorBuilderTest {
         // 720p
         val res720p = FormatSelectorBuilder.buildResolutionSelector(4)
         assertTrue("720p selector must include height constraint and audio merge", res720p.contains("height<=720") && res720p.contains("+ba"))
+        assertFalse(
+            "Selector must never contain invalid yt-dlp field-to-field comparison height>=width",
+            res720p.contains("height>=width"),
+        )
         assertTrue(
-            "720p selector must include portrait width<=720 fallback before closest-above & unrestricted best",
-            res720p.contains("width<=720][height>=width]+ba") &&
+            "720p selector must include portrait aspect_ratio<1][width<=720 fallback before closest-above & unrestricted best",
+            res720p.contains("aspect_ratio<1][width<=720]+ba") &&
                 res720p.contains("width<=720") &&
                 res720p.indexOf("width<=720") < res720p.lastIndexOf("/bv*+ba"),
         )
@@ -52,6 +57,19 @@ class FormatSelectorBuilderTest {
                 !res720p.contains("wv*[height>720]") &&
                 res720p.indexOf("bv*[height>720]+ba") < res720p.lastIndexOf("/bv*+ba"),
         )
+
+        // Strict-cap 720p must also avoid wv*+wa double-inversion and illegal height>=width
+        val strict720p = FormatSelectorBuilder.buildResolutionSelector(1, maxHeightCap = 720)
+        assertFalse(strict720p.contains("height>=width"))
+        assertFalse(strict720p.contains("wv*+wa"))
+        assertTrue(strict720p.contains("bv*[height>720]+ba"))
+
+        // Lowest (7) must use bv*+ba/b paired with +res,+size,+br (no double negation)
+        assertEquals("bv*+ba/b", FormatSelectorBuilder.buildResolutionSelector(7))
+        val lowestPrefs = com.junkfood.seal.util.DownloadUtil.DownloadPreferences.EMPTY.copy(
+            videoResolution = 7,
+        )
+        assertTrue(FormatSelectorBuilder.toVideoFormatSorter(lowestPrefs).startsWith("+res,+size,+br"))
 
         // Default (Best)
         val resBest = FormatSelectorBuilder.buildResolutionSelector(0)
@@ -66,6 +84,9 @@ class FormatSelectorBuilderTest {
         )
         val compatSorter = FormatSelectorBuilder.toVideoFormatSorter(compatPrefs)
         assertEquals("res:720,proto,vcodec:h264,ext", compatSorter)
+
+        val bestCompatPrefs = compatPrefs.copy(videoResolution = 0)
+        assertEquals("res,proto,vcodec:h264,ext", FormatSelectorBuilder.toVideoFormatSorter(bestCompatPrefs))
     }
 
     @Test

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAdmin } from "@/lib/adminGuard";
 import {
   createManualPaymentRequest,
+  ManualPaymentConflictError,
   reviewManualPaymentRequest,
 } from "@/lib/store";
 
@@ -52,14 +53,21 @@ export async function PATCH(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "قرار المراجعة غير صالح" }, { status: 400 });
   }
-  const reviewed = await reviewManualPaymentRequest(
-    parsed.data.id,
-    parsed.data.decision,
-    guard.session.username,
-    guard.ip
-  );
-  if (!reviewed) {
-    return NextResponse.json({ error: "الطلب غير موجود" }, { status: 404 });
+  try {
+    const reviewed = await reviewManualPaymentRequest(
+      parsed.data.id,
+      parsed.data.decision,
+      guard.session.username,
+      guard.ip
+    );
+    if (!reviewed) {
+      return NextResponse.json({ error: "الطلب غير موجود" }, { status: 404 });
+    }
+    return NextResponse.json({ request: reviewed });
+  } catch (err) {
+    if (err instanceof ManualPaymentConflictError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
+    throw err;
   }
-  return NextResponse.json({ request: reviewed });
 }

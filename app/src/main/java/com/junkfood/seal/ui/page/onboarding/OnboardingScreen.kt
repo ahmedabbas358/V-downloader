@@ -10,6 +10,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -217,14 +219,14 @@ fun LanguageSelectionPage(currentLocale: Locale?, onLocaleChange: (Locale?) -> U
         Spacer(modifier = Modifier.height(24.dp))
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.size(80.dp)
+            color = androidx.compose.ui.graphics.Color(0xFF0A0C19),
+            shadowElevation = 8.dp,
+            modifier = Modifier.size(84.dp)
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Language,
-                contentDescription = null,
-                modifier = Modifier.padding(20.dp),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer
+            Image(
+                painter = painterResource(R.drawable.ic_brand_emblem),
+                contentDescription = stringResource(R.string.app_name),
+                modifier = Modifier.padding(14.dp)
             )
         }
 

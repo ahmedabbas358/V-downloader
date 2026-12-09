@@ -119,6 +119,7 @@ data class FixedColorRoles(
             palettes: TonalPalettes,
             isDarkTheme: Boolean,
             isYouTubeTheme: Boolean,
+            isCinemaPreset: Boolean = false,
         ): FixedColorRoles {
             if (isYouTubeTheme) {
                 return if (isDarkTheme) {
@@ -127,13 +128,13 @@ data class FixedColorRoles(
                         primaryFixedDim = colorScheme.primary,
                         onPrimaryFixed = colorScheme.onPrimaryContainer,
                         onPrimaryFixedVariant = colorScheme.onPrimaryContainer,
-                        secondaryFixed = colorScheme.surfaceContainerHigh,
+                        secondaryFixed = colorScheme.secondaryContainer,
                         secondaryFixedDim = colorScheme.surfaceContainerHighest,
-                        onSecondaryFixed = Color(0xFF0F0F0F),
+                        onSecondaryFixed = colorScheme.onSecondaryContainer,
                         onSecondaryFixedVariant = colorScheme.onSurface,
-                        tertiaryFixed = Color(0xFF2B2B2B),
-                        tertiaryFixedDim = Color(0xFF3A3A3A),
-                        onTertiaryFixed = Color(0xFFF1F1F1),
+                        tertiaryFixed = colorScheme.tertiaryContainer,
+                        tertiaryFixedDim = colorScheme.tertiary,
+                        onTertiaryFixed = colorScheme.onTertiaryContainer,
                         onTertiaryFixedVariant = colorScheme.onSurface,
                     )
                 } else {
@@ -142,16 +143,32 @@ data class FixedColorRoles(
                         primaryFixedDim = colorScheme.primary,
                         onPrimaryFixed = colorScheme.onPrimaryContainer,
                         onPrimaryFixedVariant = colorScheme.onPrimaryContainer,
-                        secondaryFixed = colorScheme.surfaceContainer,
+                        secondaryFixed = colorScheme.secondaryContainer,
                         secondaryFixedDim = colorScheme.surfaceContainerHigh,
-                        onSecondaryFixed = Color(0xFF0F0F0F),
+                        onSecondaryFixed = colorScheme.onSecondaryContainer,
                         onSecondaryFixedVariant = colorScheme.onSurface,
-                        tertiaryFixed = Color(0xFF0F0F0F),
-                        tertiaryFixedDim = Color(0xFF272727),
-                        onTertiaryFixed = Color(0xFFFFFFFF),
-                        onTertiaryFixedVariant = Color(0xFFFFFFFF),
+                        tertiaryFixed = colorScheme.tertiaryContainer,
+                        tertiaryFixedDim = colorScheme.tertiary,
+                        onTertiaryFixed = colorScheme.onTertiaryContainer,
+                        onTertiaryFixedVariant = colorScheme.onTertiaryContainer,
                     )
                 }
+            }
+            if (isCinemaPreset) {
+                return FixedColorRoles(
+                    primaryFixed = colorScheme.primaryContainer,
+                    primaryFixedDim = colorScheme.primary,
+                    onPrimaryFixed = colorScheme.onPrimaryContainer,
+                    onPrimaryFixedVariant = colorScheme.onPrimaryContainer,
+                    secondaryFixed = colorScheme.secondaryContainer,
+                    secondaryFixedDim = colorScheme.surfaceContainerHigh,
+                    onSecondaryFixed = colorScheme.onSecondaryContainer,
+                    onSecondaryFixedVariant = colorScheme.onSurface,
+                    tertiaryFixed = colorScheme.tertiaryContainer,
+                    tertiaryFixedDim = colorScheme.tertiary,
+                    onTertiaryFixed = colorScheme.onTertiaryContainer,
+                    onTertiaryFixedVariant = colorScheme.onTertiaryContainer,
+                )
             }
             if (isDarkTheme) {
                 return with(palettes) {
@@ -160,9 +177,9 @@ data class FixedColorRoles(
                         primaryFixedDim = accent1(40.0),
                         onPrimaryFixed = accent1(90.0),
                         onPrimaryFixedVariant = accent1(90.0),
-                        secondaryFixed = colorScheme.surfaceContainerHigh,
+                        secondaryFixed = colorScheme.secondaryContainer,
                         secondaryFixedDim = colorScheme.surfaceContainerHighest,
-                        onSecondaryFixed = Color(0xFF0F0F0F),
+                        onSecondaryFixed = colorScheme.onSecondaryContainer,
                         onSecondaryFixedVariant = colorScheme.onSurface,
                         tertiaryFixed = accent3(30.0),
                         tertiaryFixedDim = accent3(40.0),

@@ -13,7 +13,7 @@ export async function DELETE(
   let reason = "إلغاء الوصول المجاني من الإدارة";
   try {
     const body = (await request.json()) as { reason?: string };
-    if (body?.reason?.trim()) reason = body.reason.trim();
+    if (body?.reason?.trim()) reason = body.reason.trim().slice(0, 300);
   } catch {
     // optional body
   }

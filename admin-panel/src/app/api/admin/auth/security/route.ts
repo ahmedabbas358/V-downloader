@@ -6,22 +6,27 @@ import {
   createSessionToken,
   generateTotpSecret,
   hashPassword,
+  verifyAdminCredentials,
   verifyTotpCode,
 } from "@/lib/auth";
 import { encryptSecret } from "@/lib/crypto";
 import { requireAdmin } from "@/lib/adminGuard";
-import { updateAdminSecurityState } from "@/lib/store";
+import { getAdminSecurityState, updateAdminSecurityState } from "@/lib/store";
 
 const SecurityActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("GENERATE_TOTP") }),
   z.object({
     action: z.literal("ENABLE_TOTP"),
-    secret: z.string().min(16),
+    secret: z.string().regex(/^[A-Z2-7]{16,64}$/),
     code: z.string().regex(/^\d{6}$/),
   }),
-  z.object({ action: z.literal("DISABLE_TOTP") }),
+  z.object({
+    action: z.literal("DISABLE_TOTP"),
+    currentPassword: z.string().min(1).max(256),
+  }),
   z.object({
     action: z.literal("CHANGE_PASSWORD"),
+    currentPassword: z.string().min(1).max(256),
     newPassword: z.string().min(12).max(128),
   }),
 ]);
@@ -33,7 +38,10 @@ export async function POST(request: Request) {
   const parsed = SecurityActionSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "بيانات الأمان غير صالحة (كلمة المرور يجب أن تكون 12 حرفاً على الأقل)" },
+      {
+        error:
+          "بيانات الأمان غير صالحة (تأكد من كلمة المرور الحالية، وأن كلمة المرور الجديدة 12 حرفاً على الأقل، أو رمز TOTP من 6 أرقام).",
+      },
       { status: 400 }
     );
   }
@@ -67,6 +75,16 @@ export async function POST(request: Request) {
       }
     );
     return NextResponse.json({ ok: true, totpEnabled: true });
+  }
+
+  const currentSecurity = await getAdminSecurityState();
+  const pwCheck = verifyAdminCredentials(
+    guard.session.username,
+    data.currentPassword,
+    currentSecurity.passwordHashOverride
+  );
+  if (!pwCheck.ok) {
+    return NextResponse.json({ error: "كلمة المرور الحالية غير صحيحة" }, { status: 403 });
   }
 
   if (data.action === "DISABLE_TOTP") {

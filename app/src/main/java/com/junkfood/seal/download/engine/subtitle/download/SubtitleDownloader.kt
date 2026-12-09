@@ -32,6 +32,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -179,26 +181,29 @@ object SubtitleDownloader {
                             0.5f,
                         )
                     )
+                    val httpSemaphore = Semaphore(4)
                     val downloadedPairs =
                         coroutineScope {
                             tracksWithUrls
                                 .map { track ->
                                     async {
-                                        val downloadedFile =
-                                            downloadTrackDirectlyViaHttp(
-                                                track = track,
-                                                tempWorkDir = tempWorkDir,
-                                                videoId = videoId,
-                                                useCookies = preferences.cookies,
-                                            )
-                                        if (
-                                            downloadedFile != null &&
-                                                SubtitleValidator.validateFile(downloadedFile).isSuccess
-                                        ) {
-                                            "${track.languageCode}_${track.source.name}" to downloadedFile
-                                        } else {
-                                            downloadedFile?.delete()
-                                            null
+                                        httpSemaphore.withPermit {
+                                            val downloadedFile =
+                                                downloadTrackDirectlyViaHttp(
+                                                    track = track,
+                                                    tempWorkDir = tempWorkDir,
+                                                    videoId = videoId,
+                                                    useCookies = preferences.cookies,
+                                                )
+                                            if (
+                                                downloadedFile != null &&
+                                                    SubtitleValidator.validateFile(downloadedFile).isSuccess
+                                            ) {
+                                                "${track.languageCode}_${track.source.name}" to downloadedFile
+                                            } else {
+                                                downloadedFile?.delete()
+                                                null
+                                            }
                                         }
                                     }
                                 }
@@ -235,6 +240,8 @@ object SubtitleDownloader {
                     val request = YoutubeDLRequest(url).apply {
                         addOption("--skip-download")
                         addOption("--ignore-no-formats-error")
+                        addOption("--no-check-formats")
+                        addOption("--no-write-comments")
                         addOption("--no-playlist")
                         addOption("--no-mtime")
                         addOption("--force-overwrites")
@@ -245,17 +252,13 @@ object SubtitleDownloader {
                         addOption("--sub-langs", targetLangs)
                         addOption("--sub-format", "vtt/srt/best/ass/lrc/srv3/srv2/srv1")
 
-                        // Client strategy
+                        // Client strategy (skip JS player/configs/HLS/DASH manifests)
                         val extractorArgs = YoutubeClientStrategy.buildExtractorArgs(
                             clientChain = clientChain,
-                            skipTranslatedSubs = !preferences.autoTranslatedSubtitles && !preferences.autoSubtitle
+                            skipTranslatedSubs = !preferences.autoTranslatedSubtitles,
+                            subtitleOnly = true,
                         )
                         addOption("--extractor-args", extractorArgs)
-
-                        // FFmpeg location for conversions
-                        FFmpegManager.getFFmpegExecutable(appContext)?.let { ffmpegFile ->
-                            addOption("--ffmpeg-location", ffmpegFile.absolutePath)
-                        }
 
                         // Network options
                         if (preferences.cookies) {
@@ -328,29 +331,34 @@ object SubtitleDownloader {
                 }
 
                 for (tempFile in effectiveTempFiles) {
-                    // Deep Validation
-                    val validationRes = SubtitleValidator.validateFile(tempFile)
-                    if (validationRes.isFailure) {
-                        val failure = validationRes.exceptionOrNull()
-                        if (failure is SubtitleFailure) throw failure
-                        throw SubtitleFailure.InvalidSubtitle("Validation failed: ${failure?.message}")
-                    }
-
                     val fileTargetFormat = if (isOriginalFormat) {
                         SubtitleOutputFormat.fromExtension(tempFile.extension)
                     } else {
                         configuredTargetFormat
                     }
 
+                    // Skip re-validating tempFile when it just came from validated direct HTTP download
+                    val cameFromDirectHttp = directDownloadedTempFiles.any { it.name == tempFile.name }
+                    if (!cameFromDirectHttp) {
+                        val validationRes = SubtitleValidator.validateFile(tempFile)
+                        if (validationRes.isFailure) {
+                            val failure = validationRes.exceptionOrNull()
+                            if (failure is SubtitleFailure) throw failure
+                            throw SubtitleFailure.InvalidSubtitle("Validation failed: ${failure?.message}")
+                        }
+                    }
+
                     // Format Conversion if needed
-                    val convertedFile = if (!isOriginalFormat && SubtitleOutputFormat.fromExtension(tempFile.extension) != fileTargetFormat) {
+                    val needsConversion =
+                        !isOriginalFormat && SubtitleOutputFormat.fromExtension(tempFile.extension) != fileTargetFormat
+                    val convertedFile = if (needsConversion) {
                         onProgress(SubtitleProgress.Converting(fileTargetFormat.extension))
-                        SubtitleConverter.convert(tempFile, fileTargetFormat).getOrThrow()
+                        val converted = SubtitleConverter.convert(tempFile, fileTargetFormat).getOrThrow()
+                        SubtitleValidator.validateFile(converted, fileTargetFormat).getOrThrow()
+                        converted
                     } else {
                         tempFile
                     }
-
-                    SubtitleValidator.validateFile(convertedFile, fileTargetFormat).getOrThrow()
 
                     // 3. Move atomically to final destination with safe sanitized filename
                     val finalFileName =
@@ -370,7 +378,6 @@ object SubtitleDownloader {
                         finalPartFile.delete()
                     }
                     convertedFile.copyTo(finalPartFile, overwrite = true)
-                    SubtitleValidator.validateFile(finalPartFile, fileTargetFormat).getOrThrow()
 
                     if (finalFile.exists()) {
                         finalFile.delete()
@@ -431,11 +438,13 @@ object SubtitleDownloader {
 
                 fun buildDirectRequest(
                     clientChain: List<YoutubeClient>,
-                    skipTranslated: Boolean = !shouldWriteAutoSubs,
+                    skipTranslated: Boolean = !preferences.autoTranslatedSubtitles,
                 ): YoutubeDLRequest =
                     YoutubeDLRequest(url).apply {
                         addOption("--skip-download")
                         addOption("--ignore-no-formats-error")
+                        addOption("--no-check-formats")
+                        addOption("--no-write-comments")
                         addOption("--no-playlist")
                         addOption("--no-mtime")
                         addOption("--force-overwrites")
@@ -460,6 +469,7 @@ object SubtitleDownloader {
                         val extractorArgs = YoutubeClientStrategy.buildExtractorArgs(
                             clientChain = clientChain,
                             skipTranslatedSubs = skipTranslated,
+                            subtitleOnly = true,
                         )
                         addOption("--extractor-args", extractorArgs)
 
@@ -495,6 +505,9 @@ object SubtitleDownloader {
                         onProgress(SubtitleProgress.Downloading(subLangs, 0.3f + (progress / 100f) * 0.5f))
                     }
                 }.onFailure { th ->
+                    if (th is YoutubeDL.CanceledException || th is kotlinx.coroutines.CancellationException) {
+                        throw SubtitleFailure.Canceled
+                    }
                     Log.w(TAG, "Primary direct subtitle extraction failed (${th.message}), continuing to client fallback...")
                 }
 
@@ -524,10 +537,14 @@ object SubtitleDownloader {
                     )
                     runCatching {
                         YoutubeDL.getInstance().execute(
-                            buildDirectRequest(webCaptionChain, skipTranslated = !shouldWriteAutoSubs),
+                            buildDirectRequest(webCaptionChain, skipTranslated = !preferences.autoTranslatedSubtitles),
                             altProcessId,
                             null
                         )
+                    }.onFailure { th ->
+                        if (th is YoutubeDL.CanceledException || th is kotlinx.coroutines.CancellationException) {
+                            throw SubtitleFailure.Canceled
+                        }
                     }
                     tempFiles = tempWorkDir.listFiles()?.filter { file ->
                         file.isFile && !file.name.endsWith(".part") && !file.name.endsWith(".ytdl") && !file.name.endsWith(".tmp") && file.length() > 10L
@@ -973,7 +990,6 @@ object SubtitleDownloader {
                         body.byteStream().use { input ->
                             partFile.outputStream().use { output ->
                                 input.copyTo(output)
-                                output.fd.sync()
                             }
                         }
                         if (partFile.exists() && partFile.length() > 20L && partFile.renameTo(tempFile)) {

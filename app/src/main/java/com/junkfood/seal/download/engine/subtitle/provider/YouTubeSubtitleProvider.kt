@@ -12,9 +12,9 @@ import com.junkfood.seal.download.engine.subtitle.model.SubtitleProgress
 import com.junkfood.seal.download.engine.subtitle.model.SubtitleTrack
 import com.junkfood.seal.download.engine.subtitle.resilience.RequestCoordinator
 import com.junkfood.seal.download.engine.subtitle.resilience.SubtitleRecoveryManager
-import com.junkfood.seal.download.engine.subtitle.runtime.YtDlpRuntimeManager
 import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeCompatibility
 import com.junkfood.seal.util.DownloadUtil.DownloadPreferences
+import com.junkfood.seal.util.PreferenceUtil.getString
 import com.junkfood.seal.util.VideoInfo
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.withTimeout
@@ -88,7 +88,8 @@ class YouTubeSubtitleProvider : SubtitleProvider {
 
                 val response = YoutubeDL.getInstance().execute(request, jobId, null)
                 val fetchedInfo = jsonFormat.decodeFromString<VideoInfo>(response.out)
-                val ytDlpVersion = YtDlpRuntimeManager.getVersion()
+                // Read cached version from preferences instead of spawning an extra Python subprocess
+                val ytDlpVersion = com.junkfood.seal.util.YT_DLP_VERSION.getString().ifBlank { null }
                 val inventory = SubtitleDiscovery.discoverInventory(fetchedInfo, ytDlpVersion)
 
                 if (inventory.isEmpty()) {

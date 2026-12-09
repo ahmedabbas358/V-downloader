@@ -70,9 +70,18 @@ class PlayBillingGateway(
             }
             BillingClient.BillingResponseCode.USER_CANCELED -> {
                 Log.d(TAG, "User canceled Play Billing flow")
+                callback.onPurchaseCanceled()
+            }
+            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> {
+                Log.d(TAG, "Play Billing reported ITEM_ALREADY_OWNED; syncing purchases")
+                scope.launch { queryAndSyncPurchases() }
             }
             else -> {
-                Log.w(TAG, "Play Billing update error ${billingResult.responseCode}: ${billingResult.debugMessage}")
+                val msg = billingResult.debugMessage.ifBlank {
+                    "Google Play Billing error (${billingResult.responseCode})"
+                }
+                Log.w(TAG, "Play Billing update error ${billingResult.responseCode}: $msg")
+                callback.onPurchaseFailed(msg)
             }
         }
     }
@@ -313,7 +322,11 @@ class PlayBillingGateway(
                     .build()
             val ackResult = billingClient.acknowledgePurchase(ackParams)
             if (ackResult.responseCode != BillingClient.BillingResponseCode.OK) {
-                Log.w(TAG, "Acknowledge failed (${ackResult.responseCode}): ${ackResult.debugMessage}")
+                val errMsg = ackResult.debugMessage.ifBlank {
+                    "Purchase acknowledge failed (${ackResult.responseCode})"
+                }
+                Log.w(TAG, "Acknowledge failed (${ackResult.responseCode}): $errMsg")
+                callback.onPurchaseFailed(errMsg)
                 return null
             }
         }

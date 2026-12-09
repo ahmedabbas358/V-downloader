@@ -56,7 +56,9 @@ import androidx.compose.ui.unit.dp
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.common.AsyncImageImpl
 import com.junkfood.seal.ui.common.LocalDarkTheme
+import com.junkfood.seal.ui.common.LocalGlassEffects
 import com.junkfood.seal.ui.common.LocalWindowWidthState
+import com.junkfood.seal.ui.common.cinematicGlass
 import com.junkfood.seal.ui.theme.PreviewThemeLight
 import com.junkfood.seal.ui.theme.harmonizeWith
 import com.junkfood.seal.ui.theme.harmonizeWithPrimary
@@ -222,7 +224,20 @@ fun CustomCommandTaskItem(
                         TaskStatus.ERROR -> R.string.status_error
                     }
             )
-        Surface(color = containerColor, shape = com.junkfood.seal.ui.theme.Shapes.large) {
+        val glassEnabled = LocalGlassEffects.current
+        Surface(
+            modifier =
+                modifier.then(
+                    if (glassEnabled) {
+                        Modifier.cinematicGlass(cornerRadius = 20.dp, accentGlowAlpha = 0.10f)
+                    } else {
+                        Modifier
+                    }
+                ),
+            color = if (glassEnabled) Color.Transparent else containerColor,
+            contentColor = contentColor,
+            shape = com.junkfood.seal.ui.theme.Shapes.large,
+        ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
                     modifier = Modifier.semantics(mergeDescendants = true) {},
@@ -263,9 +278,9 @@ fun CustomCommandTaskItem(
                                 )
                             else
                                 CircularProgressIndicator(
+                                    progress = { animatedProgress },
                                     modifier = Modifier.padding(8.dp).size(24.dp),
                                     strokeWidth = 5.dp,
-                                    progress = animatedProgress,
                                     color = accentColor,
                                 )
                         }

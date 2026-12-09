@@ -256,13 +256,50 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
     }
 
     val isTopRoute = currentRoute in TopDestinations
+    val hasBottomNavSpace = windowWidth != WindowWidthSizeClass.Expanded && isTopRoute
     val showBottomNav =
-        windowWidth != WindowWidthSizeClass.Expanded &&
-            isTopRoute &&
+        hasBottomNavSpace &&
             drawerState.targetValue != DrawerValue.Open &&
             sheetValue != DownloadDialogViewModel.SheetValue.Expanded
 
     val taskStateMap = downloader.getTaskStateMap()
+    val entitlementRepo = remember {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<com.junkfood.seal.billing.EntitlementRepository>()
+    }
+    val entitlementState =
+        if (entitlementRepo != null) {
+            entitlementRepo.entitlementStateFlow.collectAsStateWithLifecycle().value
+        } else {
+            com.junkfood.seal.billing.EntitlementState.Free
+        }
+    val remotePolicy =
+        if (entitlementRepo != null) {
+            entitlementRepo.remotePolicyFlow.collectAsStateWithLifecycle().value
+        } else {
+            com.junkfood.seal.billing.RemoteControlPolicy.DEFAULT_CLOSED
+        }
+    val billingNotice =
+        if (entitlementRepo != null) {
+            entitlementRepo.billingNoticeFlow.collectAsStateWithLifecycle().value
+        } else {
+            null
+        }
+    val isTasksLocked =
+        if (entitlementRepo != null) {
+            !com.junkfood.seal.billing.ProFeatureGate.hasAccess(
+                feature = com.junkfood.seal.billing.ProFeature.CUSTOM_COMMANDS,
+                entitlementState = entitlementState,
+                enforcementEnabled = entitlementRepo.enforcementEnabled,
+                policy = remotePolicy,
+            )
+        } else {
+            false
+        }
+    val openProUpgrade: () -> Unit = {
+        runCatching {
+            navController.navigate(Route.PRO_UPGRADE) { launchSingleTop = true }
+        }
+    }
     val activeDownloadCount =
         taskStateMap.count { (_, taskState) ->
             taskState.downloadState is Task.DownloadState.Running ||
@@ -280,10 +317,10 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
     ) {
         CinematicAmbientBackdrop(modifier = Modifier.fillMaxSize()) {
             CompositionLocalProvider(
-                LocalBottomNavBarPadding provides if (showBottomNav) 96.dp else 0.dp
+                LocalBottomNavBarPadding provides if (hasBottomNavSpace) 88.dp else 0.dp
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    BackHandler(enabled = drawerState.isOpen) {
+                    BackHandler(enabled = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open) {
                         scope.launch { runCatching { drawerState.close() } }
                     }
                     NavigationDrawer(
@@ -291,8 +328,11 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                         drawerState = drawerState,
                         currentRoute = currentRoute,
                         currentTopDestination = currentTopDestination,
+                        activeDownloadCount = activeDownloadCount,
+                        runningTaskCount = runningTaskCount,
+                        isTasksLocked = isTasksLocked,
                         showQuickSettings = true,
-                        gesturesEnabled = currentRoute == Route.HOME || currentRoute == Route.SOCIAL_HUB,
+                        gesturesEnabled = drawerState.isOpen || isTopRoute,
                         onDismissRequest = { runCatching { drawerState.close() } },
                         onNavigateToRoute = navigateToTopDestination,
                         footer = {
@@ -307,19 +347,19 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = if (versionReport.startsWith("v", ignoreCase = true)) versionReport else "v$versionReport",
+                                        text = stringResource(R.string.app_name),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Surface(
                                         shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer
+                                        color = MaterialTheme.colorScheme.primaryContainer,
                                     ) {
                                         Text(
-                                            text = "Ready",
+                                            text = if (versionReport.startsWith("v", ignoreCase = true)) versionReport else "v$versionReport",
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         )
                                     }
                                 }
@@ -341,6 +381,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                         onRequestBackgroundPermission = {
                             permissionGate.requestNotificationPermission()
                         },
+                        onOpenProUpgrade = openProUpgrade,
                         onMenuOpen = openDrawer,
                     )
                 }
@@ -393,6 +434,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                         onNavigateToDetail = {
                             runCatching { navController.navigate(Route.TASK_LOG id it) }
                         },
+                        onOpenProUpgrade = openProUpgrade,
                     )
                 }
                 // New full‑screen download editor
@@ -453,13 +495,14 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                                         colorStops =
                                             arrayOf(
                                                 0.0f to ComposeColor.Transparent,
-                                                0.24f to navScrimBase.copy(alpha = 0.88f),
-                                                0.56f to navScrimBase.copy(alpha = 0.98f),
+                                                0.28f to navScrimBase.copy(alpha = 0.65f),
+                                                0.62f to navScrimBase.copy(alpha = 0.94f),
+                                                0.88f to navScrimBase,
                                                 1.0f to navScrimBase,
                                             )
                                     )
                                 )
-                                .padding(top = 10.dp),
+                                .padding(top = 18.dp),
                         contentAlignment = Alignment.BottomCenter,
                     ) {
                         GlassBottomNavigationBar(
@@ -467,6 +510,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                             currentTopDestination = currentTopDestination,
                             activeDownloadCount = activeDownloadCount,
                             runningTaskCount = runningTaskCount,
+                            isTasksLocked = isTasksLocked,
                             onNavigateToRoute = navigateToTopDestination,
                         )
                     }
@@ -526,6 +570,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 onNavigateToCookieGeneratorPage = { cookieUrl ->
                     navigateToCookiePage(cookieUrl, Action.HideSheet)
                 },
+                onOpenProUpgrade = openProUpgrade,
                 onActionPost = gatedPostAction,
             )
         }
@@ -547,6 +592,22 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
             }
             DownloadDialogViewModel.SelectionState.Idle -> {}
         }
+        }
+
+        if (billingNotice != null && entitlementRepo != null) {
+            val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+            com.junkfood.seal.ui.component.BillingStatusNoticeDialog(
+                notice = billingNotice,
+                supportDeviceId = entitlementRepo.supportDeviceId,
+                onDismiss = { entitlementRepo.consumeBillingNotice() },
+                onCopySupportId = {
+                    clipboardManager.setText(
+                        androidx.compose.ui.text.AnnotatedString(entitlementRepo.supportDeviceId)
+                    )
+                    com.junkfood.seal.util.ToastUtil.makeToast(R.string.support_device_id_copied)
+                },
+                onRetry = openProUpgrade,
+            )
         }
     }
 }

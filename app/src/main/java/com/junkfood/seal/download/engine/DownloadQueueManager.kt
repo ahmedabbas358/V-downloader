@@ -74,6 +74,7 @@ class DownloadQueueManager(
     val taskStateMap: SnapshotStateMap<Task, Task.State> = mutableStateMapOf()
 
     private val queueMutex = Mutex()
+    private val taskStateLock = Any()
     private val backupLock = Any()
     private val backupGeneration = java.util.concurrent.atomic.AtomicLong(0L)
     @Volatile
@@ -576,12 +577,12 @@ class DownloadQueueManager(
             )
 
         while (taskStateMap.countRunning() < maxConcurrent) {
-            // Allow up to 2 concurrent subtitle tasks matching RequestCoordinator's controlled pool
+            // Allow up to 4 concurrent subtitle tasks matching RequestCoordinator's controlled pool
             val runningSubtitleCount = taskStateMap.count { (task, state) ->
                 (state.downloadState is Running || state.downloadState is FetchingInfo) &&
                 task.preferences.skipDownload && task.preferences.downloadSubtitle
             }
-            val maxConcurrentSubtitles = maxConcurrent.coerceAtMost(2)
+            val maxConcurrentSubtitles = maxConcurrent.coerceAtMost(4)
 
             val pendingEntry = taskStateMap.entries
                 .sortedWith(
@@ -606,11 +607,15 @@ class DownloadQueueManager(
                 } ?: break
 
             val (task, state) = pendingEntry
-            when (state.downloadState) {
-                Idle -> prepareTask(task)
+            val dispatched = when (state.downloadState) {
+                Idle -> {
+                    prepareTask(task)
+                    true
+                }
                 ReadyWithInfo -> startDownloadTask(task)
-                else -> break
+                else -> false
             }
+            if (!dispatched) break
         }
     }
 
@@ -670,9 +675,10 @@ class DownloadQueueManager(
 
     private fun fetchInfoForTask(task: Task) {
         val current = taskStateMap[task] ?: return
+        val fetchProcessId = "${task.id}_info_${System.nanoTime()}"
         val job = scope.launch(Dispatchers.Default, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             com.junkfood.seal.util.UpgradeManager.ensureInitialized(appContext)
-            val result = DownloadTaskExecutor.fetchVideoInfo(task, appContext)
+            val result = DownloadTaskExecutor.fetchVideoInfo(task, appContext, processId = fetchProcessId)
 
             result.onSuccess { videoInfo ->
                 val current = taskStateMap[task] ?: return@onSuccess
@@ -683,11 +689,14 @@ class DownloadQueueManager(
                 ) {
                     return@onSuccess
                 }
-                taskStateMap[task] = current.copy(
-                    info = videoInfo,
-                    downloadState = ReadyWithInfo,
-                    viewState = Task.ViewState.fromVideoInfo(videoInfo, task.preferences)
-                )
+                retryCountMap.remove(task.id)
+                synchronized(taskStateLock) {
+                    taskStateMap[task] = current.copy(
+                        info = videoInfo,
+                        downloadState = ReadyWithInfo,
+                        viewState = Task.ViewState.fromVideoInfo(videoInfo, task.preferences)
+                    )
+                }
                 processQueue()
             }.onFailure { throwable ->
                 if (
@@ -748,10 +757,12 @@ class DownloadQueueManager(
                         info = fallbackInfo,
                         downloadState = ReadyWithInfo
                     )
+                    retryCountMap.remove(task.id)
                     processQueue()
                     return@onFailure
                 }
 
+                retryCountMap.remove(task.id)
                 val current = taskStateMap[task] ?: return@onFailure
                 if (
                     current.downloadState !is FetchingInfo ||
@@ -780,18 +791,18 @@ class DownloadQueueManager(
         }
 
         taskStateMap[task] = current.copy(
-            downloadState = FetchingInfo(job = job, taskId = task.id)
+            downloadState = FetchingInfo(job = job, taskId = fetchProcessId)
         )
         job.start()
     }
 
-    private suspend fun startDownloadTask(task: Task) {
-        val state = taskStateMap[task] ?: return
-        if (state.downloadState != ReadyWithInfo || userCanceledTaskIds.contains(task.id)) return
+    private suspend fun startDownloadTask(task: Task): Boolean {
+        val state = taskStateMap[task] ?: return true
+        if (state.downloadState != ReadyWithInfo || userCanceledTaskIds.contains(task.id)) return true
         if (state.videoInfo == null) {
             taskStateMap[task] = state.copy(downloadState = Idle)
             prepareTask(task)
-            return
+            return true
         }
 
         val isForcedRedownload = task.preferences.forceRedownload || forceRedownloadTaskIds.contains(task.id)
@@ -803,7 +814,7 @@ class DownloadQueueManager(
             taskStateMap[task] = state.copy(downloadState = Completed(existingPath))
             scheduleBackupFlush()
             processQueue()
-            return
+            return true
         }
 
         // Enforce daily tier quota once per task ID (retries never double-count)
@@ -836,7 +847,7 @@ class DownloadQueueManager(
                                 Canceled(action = Download, progress = null, isPaused = true)
                         )
                     flushBackupNow()
-                    return
+                    return false
                 }
                 is com.junkfood.seal.billing.DailyQuotaEngine.QuotaDecision.ClockTampered -> {
                     com.junkfood.seal.util.ToastUtil.makeToast(
@@ -848,7 +859,7 @@ class DownloadQueueManager(
                                 Canceled(action = Download, progress = null, isPaused = true)
                         )
                     flushBackupNow()
-                    return
+                    return false
                 }
             }
         }
@@ -859,6 +870,7 @@ class DownloadQueueManager(
             task
         }
 
+        val executionProcessId = "${task.id}_dl_${System.nanoTime()}"
         val job = scope.launch(Dispatchers.Default, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             com.junkfood.seal.util.UpgradeManager.ensureInitialized(appContext)
             val result = DownloadTaskExecutor.executeDownload(
@@ -867,12 +879,14 @@ class DownloadQueueManager(
                 onProgressUpdate = { progress, progressText ->
                     val current = taskStateMap[task] ?: return@executeDownload
                     if (current.downloadState is Running && !userCanceledTaskIds.contains(task.id)) {
-                        taskStateMap[task] = current.copy(
-                            downloadState = (current.downloadState as Running).copy(
-                                progress = progress,
-                                progressText = progressText
+                        synchronized(taskStateLock) {
+                            taskStateMap[task] = current.copy(
+                                downloadState = (current.downloadState as Running).copy(
+                                    progress = progress,
+                                    progressText = progressText
+                                )
                             )
-                        )
+                        }
                         NotificationUtil.notifyProgress(
                             notificationId = task.id.hashCode(),
                             progress = (progress * 100).toInt(),
@@ -883,6 +897,7 @@ class DownloadQueueManager(
                     }
                 },
                 appContext = appContext,
+                processId = executionProcessId,
             )
 
             result.onSuccess { pathList ->
@@ -897,6 +912,7 @@ class DownloadQueueManager(
 
                 forceRedownloadTaskIds.remove(task.id)
                 restartedTaskIds.remove(task.id)
+                retryCountMap.remove(task.id)
                 val primaryPath = pathList.firstOrNull()
                 val updatedViewState =
                     if (primaryPath != null) {
@@ -1037,13 +1053,18 @@ class DownloadQueueManager(
                         if (isForcedRedownload) forceRedownloadTaskIds.add(fallbackTask.id)
                         forceRedownloadTaskIds.remove(task.id)
                         restartedTaskIds.remove(task.id)
-                        taskStateMap[fallbackTask] = oldState.copy(downloadState = ReadyWithInfo)
+                        retryCountMap.remove(task.id)
+                        retryCountMap.remove(fallbackTask.id)
+                        synchronized(taskStateLock) {
+                            taskStateMap[fallbackTask] = oldState.copy(downloadState = ReadyWithInfo)
+                        }
                         processQueue()
                         return@onFailure
                     }
                 }
 
                 // Permanent failure for this item: Mark as Error and gracefully advance to the next item
+                retryCountMap.remove(task.id)
                 forceRedownloadTaskIds.remove(task.id)
                 restartedTaskIds.remove(task.id)
                 val current = taskStateMap[task] ?: return@onFailure
@@ -1084,9 +1105,10 @@ class DownloadQueueManager(
         }
 
         taskStateMap[task] = state.copy(
-            downloadState = Running(job = job, taskId = task.id)
+            downloadState = Running(job = job, taskId = executionProcessId)
         )
         job.start()
+        return true
     }
 
     private fun executeCustomCommandTask(task: Task) {
@@ -1166,9 +1188,10 @@ class DownloadQueueManager(
         }
 
         taskStateMap[task] = state.copy(
-            downloadState = Running(job = job, taskId = task.id)
+            downloadState = Running(job = job, taskId = executionProcessId)
         )
         job.start()
+        return true
     }
 
     private fun checkPlaylistCompletion(completedTask: Task) {
@@ -1308,13 +1331,21 @@ class DownloadQueueManager(
         val state = taskStateMap[task]
 
         val candidateDirs = mutableListOf<File>()
-        if (preferences.commandDirectory.isNotBlank()) {
-            candidateDirs.add(File(preferences.commandDirectory))
+        val customCmdDir = preferences.commandDirectory.trim()
+        val defaultVideoDir =
+            runCatching { com.junkfood.seal.util.VIDEO_DIRECTORY.getString().trim() }
+                .getOrDefault("")
+                .ifBlank { App.videoDownloadDir }
+        val isGenericRootCmdDir =
+            customCmdDir.equals(App.videoDownloadDir.trim(), ignoreCase = true) ||
+                customCmdDir.equals(defaultVideoDir, ignoreCase = true)
+        if (customCmdDir.isNotBlank() && !isGenericRootCmdDir) {
+            candidateDirs.add(File(customCmdDir))
         } else {
             if (cleanPlaylistName.isNotEmpty() && cleanPlaylistName != "Playlist") {
                 if (isSubtitleOnly) {
-                    candidateDirs.add(File(baseDir, "[Subtitle] $cleanPlaylistName"))
                     candidateDirs.add(File(baseDir, "[Subtitles] $cleanPlaylistName"))
+                    candidateDirs.add(File(baseDir, "[Subtitle] $cleanPlaylistName"))
                 }
                 candidateDirs.add(File(baseDir, cleanPlaylistName))
             }
@@ -1404,15 +1435,24 @@ class DownloadQueueManager(
                     return file.absolutePath
                 }
 
-                // 2. Playlist item matching: check exact index prefix
-                if (playlistIndex > 0) {
+                // 2. Playlist item matching: check exact index prefix ONLY inside dedicated playlist folder
+                // and verify the file does not belong to another video ID or completely unrelated title.
+                val isDedicatedPlaylistDir =
+                    cleanPlaylistName.isNotEmpty() &&
+                        cleanPlaylistName != "Playlist" &&
+                        !dir.absolutePath.equals(File(baseDir).absolutePath, ignoreCase = true)
+                if (playlistIndex > 0 && isDedicatedPlaylistDir) {
                     val idxPrefix3 = String.format(Locale.ROOT, "%03d - ", playlistIndex)
                     val idxPrefix2 = String.format(Locale.ROOT, "%02d - ", playlistIndex)
                     val idxPrefix1 = String.format(Locale.ROOT, "%d - ", playlistIndex)
                     val hasMatchingIndexPrefix = fileName.startsWith(idxPrefix3) || fileName.startsWith(idxPrefix2) || fileName.startsWith(idxPrefix1)
 
                     if (hasMatchingIndexPrefix) {
-                        return file.absolutePath
+                        val fileEmbeddedId = Regex("""\[([a-zA-Z0-9_-]{6,})]""").find(fileName)?.groupValues?.get(1)
+                        val idConflicts = !isGenericId && !fileEmbeddedId.isNullOrBlank() && !fileEmbeddedId.equals(extractedId, ignoreCase = true)
+                        if (!idConflicts) {
+                            return file.absolutePath
+                        }
                     }
                 }
 
@@ -1519,7 +1559,13 @@ class DownloadQueueManager(
             return a.preferences.skipDownload == b.preferences.skipDownload &&
                 a.preferences.downloadSubtitle == b.preferences.downloadSubtitle &&
                 a.preferences.extractAudio == b.preferences.extractAudio &&
-                a.preferences.formatIdString == b.preferences.formatIdString
+                a.preferences.formatIdString == b.preferences.formatIdString &&
+                a.preferences.videoResolution == b.preferences.videoResolution &&
+                a.preferences.videoFormat == b.preferences.videoFormat &&
+                a.preferences.audioQuality == b.preferences.audioQuality &&
+                a.preferences.audioFormat == b.preferences.audioFormat &&
+                a.preferences.convertAudio == b.preferences.convertAudio &&
+                a.preferences.audioConvertFormat == b.preferences.audioConvertFormat
         }
 
         internal fun reconcileInterruptedDownloadState(

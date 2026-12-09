@@ -8,7 +8,14 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response;
 
   const km = getSigningKeyMaterial();
-  const origin = new URL(request.url).origin;
+  const fwdProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const fwdHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const prodUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : "";
+  const origin =
+    prodUrl ||
+    (fwdProto && fwdHost ? `${fwdProto}://${fwdHost}` : new URL(request.url).origin);
   return NextResponse.json({
     publicKeySpkiBase64: km.publicKeySpkiBase64,
     keyFingerprintSha256: km.keyFingerprintSha256,

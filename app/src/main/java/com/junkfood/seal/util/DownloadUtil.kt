@@ -60,22 +60,51 @@ object DownloadUtil {
         playlistURL: String,
         downloadPreferences: DownloadPreferences = DownloadPreferences.createFromPreferences(),
         taskKey: String = playlistURL,
-    ): Result<YoutubeDLInfo> =
-        YoutubeDL.runCatching {
-            ToastUtil.makeToastSuspend(context.getString(R.string.fetching_playlist_info))
-            val request = DownloadCommandBuilder.buildInfoFetchRequest(
-                url = playlistURL,
-                preferences = downloadPreferences,
-                playlistIndex = null,
-                isFlatPlaylist = true,
-            )
-            execute(request, taskKey).out.run {
-                val playlistInfo = jsonFormat.decodeFromString<PlaylistResult>(this)
+    ): Result<YoutubeDLInfo> {
+        ToastUtil.makeToastSuspend(context.getString(R.string.fetching_playlist_info))
+        val request = DownloadCommandBuilder.buildInfoFetchRequest(
+            url = playlistURL,
+            preferences = downloadPreferences,
+            playlistIndex = null,
+            isFlatPlaylist = true,
+        )
+        var lastResult: Result<YoutubeDLInfo> =
+            Result.failure(IllegalStateException("Failed to fetch playlist info"))
+        for (attempt in 1..2) {
+            val attemptKey = if (attempt == 1) taskKey else "${taskKey}_r$attempt"
+            val attemptRes = YoutubeDL.runCatching {
+                val rawOut = execute(request, attemptKey).out.trim()
+                val playlistInfo = runCatching {
+                    jsonFormat.decodeFromString<PlaylistResult>(rawOut)
+                }.recoverCatching {
+                    val firstLine = rawOut.lineSequence().firstOrNull { it.isNotBlank() } ?: rawOut
+                    jsonFormat.decodeFromString<PlaylistResult>(firstLine)
+                }.getOrThrow()
+
                 if (playlistInfo.type != "playlist") {
-                    jsonFormat.decodeFromString<VideoInfo>(this)
-                } else playlistInfo
+                    runCatching {
+                        jsonFormat.decodeFromString<VideoInfo>(rawOut)
+                    }.recoverCatching {
+                        val firstLine = rawOut.lineSequence().firstOrNull { it.isNotBlank() } ?: rawOut
+                        jsonFormat.decodeFromString<VideoInfo>(firstLine)
+                    }.getOrThrow()
+                } else {
+                    // Preserve index alignment while normalizing channel tabs or nested playlist URLs
+                    playlistInfo
+                }
+            }
+            if (attemptRes.isSuccess) return attemptRes
+            lastResult = attemptRes
+            val th = attemptRes.exceptionOrNull()
+            if (th is YoutubeDL.CanceledException || th is kotlinx.coroutines.CancellationException) {
+                return attemptRes
+            }
+            if (attempt < 2) {
+                Thread.sleep(500L)
             }
         }
+        return lastResult
+    }
 
     @CheckResult
     fun fetchVideoInfoFromUrl(
@@ -171,6 +200,8 @@ object DownloadUtil {
                             (applyPresetFormatSelector && isRequestedFormatError)
                     )
             if (shouldRetryWithFallbackClients) {
+                // Step 1: retry with fallback client chain while STILL honoring the user's preset format selector
+                val shouldKeepPreset = applyPresetFormatSelector && YoutubeCompatibility.isYouTubeUrl(url)
                 val fallbackRequest = DownloadCommandBuilder.buildInfoFetchRequest(
                     url = url,
                     preferences = preferences,
@@ -182,19 +213,17 @@ object DownloadUtil {
                         } else {
                             null
                         },
-                    applyPresetFormatSelector =
-                        if (isRequestedFormatError) false else applyPresetFormatSelector,
+                    applyPresetFormatSelector = shouldKeepPreset,
                 )
-                val fallbackResult = runCatching {
-                    val response = YoutubeDL.getInstance().execute(fallbackRequest, taskKey, null)
-                    val rawOutput = response.out.trim()
+                fun decodeInfoResponse(rawOutRaw: String): VideoInfo {
+                    val rawOutput = rawOutRaw.trim()
                     val decodedInfo = runCatching {
                         jsonFormat.decodeFromString<VideoInfo>(rawOutput)
                     }.recoverCatching {
                         val firstLine = rawOutput.lineSequence().firstOrNull { it.isNotBlank() } ?: rawOutput
                         jsonFormat.decodeFromString<VideoInfo>(firstLine)
                     }.getOrThrow()
-                    if (decodedInfo.formats.isNullOrEmpty() && !decodedInfo.entries.isNullOrEmpty()) {
+                    return if (decodedInfo.formats.isNullOrEmpty() && !decodedInfo.entries.isNullOrEmpty()) {
                         val firstEntry = decodedInfo.entries.first()
                         firstEntry.copy(
                             title = firstEntry.title.ifEmpty { decodedInfo.title },
@@ -207,8 +236,31 @@ object DownloadUtil {
                         decodedInfo
                     }
                 }
+                val fallbackResult = runCatching {
+                    val response = YoutubeDL.getInstance().execute(fallbackRequest, taskKey, null)
+                    decodeInfoResponse(response.out)
+                }
                 if (fallbackResult.isSuccess) {
                     return fallbackResult
+                }
+
+                // Step 2: if preset selector still failed with "Requested format", inspect formats cleanly without preset -f
+                if (isRequestedFormatError && shouldKeepPreset) {
+                    val relaxedRequest = DownloadCommandBuilder.buildInfoFetchRequest(
+                        url = url,
+                        preferences = preferences,
+                        playlistIndex = playlistIndex,
+                        isFlatPlaylist = false,
+                        youtubeClientChain = YoutubeClientStrategy.getFallbackClientChain(),
+                        applyPresetFormatSelector = false,
+                    )
+                    val relaxedResult = runCatching {
+                        val response = YoutubeDL.getInstance().execute(relaxedRequest, taskKey, null)
+                        decodeInfoResponse(response.out)
+                    }
+                    if (relaxedResult.isSuccess) {
+                        return relaxedResult
+                    }
                 }
             }
         }
@@ -446,7 +498,7 @@ object DownloadUtil {
             return Result.failure(Throwable(context.getString(R.string.fetch_info_error_msg)))
         }
 
-        val url = videoInfo.originalUrl ?: videoInfo.webpageUrl ?: playlistUrl.ifEmpty {
+        val url = videoInfo.webpageUrl ?: videoInfo.originalUrl ?: playlistUrl.ifEmpty {
             return Result.failure(Throwable(context.getString(R.string.fetch_info_error_msg)))
         }
 

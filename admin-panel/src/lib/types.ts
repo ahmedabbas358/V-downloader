@@ -59,8 +59,8 @@ export const PRO_FEATURE_LABELS_AR: Record<ProFeature, { title: string; desc: st
     desc: "قص وتحرير الفيديو والصوت محلياً عبر FFmpeg",
   },
   CUSTOM_COMMANDS: {
-    title: "قوالب yt-dlp المتقدمة",
-    desc: "إنشاء وتشغيل أوامر وقوالب مخصصة",
+    title: "قسم المهام وقوالب yt-dlp المخصصة (Tasks)",
+    desc: "التحكم بإتاحة تبويب المهام وتشغيل الأوامر والقوالب المخصصة (مجاني أو مدفوع)",
   },
 };
 
@@ -413,6 +413,7 @@ export interface ClientSyncResponsePayload {
   vipGrant: {
     active: boolean;
     grantId: string;
+    tier?: PlanTier;
     isLifetime: boolean;
     expiresAtMs: number | null;
     allowedFeatures: ProFeature[];

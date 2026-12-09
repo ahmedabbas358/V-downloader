@@ -304,7 +304,7 @@
     <string name="enable_experimental_feature">تفعيل الميزة التجريبية؟</string>
     <string name="clip_video_dialog_msg">سيتم تفويض التنزيلات باستخدام هذه الميزة إلى FFmpeg لتنزيل أقسام محددة من الفيديو، لا تزال هذه الميزة تجريبية ولن يكون القطع دقيقًا تمامًا، بالإضافة إلى ان هذه الميزة لا تدعم جميع التنسيقات وقد تواجه سرعات تنزيل أبطأ.</string>
     <string name="clip_video_desc">اصنع مقاطع فيديو في صفحة اختيار التنسيق</string>
-    <string name="auto_update_disabled_msg">التحديث التلقائي غير متاح لنسخة%1$s. إذا لم يكن لديك %1$s مثبت على جهازك، أو ترغب في معاينة الميزات الجديدة القادمة في V-Downloader، يرجى التفكير في%2$s.</string>
+    <string name="auto_update_disabled_msg">التحديث التلقائي غير متاح لنسخة%1$s. إذا لم يكن لديك %1$s مثبت على جهازك، أو ترغب في معاينة الميزات الجديدة القادمة في V-Media Pro، يرجى التفكير في%2$s.</string>
     <string name="switch_to_github_builds">التحويل إلى إصدارات GitHub</string>
     <string name="okay">حَسَنًا</string>
     <string name="got_it">فهمت</string>
@@ -356,9 +356,9 @@
         <item quantity="many">%d عنصرًا</item>
         <item quantity="other">%d عنصر</item>
     </plurals>
-    <string name="custom_command_usage_msg">yt-dlp هي أداة سطر أوامر قوية لتنزيل مقاطع الفيديو. يجعل V-Downloader استخدام yt-dlp أسهل من خلال توفير واجهة مستخدم بديهية، وإعدادات مسبقة للأوامر الشائعة، وميزات إضافية أخرى.
+    <string name="custom_command_usage_msg">yt-dlp هي أداة سطر أوامر قوية لتنزيل مقاطع الفيديو. يجعل V-Media Pro استخدام yt-dlp أسهل من خلال توفير واجهة مستخدم بديهية، وإعدادات مسبقة للأوامر الشائعة، وميزات إضافية أخرى.
 \n
-\nبالنسبة للاستخدام المتقدم لـ yt-dlp، يسمح لك V-Downloader بإنشاء قوالب أوامر مخصصة وحفظها وتنفيذها مباشرة، تمامًا كما هو الحال في الطرفية.
+\nبالنسبة للاستخدام المتقدم لـ yt-dlp، يسمح لك V-Media Pro بإنشاء قوالب أوامر مخصصة وحفظها وتنفيذها مباشرة، تمامًا كما هو الحال في الطرفية.
 \n
 \nعند استخدام الأوامر المخصصة، ستتم تعطيل معظم خيارات واجهة المستخدم والميزات.</string>
     <string name="clear_download_archive">هل تريد مسح أرشيف التحميل؟</string>
@@ -1006,4 +1006,24 @@
     <string name="support_device_id">معرّف الدعم</string>
     <string name="support_device_id_copied">تم نسخ معرّف الدعم</string>
     <string name="pro_billing_paused_notice">جميع الميزات مفتوحة حالياً؛ بوابة دفع Google Play مغلقة مؤقتاً من لوحة التحكم لحين اكتمال النشر.</string>
+    <string name="pro_gate_dialog_title">ميزة مدفوعة مقفلة</string>
+    <string name="pro_gate_cta_upgrade">عرض خطط الترقية</string>
+    <string name="pro_gate_tasks_desc">تشغيل المهام وقوالب أوامر yt-dlp المخصصة يتطلب باقة Pro وفق الإعدادات الحالية. قم بالترقية لفتح الأتمتة الكاملة.</string>
+    <string name="pro_gate_cinema_desc">الثيمات السينمائية الـ6 الحصرية متاحة ضمن باقة Pro، بينما يظل الثيم التكيفي والثيمات القياسية مجانية دائماً.</string>
+    <string name="pro_gate_sync_desc">مزامنة القوائم الذكية وفحص المقاطع الناقصة في الخلفية متاح لمشتركي Plus وPro.</string>
+    <string name="pro_gate_trim_desc">أداة قص الوسائط مقيدة حالياً بباقة Plus/Pro وفق سياسة التحكم الحالية.</string>
+    <string name="pro_badge_short">PRO</string>
+    <string name="billing_notice_activated_title">تم تفعيل الاشتراك بنجاح</string>
+    <string name="billing_notice_activated_body">أصبحت باقة %1$s (%2$s) نشطة الآن ومحفوظة بتشفير عتادي على جهازك.</string>
+    <string name="billing_notice_pending_title">الدفع قيد الانتظار</string>
+    <string name="billing_notice_pending_body">عملية الدفع بانتظار تأكيد المتجر. سيتم تفعيل الصلاحية تلقائياً فور اكتمال التحقق.</string>
+    <string name="billing_notice_canceled_title">تم إلغاء عملية الدفع</string>
+    <string name="billing_notice_canceled_body">قمت بإلغاء خطوة الدفع، ولم يتم خصم أي مبلغ من حسابك.</string>
+    <string name="billing_notice_unavailable_title">الدفع متوقف مؤقتاً</string>
+    <string name="billing_notice_failed_title">تعذر إتمام التحقق</string>
+    <string name="billing_notice_revoked_title">تم إيقاف الصلاحية</string>
+    <string name="billing_notice_retry">إعادة المحاولة</string>
+    <string name="billing_notice_copy_support">نسخ معرّف الدعم</string>
+    <string name="remote_notice_label">تنبيه من الإدارة</string>
+    <string name="remote_notice_dismiss">إخفاء</string>
 </resources>

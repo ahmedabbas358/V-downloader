@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.rememberScrollState
@@ -66,8 +67,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.common.LocalBottomNavBarPadding
 import com.junkfood.seal.ui.common.cinematicGlass
@@ -161,8 +164,9 @@ fun SocialHubPage(
     dialogViewModel: DownloadDialogViewModel,
     onPostAction: (DownloadDialogViewModel.Action) -> Unit = { dialogViewModel.postAction(it) },
 ) {
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
@@ -170,7 +174,13 @@ fun SocialHubPage(
                 title = {
                     Text(
                         text = stringResource(R.string.social_hub_title),
-                        fontWeight = FontWeight.Bold
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style =
+                            MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
                     )
                 },
                 navigationIcon = {
@@ -181,6 +191,7 @@ fun SocialHubPage(
                         )
                     }
                 },
+                scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Transparent,
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -223,7 +234,7 @@ private fun UniversalExtractorView(
             (searchQuery.isBlank() || platform.name.contains(searchQuery, ignoreCase = true))
         }
     }
-    val savedLinks = remember { PreferenceUtil.getOrderedSavedLinks().take(6) }
+    val savedLinks = PreferenceUtil.getOrderedSavedLinks().take(6)
 
     val submitUrls: () -> Unit = {
         val trimmedUrl = urlInput.trim()
@@ -296,7 +307,9 @@ private fun UniversalExtractorView(
                             onValueChange = { urlInput = it },
                             modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                             placeholder = { Text("https://example.com/video") },
-                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                            singleLine = false,
+                            maxLines = 3,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { submitUrls() }),
                             shape = RoundedCornerShape(12.dp),
@@ -313,10 +326,14 @@ private fun UniversalExtractorView(
                                     IconButton(onClick = {
                                         val clip = clipboardManager.getText()?.text?.trim().orEmpty()
                                         if (clip.isNotBlank()) {
-                                            val clean = com.junkfood.seal.util.SocialMediaUrlNormalizer.extractAndNormalizeUrls(clip, firstMatchOnly = true).firstOrNull()
-                                                ?: com.junkfood.seal.util.findURLsFromString(clip, firstMatchOnly = true).firstOrNull()
-                                                ?: clip
-                                            urlInput = clean
+                                            val cleanList = com.junkfood.seal.util.SocialMediaUrlNormalizer.extractAndNormalizeUrls(clip, firstMatchOnly = false)
+                                            urlInput = if (cleanList.isNotEmpty()) {
+                                                cleanList.joinToString("\n")
+                                            } else {
+                                                com.junkfood.seal.util.findURLsFromString(clip, firstMatchOnly = false)
+                                                    .joinToString("\n")
+                                                    .ifBlank { clip }
+                                            }
                                         }
                                     }) {
                                         Icon(

@@ -84,18 +84,33 @@ object YoutubeClientStrategy {
 
     /**
      * Builds the yt-dlp --extractor-args string for YouTube client strategy.
+     *
+     * When [subtitleOnly] is true, skips JS player download/solver, ytcfg configs, initial_data,
+     * and HLS/DASH manifests while intentionally keeping `webpage` intact so `translationLanguages`
+     * and `automatic_captions` remain 100% available across all clients.
      */
     fun buildExtractorArgs(
         context: ExtractionContext = ExtractionContext(),
         clientChain: List<YoutubeClient> = getClientChainForAttempt(context.attemptNumber),
         skipTranslatedSubs: Boolean = false,
+        subtitleOnly: Boolean = context.isSubtitleOnly,
     ): String {
         val clientString = clientChain.distinct().joinToString(",") { it.identifier }
-        return if (skipTranslatedSubs) {
-            "youtube:player_client=$clientString;skip=translated_subs"
-        } else {
-            "youtube:player_client=$clientString"
+        val parts = mutableListOf("player_client=$clientString")
+        if (subtitleOnly) {
+            parts.add("player_skip=configs,js,initial_data")
         }
+        val skipTargets = buildList {
+            if (skipTranslatedSubs) add("translated_subs")
+            if (subtitleOnly) {
+                add("hls")
+                add("dash")
+            }
+        }
+        if (skipTargets.isNotEmpty()) {
+            parts.add("skip=${skipTargets.joinToString(",")}")
+        }
+        return "youtube:${parts.joinToString(";")}"
     }
 
     /**

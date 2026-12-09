@@ -82,11 +82,12 @@ export function buildReportsOverview(
     if (isTrial) activeTrials += 1;
     if (isLost) canceledOrRevoked += 1;
 
-    if (sub.status !== "REFUNDED" && sub.status !== "PENDING") {
+    const countsAsRevenue = sub.status !== "REFUNDED" && sub.status !== "PENDING";
+    if (countsAsRevenue) {
       totalGrossCents += sub.amountUsdCents;
     }
 
-    const revUsd = Number((sub.amountUsdCents / 100).toFixed(2));
+    const revUsd = countsAsRevenue ? Number((sub.amountUsdCents / 100).toFixed(2)) : 0;
     if (byChannel[sub.channel]) {
       byChannel[sub.channel].count += 1;
       byChannel[sub.channel].revenueUsd = Number((byChannel[sub.channel].revenueUsd + revUsd).toFixed(2));
@@ -104,7 +105,7 @@ export function buildReportsOverview(
     (c) => c.active && (c.expiresAtMs == null || c.expiresAtMs > now)
   ).length;
   const activeVipSubs = subscriptions.filter(
-    (s) => s.provider === "VIP_COMP" && s.status === "ACTIVE"
+    (s) => s.provider === "VIP_COMP" && s.status === "ACTIVE" && (s.expiresAtMs == null || s.expiresAtMs > now)
   ).length;
 
   const pendingManualPayments = manualPayments.filter((m) => m.status === "PENDING").length;
@@ -127,7 +128,7 @@ export function buildReportsOverview(
     for (const s of subscriptions) {
       if (s.startedAtMs >= startMs && s.startedAtMs < endMs) {
         newSubs += 1;
-        if (s.status !== "REFUNDED") revCents += s.amountUsdCents;
+        if (s.status !== "REFUNDED" && s.status !== "PENDING") revCents += s.amountUsdCents;
       }
       if (s.canceledAtMs && s.canceledAtMs >= startMs && s.canceledAtMs < endMs) {
         revokes += 1;
@@ -185,7 +186,7 @@ export function exportSubscriptionsToCsv(subscriptions: SubscriptionRecord[]): s
     "Provider",
     "Product",
     "Status",
-    "AmountUSD",
+    "Amount",
     "Currency",
     "OrderID",
     "AutoRenew",

@@ -18,15 +18,16 @@ export async function GET(request: Request) {
   const effectivePolicy =
     channel === "PLAY" ? { ...policy, directPaymentsEnabled: false } : policy;
 
+  const serverTimeMs = Date.now();
   const signed = signRemoteEnvelope({
     policy: effectivePolicy,
-    serverTimeMs: Date.now(),
+    serverTimeMs,
   });
 
   return NextResponse.json(
     {
       policy: effectivePolicy,
-      serverTimeMs: Date.now(),
+      serverTimeMs,
       signedEnvelope: signed.envelope,
     },
     {

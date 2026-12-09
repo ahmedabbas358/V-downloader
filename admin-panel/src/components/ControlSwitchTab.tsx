@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ShieldAlert,
   ShieldCheck,
@@ -10,6 +10,10 @@ import {
   Sliders,
   AlertTriangle,
   CheckCircle2,
+  Megaphone,
+  Tag,
+  ClipboardCheck,
+  ArrowUpLeft,
 } from "lucide-react";
 import {
   ALL_PRO_FEATURES,
@@ -17,20 +21,56 @@ import {
   type ProFeature,
   type RemoteControlPolicy,
 } from "@/lib/types";
+import type { TabId } from "./AdminShell";
+
+interface LaunchReadiness {
+  storagePersistent: boolean;
+  signingKeyFromEnv: boolean;
+  totpEnabled: boolean;
+  googlePlaySaReady: boolean;
+  rtdnTokenReady: boolean;
+}
 
 interface ControlSwitchTabProps {
   policy: RemoteControlPolicy | null;
+  readiness?: LaunchReadiness;
+  onNavigateTab?: (tab: TabId) => void;
   onUpdated: (policy: RemoteControlPolicy) => void;
 }
 
-export function ControlSwitchTab({ policy, onUpdated }: ControlSwitchTabProps) {
+export function ControlSwitchTab({
+  policy,
+  readiness,
+  onNavigateTab,
+  onUpdated,
+}: ControlSwitchTabProps) {
   const [saving, setSaving] = useState(false);
   const [confirmLiveModal, setConfirmLiveModal] = useState<null | {
     title: string;
     desc: string;
     patch: Partial<RemoteControlPolicy>;
   }>(null);
-  const [statusMsg, setStatusMsg] = useState("");
+  const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [graceInput, setGraceInput] = useState(String(policy?.offlineGraceHours ?? 72));
+  const [noticeAr, setNoticeAr] = useState(policy?.noticeMessageAr ?? "");
+  const [noticeEn, setNoticeEn] = useState(policy?.noticeMessageEn ?? "");
+  const [plusMonthlyUsd, setPlusMonthlyUsd] = useState(policy?.pricingDisplay.plusMonthlyUsd ?? "$1.49");
+  const [plusYearlyUsd, setPlusYearlyUsd] = useState(policy?.pricingDisplay.plusYearlyUsd ?? "$9.99");
+  const [proMonthlyUsd, setProMonthlyUsd] = useState(policy?.pricingDisplay.proMonthlyUsd ?? "$2.99");
+  const [proYearlyUsd, setProYearlyUsd] = useState(policy?.pricingDisplay.proYearlyUsd ?? "$19.99");
+  const [trialDays, setTrialDays] = useState(String(policy?.pricingDisplay.trialDays ?? 7));
+
+  useEffect(() => {
+    if (!policy) return;
+    setGraceInput(String(policy.offlineGraceHours));
+    setNoticeAr(policy.noticeMessageAr ?? "");
+    setNoticeEn(policy.noticeMessageEn ?? "");
+    setPlusMonthlyUsd(policy.pricingDisplay.plusMonthlyUsd);
+    setPlusYearlyUsd(policy.pricingDisplay.plusYearlyUsd);
+    setProMonthlyUsd(policy.pricingDisplay.proMonthlyUsd);
+    setProYearlyUsd(policy.pricingDisplay.proYearlyUsd);
+    setTrialDays(String(policy.pricingDisplay.trialDays));
+  }, [policy]);
 
   if (!policy) {
     return (
@@ -42,7 +82,7 @@ export function ControlSwitchTab({ policy, onUpdated }: ControlSwitchTabProps) {
 
   async function applyPatch(patch: Partial<RemoteControlPolicy>) {
     setSaving(true);
-    setStatusMsg("");
+    setStatusMsg(null);
     try {
       const res = await fetch("/api/admin/control", {
         method: "PATCH",
@@ -52,10 +92,15 @@ export function ControlSwitchTab({ policy, onUpdated }: ControlSwitchTabProps) {
       const data = (await res.json()) as { policy?: RemoteControlPolicy; error?: string };
       if (res.ok && data.policy) {
         onUpdated(data.policy);
-        setStatusMsg(`تم تحديث السياسة الموقّعة بنجاح (الإصدار v${data.policy.policyVersion})`);
+        setStatusMsg({
+          ok: true,
+          text: `تم تحديث السياسة الموقّعة بنجاح (الإصدار v${data.policy.policyVersion})`,
+        });
       } else {
-        setStatusMsg(data.error || "تعذر حفظ السياسة");
+        setStatusMsg({ ok: false, text: data.error || "تعذر حفظ السياسة" });
       }
+    } catch {
+      setStatusMsg({ ok: false, text: "خطأ اتصال بالخادم أثناء حفظ السياسة" });
     } finally {
       setSaving(false);
       setConfirmLiveModal(null);
@@ -76,7 +121,40 @@ export function ControlSwitchTab({ policy, onUpdated }: ControlSwitchTabProps) {
   }
 
   const isPlayPublishLocked =
-    !policy.monetizationEnabled && !policy.googlePlayBillingEnabled && !policy.showProUpgradeUi;
+    !policy.monetizationEnabled &&
+    !policy.googlePlayBillingEnabled &&
+    !policy.showProUpgradeUi &&
+    !policy.directPaymentsEnabled;
+
+  const readinessItems = readiness
+    ? [
+        {
+          label: "التخزين السحابي الدائم (Vercel Blob / Neon)",
+          ok: readiness.storagePersistent,
+          target: "platform" as TabId,
+        },
+        {
+          label: "مفتاح ECDSA P-256 دائم من متغيرات البيئة",
+          ok: readiness.signingKeyFromEnv,
+          target: "security" as TabId,
+        },
+        {
+          label: "حماية المشرف بالمصادقة الثنائية (2FA)",
+          ok: readiness.totpEnabled,
+          target: "security" as TabId,
+        },
+        {
+          label: "حساب خدمة Google Play (Service Account JSON)",
+          ok: readiness.googlePlaySaReady,
+          target: "payments" as TabId,
+        },
+        {
+          label: "رمز حماية إشعارات Google Play RTDN",
+          ok: readiness.rtdnTokenReady,
+          target: "payments" as TabId,
+        },
+      ]
+    : [];
 
   return (
     <div className="space-y-6">
@@ -103,7 +181,7 @@ export function ControlSwitchTab({ policy, onUpdated }: ControlSwitchTabProps) {
                 : "تنبيه: أحد مفاتيح الدفع أو الترقية مفتوح حالياً"}
             </h2>
             <p className="text-xs text-slate-300 mt-1 max-w-2xl leading-relaxed">
-              عند إبقاء هذا القفل مغلقاً، يعمل تطبيق V-Downloader مجاناً بالكامل وتختفي شاشات الدفع ويُغلق دفع Google Play تلقائياً حتى تنتهي من مراجعة ونشر التطبيق على المتجر بأمان تام، ثم تفتحه من هنا دون تحديث للتطبيق.
+              عند إبقاء هذا القفل مغلقاً، يعمل تطبيق V-Media Pro مجاناً بالكامل وتختفي شاشات الدفع ويُغلق دفع Google Play تلقائياً حتى تنتهي من مراجعة ونشر التطبيق على المتجر بأمان تام، ثم تفتحه من هنا دون تحديث للتطبيق.
             </p>
           </div>
         </div>
@@ -126,9 +204,54 @@ export function ControlSwitchTab({ policy, onUpdated }: ControlSwitchTabProps) {
       </div>
 
       {statusMsg && (
-        <div className="rounded-xl bg-indigo-500/15 border border-indigo-400/30 px-4 py-3 text-xs text-indigo-200 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-indigo-400" />
-          <span>{statusMsg}</span>
+        <div
+          className={`rounded-xl px-4 py-3 text-xs flex items-center gap-2 border ${
+            statusMsg.ok
+              ? "bg-emerald-500/15 border-emerald-400/30 text-emerald-200"
+              : "bg-rose-500/15 border-rose-400/35 text-rose-200"
+          }`}
+        >
+          {statusMsg.ok ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+          )}
+          <span>{statusMsg.text}</span>
+        </div>
+      )}
+
+      {/* Safe Launch Readiness Checklist */}
+      {readinessItems.length > 0 && (
+        <div className="glass-card rounded-2xl p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold text-white flex items-center gap-2">
+              <ClipboardCheck className="w-4 h-4 text-sky-400" />
+              قائمة جاهزية الإطلاق الإنتاجي الآمن (قبل فتح الاشتراكات)
+            </h3>
+            <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+              {readinessItems.filter((i) => i.ok).length} / {readinessItems.length} مكتمل
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            {readinessItems.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => onNavigateTab?.(item.target)}
+                className={`text-right rounded-xl px-3 py-2.5 border transition cursor-pointer flex flex-col justify-between gap-1.5 ${
+                  item.ok
+                    ? "bg-emerald-500/10 border-emerald-400/25 text-emerald-200"
+                    : "bg-amber-500/10 border-amber-400/30 text-amber-200 hover:bg-amber-500/15"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 text-[10px] font-bold">
+                  <span>{item.ok ? "جاهز ✓" : "ينصح بإعداده"}</span>
+                  {!item.ok && <ArrowUpLeft className="w-3 h-3" />}
+                </div>
+                <div className="text-[11px] text-slate-200 leading-snug">{item.label}</div>
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -175,7 +298,7 @@ export function ControlSwitchTab({ policy, onUpdated }: ControlSwitchTabProps) {
             requestSafeToggle(
               next,
               "إظهار شاشة الترقية للمستخدمين",
-              "ستظهر بطاقة V-Downloader Pro في الإعدادات والقائمة الجانبية عند المزامنة القادمة.",
+              "ستظهر بطاقة V-Media Pro في الإعدادات والقائمة الجانبية عند المزامنة القادمة.",
               { showProUpgradeUi: next }
             )
           }
@@ -209,16 +332,20 @@ export function ControlSwitchTab({ policy, onUpdated }: ControlSwitchTabProps) {
               type="number"
               min={1}
               max={720}
-              defaultValue={policy.offlineGraceHours}
-              onBlur={(e) => {
-                const v = Number(e.target.value);
-                if (v >= 1 && v <= 720 && v !== policy.offlineGraceHours) {
+              disabled={saving}
+              value={graceInput}
+              onChange={(e) => setGraceInput(e.target.value)}
+              onBlur={() => {
+                const v = Math.round(Number(graceInput));
+                if (Number.isFinite(v) && v >= 1 && v <= 720 && v !== policy.offlineGraceHours) {
                   void applyPatch({ offlineGraceHours: v });
+                } else {
+                  setGraceInput(String(policy.offlineGraceHours));
                 }
               }}
-              className="w-28 glass-input rounded-xl px-3 py-2 text-sm font-mono text-center"
+              className="w-28 glass-input rounded-xl px-3 py-2 text-sm font-mono text-center tabular-nums"
             />
-            <span className="text-xs text-slate-400">ساعة (الافتراضي: 72 ساعة)</span>
+            <span className="text-xs text-slate-400">ساعة (1 – 720 · الافتراضي: 72 ساعة)</span>
           </div>
         </div>
       </div>
@@ -272,7 +399,23 @@ export function ControlSwitchTab({ policy, onUpdated }: ControlSwitchTabProps) {
               value={policy.tierLimits.freeDailyPlaylistItems}
               disabled={saving}
               onCommit={(v) =>
-                void applyPatch({ tierLimits: { ...policy.tierLimits, freeDailyPlaylistItems: Math.max(1, v) } })
+                void applyPatch({ tierLimits: { ...policy.tierLimits, freeDailyPlaylistItems: Math.min(50, Math.max(1, v)) } })
+              }
+            />
+            <LimitField
+              label="عمليات القص/يوم"
+              value={policy.tierLimits.freeDailyTrims}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, freeDailyTrims: Math.min(20, Math.max(0, v)) } })
+              }
+            />
+            <LimitField
+              label="المهام المتزامنة"
+              value={policy.tierLimits.freeMaxConcurrency}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, freeMaxConcurrency: Math.min(2, Math.max(1, v)) } })
               }
             />
           </div>
@@ -293,7 +436,7 @@ export function ControlSwitchTab({ policy, onUpdated }: ControlSwitchTabProps) {
               value={policy.tierLimits.plusDailyDownloads}
               disabled={saving}
               onCommit={(v) =>
-                void applyPatch({ tierLimits: { ...policy.tierLimits, plusDailyDownloads: Math.max(5, v) } })
+                void applyPatch({ tierLimits: { ...policy.tierLimits, plusDailyDownloads: Math.min(200, Math.max(5, v)) } })
               }
             />
             <LimitField
@@ -301,7 +444,23 @@ export function ControlSwitchTab({ policy, onUpdated }: ControlSwitchTabProps) {
               value={policy.tierLimits.plusDailySubtitles}
               disabled={saving}
               onCommit={(v) =>
-                void applyPatch({ tierLimits: { ...policy.tierLimits, plusDailySubtitles: Math.max(5, v) } })
+                void applyPatch({ tierLimits: { ...policy.tierLimits, plusDailySubtitles: Math.min(200, Math.max(5, v)) } })
+              }
+            />
+            <LimitField
+              label="عناصر القوائم/يوم"
+              value={policy.tierLimits.plusDailyPlaylistItems}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, plusDailyPlaylistItems: Math.min(300, Math.max(10, v)) } })
+              }
+            />
+            <LimitField
+              label="عمليات القص/يوم"
+              value={policy.tierLimits.plusDailyTrims}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, plusDailyTrims: Math.min(50, Math.max(2, v)) } })
               }
             />
             <LimitField
@@ -326,7 +485,7 @@ export function ControlSwitchTab({ policy, onUpdated }: ControlSwitchTabProps) {
               value={policy.tierLimits.proDailyDownloads}
               disabled={saving}
               onCommit={(v) =>
-                void applyPatch({ tierLimits: { ...policy.tierLimits, proDailyDownloads: Math.max(50, v) } })
+                void applyPatch({ tierLimits: { ...policy.tierLimits, proDailyDownloads: Math.min(5000, Math.max(50, v)) } })
               }
             />
             <LimitField
@@ -334,7 +493,23 @@ export function ControlSwitchTab({ policy, onUpdated }: ControlSwitchTabProps) {
               value={policy.tierLimits.proDailySubtitles}
               disabled={saving}
               onCommit={(v) =>
-                void applyPatch({ tierLimits: { ...policy.tierLimits, proDailySubtitles: Math.max(50, v) } })
+                void applyPatch({ tierLimits: { ...policy.tierLimits, proDailySubtitles: Math.min(5000, Math.max(50, v)) } })
+              }
+            />
+            <LimitField
+              label="عناصر القوائم/يوم"
+              value={policy.tierLimits.proDailyPlaylistItems}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, proDailyPlaylistItems: Math.min(5000, Math.max(100, v)) } })
+              }
+            />
+            <LimitField
+              label="عمليات القص/يوم"
+              value={policy.tierLimits.proDailyTrims}
+              disabled={saving}
+              onCommit={(v) =>
+                void applyPatch({ tierLimits: { ...policy.tierLimits, proDailyTrims: Math.min(1000, Math.max(20, v)) } })
               }
             />
             <LimitField
@@ -346,6 +521,140 @@ export function ControlSwitchTab({ policy, onUpdated }: ControlSwitchTabProps) {
               }
             />
           </div>
+        </div>
+      </div>
+
+      {/* Pricing Display & Bilingual In-App Notice */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="glass-card rounded-2xl p-6 space-y-4">
+          <div className="flex items-center gap-2">
+            <Tag className="w-4 h-4 text-amber-400" />
+            <h3 className="text-sm font-bold text-white">أسعار العرض والمدة التجريبية (Pricing Display)</h3>
+          </div>
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Plus شهري</label>
+              <input
+                dir="ltr"
+                value={plusMonthlyUsd}
+                onChange={(e) => setPlusMonthlyUsd(e.target.value)}
+                className="w-full glass-input rounded-xl px-3 py-2 font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Plus سنوي</label>
+              <input
+                dir="ltr"
+                value={plusYearlyUsd}
+                onChange={(e) => setPlusYearlyUsd(e.target.value)}
+                className="w-full glass-input rounded-xl px-3 py-2 font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Pro شهري</label>
+              <input
+                dir="ltr"
+                value={proMonthlyUsd}
+                onChange={(e) => setProMonthlyUsd(e.target.value)}
+                className="w-full glass-input rounded-xl px-3 py-2 font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Pro سنوي</label>
+              <input
+                dir="ltr"
+                value={proYearlyUsd}
+                onChange={(e) => setProYearlyUsd(e.target.value)}
+                className="w-full glass-input rounded-xl px-3 py-2 font-mono text-xs"
+              />
+            </div>
+            <div className="col-span-2">
+              <label className="block text-[11px] text-slate-400 mb-1">أيام التجربة المجانية (0 – 90)</label>
+              <input
+                type="number"
+                min={0}
+                max={90}
+                value={trialDays}
+                onChange={(e) => setTrialDays(e.target.value)}
+                className="w-32 glass-input rounded-xl px-3 py-2 font-mono text-xs text-center"
+              />
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() =>
+              void applyPatch({
+                pricingDisplay: {
+                  plusMonthlyUsd: plusMonthlyUsd.trim() || "$1.49",
+                  plusYearlyUsd: plusYearlyUsd.trim() || "$9.99",
+                  proMonthlyUsd: proMonthlyUsd.trim() || "$2.99",
+                  proYearlyUsd: proYearlyUsd.trim() || "$19.99",
+                  trialDays: Math.min(90, Math.max(0, Math.round(Number(trialDays) || 0))),
+                },
+              })
+            }
+            className="rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white px-4 py-2 text-xs font-bold cursor-pointer"
+          >
+            حفظ أسعار العرض
+          </button>
+        </div>
+
+        <div className="glass-card rounded-2xl p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Megaphone className="w-4 h-4 text-cyan-400" />
+              رسالة إشعار عن بُعد داخل التطبيق
+            </h3>
+            {(noticeAr || noticeEn) && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void applyPatch({ noticeMessageAr: "", noticeMessageEn: "" })}
+                className="text-[11px] text-rose-300 hover:text-rose-200 cursor-pointer"
+              >
+                مسح الرسالة
+              </button>
+            )}
+          </div>
+          <div className="space-y-2.5">
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">النص العربي (اختياري)</label>
+              <textarea
+                rows={2}
+                maxLength={400}
+                value={noticeAr}
+                onChange={(e) => setNoticeAr(e.target.value)}
+                placeholder="مثال: جميع الميزات مفتوحة مجاناً هذا الأسبوع احتفالاً بالإصدار الجديد!"
+                className="w-full glass-input rounded-xl px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">English Notice (Optional)</label>
+              <textarea
+                dir="ltr"
+                rows={2}
+                maxLength={400}
+                value={noticeEn}
+                onChange={(e) => setNoticeEn(e.target.value)}
+                placeholder="e.g. All Pro features are unlocked free this week!"
+                className="w-full glass-input rounded-xl px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() =>
+              void applyPatch({
+                noticeMessageAr: noticeAr.trim(),
+                noticeMessageEn: noticeEn.trim(),
+              })
+            }
+            className="rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white px-4 py-2 text-xs font-bold cursor-pointer"
+          >
+            نشر / تحديث الرسالة داخل التطبيق
+          </button>
         </div>
       </div>
 
@@ -464,9 +773,11 @@ function ToggleRow({
       </div>
       <button
         type="button"
+        role="switch"
+        aria-checked={checked}
         disabled={disabled}
         onClick={() => onToggle(!checked)}
-        className={`shrink-0 w-14 h-8 rounded-full transition relative cursor-pointer ${
+        className={`shrink-0 w-14 h-8 rounded-full transition-colors relative cursor-pointer ${
           checked
             ? dangerWhenOn
               ? "bg-amber-500"
@@ -475,8 +786,8 @@ function ToggleRow({
         }`}
       >
         <span
-          className={`absolute top-1 w-6 h-6 rounded-full bg-white shadow transition-all ${
-            checked ? "left-1" : "right-1"
+          className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-white shadow transition-transform duration-200 ${
+            checked ? "translate-x-0" : "translate-x-6"
           }`}
         />
       </button>

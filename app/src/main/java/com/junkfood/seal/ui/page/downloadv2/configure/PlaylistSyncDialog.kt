@@ -73,6 +73,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.junkfood.seal.R
 import com.junkfood.seal.App
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.junkfood.seal.billing.EntitlementRepository
+import com.junkfood.seal.billing.EntitlementState
+import com.junkfood.seal.billing.ProFeature
+import com.junkfood.seal.billing.ProFeatureGate
+import com.junkfood.seal.billing.RemoteControlPolicy
+import com.junkfood.seal.ui.component.ProFeatureGateDialog
 import com.junkfood.seal.util.AUTO_PLAYLIST_SYNC
 import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
@@ -113,11 +120,40 @@ import org.koin.compose.koinInject
 fun PlaylistSyncDialog(
     initialUrl: String = "",
     preferences: DownloadPreferences,
+    onRequireDownloadPermission: ((() -> Unit) -> Unit) = { it() },
+    onOpenProUpgrade: () -> Unit = {},
     onDismissRequest: () -> Unit,
 ) {
     val downloader: DownloaderV2 = koinInject()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val entitlementRepo = remember {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<EntitlementRepository>()
+    }
+    val entitlementState =
+        if (entitlementRepo != null) {
+            entitlementRepo.entitlementStateFlow.collectAsStateWithLifecycle().value
+        } else {
+            EntitlementState.Free
+        }
+    val remotePolicy =
+        if (entitlementRepo != null) {
+            entitlementRepo.remotePolicyFlow.collectAsStateWithLifecycle().value
+        } else {
+            RemoteControlPolicy.DEFAULT_CLOSED
+        }
+    val canUseSync =
+        if (entitlementRepo != null) {
+            ProFeatureGate.hasAccess(
+                feature = ProFeature.SMART_PLAYLIST_SYNC,
+                entitlementState = entitlementState,
+                enforcementEnabled = entitlementRepo.enforcementEnabled,
+                policy = remotePolicy,
+            )
+        } else {
+            true
+        }
+    var showSyncGateDialog by remember { mutableStateOf(false) }
 
     var url by remember { mutableStateOf(initialUrl) }
     var selectedType by remember { mutableIntStateOf(
@@ -440,9 +476,13 @@ fun PlaylistSyncDialog(
                     Switch(
                         checked = autoSyncEnabled,
                         onCheckedChange = { enabled ->
-                            autoSyncEnabled = enabled
-                            AUTO_PLAYLIST_SYNC.updateBoolean(enabled)
-                            App.updatePlaylistSyncSchedule(enabled)
+                            if (enabled && !canUseSync) {
+                                showSyncGateDialog = true
+                            } else {
+                                autoSyncEnabled = enabled
+                                AUTO_PLAYLIST_SYNC.updateBoolean(enabled)
+                                App.updatePlaylistSyncSchedule(enabled)
+                            }
                         }
                     )
                 }
@@ -462,6 +502,10 @@ fun PlaylistSyncDialog(
             Button(
                 onClick = {
                     if (url.isBlank()) return@Button
+                    if (!canUseSync) {
+                        showSyncGateDialog = true
+                        return@Button
+                    }
                     isScanning = true
                     errorMessage = null
                     scanResult = null
@@ -714,26 +758,28 @@ fun PlaylistSyncDialog(
                                     ToastUtil.makeToast(context.getString(R.string.select_at_least_one))
                                     return@Button
                                 }
-                                scope.launch {
-                                    val selectedTarget = customFolderPath.ifBlank { result.targetDirectory }
-                                    val isSafTarget = selectedTarget.startsWith("content://", ignoreCase = true)
-                                    val itemsWithQuality = toDownload.map { item ->
-                                        item.copy(
-                                            preferences = effectivePrefs.copy(
-                                                sdcard = if (isSafTarget) true else effectivePrefs.sdcard,
-                                                sdcardUri = if (isSafTarget) selectedTarget else effectivePrefs.sdcardUri,
-                                                commandDirectory = if (isSafTarget) "" else selectedTarget,
-                                                subdirectoryPlaylistTitle = selectedType == 2
+                                onRequireDownloadPermission {
+                                    scope.launch {
+                                        val selectedTarget = customFolderPath.ifBlank { result.targetDirectory }
+                                        val isSafTarget = selectedTarget.startsWith("content://", ignoreCase = true)
+                                        val itemsWithQuality = toDownload.map { item ->
+                                            item.copy(
+                                                preferences = effectivePrefs.copy(
+                                                    sdcard = if (isSafTarget) true else effectivePrefs.sdcard,
+                                                    sdcardUri = if (isSafTarget) selectedTarget else effectivePrefs.sdcardUri,
+                                                    commandDirectory = if (isSafTarget) "" else selectedTarget,
+                                                    subdirectoryPlaylistTitle = selectedType == 2
+                                                )
                                             )
+                                        }
+                                        PlaylistVerifier.enqueueMissingItems(
+                                            missingItems = itemsWithQuality,
+                                            targetDirectory = selectedTarget,
+                                            downloader = downloader
                                         )
+                                        ToastUtil.makeToast(context.getString(R.string.added_missing_to_queue, toDownload.size))
+                                        onDismissRequest()
                                     }
-                                    PlaylistVerifier.enqueueMissingItems(
-                                        missingItems = itemsWithQuality,
-                                        targetDirectory = selectedTarget,
-                                        downloader = downloader
-                                    )
-                                    ToastUtil.makeToast(context.getString(R.string.added_missing_to_queue, toDownload.size))
-                                    onDismissRequest()
                                 }
                             },
                             enabled = selectedMissingIndices.isNotEmpty(),
@@ -931,6 +977,19 @@ fun PlaylistSyncDialog(
                 scanResult = null
             },
             onDismissRequest = { showSubtitlePresetDialog = false },
+        )
+    }
+
+    if (showSyncGateDialog) {
+        ProFeatureGateDialog(
+            featureTitle = stringResource(R.string.pro_feat_sync_title),
+            featureDescription = stringResource(R.string.pro_gate_sync_desc),
+            showUpgradeAction = true,
+            onDismissRequest = { showSyncGateDialog = false },
+            onOpenUpgrade = {
+                onDismissRequest()
+                onOpenProUpgrade()
+            },
         )
     }
 }

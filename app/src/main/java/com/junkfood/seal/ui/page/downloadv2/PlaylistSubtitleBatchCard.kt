@@ -469,14 +469,18 @@ fun PlaylistSubtitleBatchCard(
                         val isItemError = state.downloadState is Error
 
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = when {
-                                isItemRunning -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                                isItemDone -> MaterialTheme.colorScheme.surfaceContainerLowest
-                                isItemError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
-                                else -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.6f)
+                                isItemRunning -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                                isItemDone -> MaterialTheme.colorScheme.surfaceContainerLow
+                                isItemError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.48f)
+                                else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f)
                             },
-                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            contentColor = when {
+                                isItemRunning -> MaterialTheme.colorScheme.onPrimaryContainer
+                                isItemError -> MaterialTheme.colorScheme.onErrorContainer
+                                else -> MaterialTheme.colorScheme.onSurface
+                            },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(

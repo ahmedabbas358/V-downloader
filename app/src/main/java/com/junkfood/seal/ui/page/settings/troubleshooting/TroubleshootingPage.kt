@@ -72,7 +72,7 @@ fun TroubleShootingPage(
                     )
                     val knownIssueUrlApp = "https://github.com/ahmedabbas358/V-downloader/issues"
                     PreferenceItem(
-                        title = "V-Downloader Issue Tracker",
+                        title = "${stringResource(R.string.app_name)} Issue Tracker",
                         description = null,
                         icon = Icons.AutoMirrored.Outlined.OpenInNew,
                         onClick = { uriHandler.openUri(knownIssueUrlApp) },

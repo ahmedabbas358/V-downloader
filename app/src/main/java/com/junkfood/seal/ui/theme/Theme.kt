@@ -2,6 +2,7 @@ package com.junkfood.seal.ui.theme
 
 import android.app.Activity
 import android.content.ContextWrapper
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
@@ -57,8 +58,8 @@ internal fun buildYouTubeColorScheme(
         darkColorScheme(
             primary = Color(0xFFF1F1F1),
             onPrimary = Color(0xFF0F0F0F),
-            primaryContainer = Color(0xFFF1F1F1),
-            onPrimaryContainer = Color(0xFF0F0F0F),
+            primaryContainer = Color(0xFF2C2C2C),
+            onPrimaryContainer = Color(0xFFF1F1F1),
             secondary = Color(0xFFAAAAAA),
             onSecondary = Color(0xFF0F0F0F),
             secondaryContainer = Color(0xFF272727),
@@ -91,8 +92,8 @@ internal fun buildYouTubeColorScheme(
         lightColorScheme(
             primary = Color(0xFF0F0F0F),
             onPrimary = Color.White,
-            primaryContainer = Color(0xFF0F0F0F),
-            onPrimaryContainer = Color.White,
+            primaryContainer = Color(0xFFE6E6E6),
+            onPrimaryContainer = Color(0xFF0F0F0F),
             secondary = Color(0xFF525252),
             onSecondary = Color.White,
             secondaryContainer = Color(0xFFE8E8E8),
@@ -520,6 +521,9 @@ fun SealTheme(
                 ctx = ctx.baseContext
             }
             (ctx as? Activity)?.window?.let { window ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isNavigationBarContrastEnforced = false
+                }
                 WindowCompat.getInsetsController(window, view).apply {
                     isAppearanceLightStatusBars = !darkTheme
                     isAppearanceLightNavigationBars = !darkTheme
@@ -552,7 +556,34 @@ fun SealTheme(
                     isDarkTheme = darkTheme,
                     isHighContrast = isHighContrastModeEnabled,
                 )
-            customCinemaScheme != null -> customCinemaScheme
+            customCinemaScheme != null ->
+                customCinemaScheme.run {
+                    if (isHighContrastModeEnabled && darkTheme) {
+                        copy(
+                            background = Color.Black,
+                            surface = Color.Black,
+                            surfaceContainerLowest = Color.Black,
+                            surfaceContainerLow = Color(0xFF0A0D14),
+                            surfaceContainer = Color(0xFF121620),
+                            surfaceContainerHigh = Color(0xFF1A202D),
+                            surfaceContainerHighest = Color(0xFF242B3B),
+                            inverseSurface = onSurface,
+                            inverseOnSurface = Color(0xFF0A0D14),
+                        )
+                    } else if (darkTheme) {
+                        copy(
+                            inverseSurface = onSurface,
+                            inverseOnSurface = surfaceContainerLow,
+                            inversePrimary = primaryContainer,
+                        )
+                    } else {
+                        copy(
+                            inverseSurface = Color(0xFF1A202C),
+                            inverseOnSurface = Color(0xFFF8FAFC),
+                            inversePrimary = primaryContainer,
+                        )
+                    }
+                }
             else ->
                 dynamicColorScheme(!darkTheme).run {
                     if (isHighContrastModeEnabled && darkTheme) {
@@ -592,6 +623,7 @@ fun SealTheme(
                 palettes = tonalPalettes,
                 isDarkTheme = darkTheme,
                 isYouTubeTheme = effectiveYouTubeTheme,
+                isCinemaPreset = customCinemaScheme != null,
             ),
         LocalTextStyle provides textStyle,
     ) {

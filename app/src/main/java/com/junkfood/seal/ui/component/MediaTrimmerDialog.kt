@@ -41,6 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.junkfood.seal.R
+import com.junkfood.seal.billing.EntitlementRuntimeBridge
+import com.junkfood.seal.billing.ProFeature
 import com.junkfood.seal.util.FileUtil
 import com.junkfood.seal.util.MediaProcessingEngine
 import com.junkfood.seal.util.ToastUtil
@@ -249,6 +251,10 @@ fun MediaTrimmerDialog(
                     if (startSec == null || endSec == null || endSec <= startSec) {
                         isError = true
                         ToastUtil.makeToast(context.getString(R.string.trim_invalid_times))
+                        return@Button
+                    }
+                    if (!EntitlementRuntimeBridge.canUseFeature(ProFeature.MEDIA_TRIMMER)) {
+                        ToastUtil.makeToast(context.getString(R.string.pro_gate_trim_desc))
                         return@Button
                     }
                     when (
