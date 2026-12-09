@@ -401,10 +401,13 @@ fun CinematicAmbientBackdrop(
             remember { mutableStateOf(0f) }
         }
 
-    val topAuraAlpha = ((if (isDark) 0.19f else 0.105f) * intensityScale).coerceIn(0f, 0.34f)
-    val bottomAuraAlpha = ((if (isDark) 0.145f else 0.08f) * intensityScale).coerceIn(0f, 0.28f)
-    val midWashAlpha = ((if (isDark) 0.085f else 0.055f) * intensityScale).coerceIn(0f, 0.18f)
-    val zenithWashAlpha = ((if (isDark) 0.10f else 0.06f) * intensityScale).coerceIn(0f, 0.20f)
+    val topAuraAlpha = ((if (isDark) 0.30f else 0.175f) * intensityScale).coerceIn(0f, 0.42f)
+    val orbitAuraAlpha = ((if (isDark) 0.175f else 0.105f) * intensityScale).coerceIn(0f, 0.26f)
+    val bottomAuraAlpha = ((if (isDark) 0.24f else 0.14f) * intensityScale).coerceIn(0f, 0.34f)
+    val midWashAlpha = ((if (isDark) 0.13f else 0.075f) * intensityScale).coerceIn(0f, 0.20f)
+    val zenithWashAlpha = ((if (isDark) 0.145f else 0.085f) * intensityScale).coerceIn(0f, 0.22f)
+    val sheenAlpha = ((if (isDark) 0.06f else 0.045f) * intensityScale).coerceIn(0f, 0.11f)
+    val orbitGlow = secondaryGlow.blend(primaryGlow, 0.42f)
 
     Box(
         modifier = modifier.drawWithCache {
@@ -412,27 +415,46 @@ fun CinematicAmbientBackdrop(
             val zenithBrush =
                 Brush.verticalGradient(
                     colors = listOf(primaryGlow.copy(alpha = zenithWashAlpha), Color.Transparent),
-                    endY = size.height * 0.28f,
+                    endY = size.height * 0.36f,
+                )
+            val diagonalSheenBrush =
+                Brush.linearGradient(
+                    0.0f to Color.Transparent,
+                    0.40f to Color.White.copy(alpha = sheenAlpha),
+                    0.68f to primaryGlow.copy(alpha = sheenAlpha * 0.72f),
+                    1.0f to Color.Transparent,
+                    start = Offset(size.width * 0.06f, 0f),
+                    end = Offset(size.width * 0.94f, size.height * 0.68f),
                 )
             val topAuraBrush =
                 Brush.radialGradient(
                     colors = listOf(
                         primaryGlow.copy(alpha = topAuraAlpha),
-                        primaryGlow.copy(alpha = topAuraAlpha * 0.36f),
+                        secondaryGlow.copy(alpha = topAuraAlpha * 0.42f),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.16f, size.height * 0.07f),
-                    radius = maxDim * 0.78f,
+                    center = Offset(size.width * 0.16f, size.height * 0.06f),
+                    radius = maxDim * 0.88f,
+                )
+            val orbitAuraBrush =
+                Brush.radialGradient(
+                    colors = listOf(
+                        orbitGlow.copy(alpha = orbitAuraAlpha),
+                        secondaryGlow.copy(alpha = orbitAuraAlpha * 0.35f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(size.width * 0.88f, size.height * 0.22f),
+                    radius = maxDim * 0.72f,
                 )
             val bottomAuraBrush =
                 Brush.radialGradient(
                     colors = listOf(
                         tertiaryGlow.copy(alpha = bottomAuraAlpha),
-                        tertiaryGlow.copy(alpha = bottomAuraAlpha * 0.32f),
+                        primaryGlow.copy(alpha = bottomAuraAlpha * 0.34f),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.86f, size.height * 0.86f),
-                    radius = maxDim * 0.72f,
+                    center = Offset(size.width * 0.84f, size.height * 0.88f),
+                    radius = maxDim * 0.84f,
                 )
             val midWashBrush =
                 Brush.radialGradient(
@@ -440,8 +462,8 @@ fun CinematicAmbientBackdrop(
                         secondaryGlow.copy(alpha = midWashAlpha),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.80f, size.height * 0.24f),
-                    radius = maxDim * 0.58f,
+                    center = Offset(size.width * 0.42f, size.height * 0.52f),
+                    radius = maxDim * 0.70f,
                 )
 
             onDrawBehind {
@@ -454,12 +476,16 @@ fun CinematicAmbientBackdrop(
                 withTransform({ translate(left = driftPxX, top = driftPxY) }) {
                     drawRect(brush = topAuraBrush)
                 }
+                withTransform({ translate(left = -driftPxY * 0.7f, top = driftPxX * 0.6f) }) {
+                    drawRect(brush = orbitAuraBrush)
+                }
                 withTransform({ translate(left = -driftPxX, top = -driftPxY) }) {
                     drawRect(brush = bottomAuraBrush)
                 }
                 withTransform({ translate(left = driftPxY, top = -driftPxX) }) {
                     drawRect(brush = midWashBrush)
                 }
+                drawRect(brush = diagonalSheenBrush)
             }
         },
         content = content,

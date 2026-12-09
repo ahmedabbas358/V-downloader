@@ -71,7 +71,7 @@
         <activity
             android:name=".CrashReportActivity"
             android:exported="false"
-            android:label="CrashReportActivity"
+            android:label="@string/app_name"
             android:process=":crash"
             android:theme="@style/Theme.VDownloader" />
         <activity
@@ -111,6 +111,7 @@
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
+            android:label="@string/app_name"
             android:launchMode="singleTask"
             android:screenOrientation="unspecified"
             android:supportsPictureInPicture="true"

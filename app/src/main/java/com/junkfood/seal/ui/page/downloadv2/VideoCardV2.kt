@@ -402,7 +402,7 @@ fun VideoCardV2(
                     if (glassEnabled && !isSelected) {
                         Modifier.cinematicGlass(
                             cornerRadius = 24.dp,
-                            accentGlowAlpha = 0.10f,
+                            accentGlowAlpha = 0.12f,
                         )
                     } else {
                         Modifier
@@ -412,7 +412,7 @@ fun VideoCardV2(
                     onClick = onButtonClick,
                     onLongClick = onLongClick
                 ),
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(24.dp),
         border = when {
             isSelected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
             glassEnabled -> null

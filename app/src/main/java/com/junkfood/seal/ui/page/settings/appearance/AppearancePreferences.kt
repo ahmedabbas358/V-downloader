@@ -3,6 +3,7 @@ package com.junkfood.seal.ui.page.settings.appearance
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -156,25 +159,93 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
         content = {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(it)) {
                 val downloadState = Task.DownloadState.Running(Job(), "", 0.8f)
+                val isYouTubeTheme = LocalYouTubeTheme.current
+                val currentCinemaPreset = LocalCinemaThemePreset.current
+                val isAmbientLighting = LocalAmbientLighting.current
+                val ambientIntensityLevel = LocalAmbientIntensityLevel.current
+                val isGlassEffects = LocalGlassEffects.current
+                val isDynamicColor = LocalDynamicColorSwitch.current
+
                 AmbientGlowBox(
                     model = image,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 6.dp),
-                    intensity = 1.15f,
+                    intensity = 1.20f,
                 ) {
-                    VideoCardV2(
-                        modifier = Modifier.padding(10.dp).clearAndSetSemantics {},
-                        title = stringResource(R.string.video_title_sample_text),
-                        uploader = stringResource(R.string.video_creator_sample_text),
-                        thumbnailModel = image,
-                        stateIndicator = {
-                            CardStateIndicator(modifier = Modifier, downloadState = downloadState)
-                        },
-                        actionButton = {
-                            ActionButton(modifier = Modifier, downloadState = downloadState) {}
-                        },
-                    ) {}
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .cinematicGlass(cornerRadius = 16.dp, accentGlowAlpha = 0.14f)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(
+                                    MaterialTheme.colorScheme.primary,
+                                    MaterialTheme.colorScheme.secondary,
+                                    MaterialTheme.colorScheme.tertiary,
+                                ).forEach { dotColor ->
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor)
+                                    )
+                                }
+                                Text(
+                                    text = when {
+                                        isYouTubeTheme -> stringResource(R.string.youtube_theme_title)
+                                        isDynamicColor -> stringResource(R.string.dynamic_color)
+                                        currentCinemaPreset != CinemaThemePresetId.ADAPTIVE ->
+                                            stringResource(R.string.cinema_theme_preset)
+                                        else -> stringResource(R.string.theme_preset_adaptive)
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                )
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.BlurOn,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                    tint = if (isGlassEffects) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                )
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                    tint = if (isAmbientLighting) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline,
+                                )
+                            }
+                        }
+
+                        VideoCardV2(
+                            modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
+                            title = stringResource(R.string.video_title_sample_text),
+                            uploader = stringResource(R.string.video_creator_sample_text),
+                            thumbnailModel = image,
+                            stateIndicator = {
+                                CardStateIndicator(modifier = Modifier, downloadState = downloadState)
+                            },
+                            actionButton = {
+                                ActionButton(modifier = Modifier, downloadState = downloadState) {}
+                            },
+                        ) {}
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 val pageCount = ColorList.size + 1
@@ -275,8 +346,9 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                 PreferenceSubtitle(text = stringResource(R.string.cinema_theme_preset))
                 CinemaThemePresetStrip(
                     selectedPreset = currentCinemaPreset,
-                    isDynamicColorEnabled = LocalDynamicColorSwitch.current,
+                    isDynamicColorEnabled = isDynamicColor,
                     isYouTubeTheme = isYouTubeTheme,
+                    canUseCinemaThemes = canUseCinemaThemes,
                     onSelectPreset = { presetId ->
                         if (presetId != CinemaThemePresetId.ADAPTIVE && !canUseCinemaThemes) {
                             showCinemaGateDialog = true
@@ -301,8 +373,6 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                     isChecked = isYouTubeTheme,
                     onClick = { PreferenceUtil.switchYouTubeTheme() },
                 )
-                val isAmbientLighting = LocalAmbientLighting.current
-                val ambientIntensityLevel = LocalAmbientIntensityLevel.current
                 PreferenceSwitch(
                     title = stringResource(id = R.string.ambient_lighting),
                     description = stringResource(id = R.string.ambient_lighting_desc),
@@ -316,7 +386,6 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                         onSelectLevel = { PreferenceUtil.setAmbientIntensityLevel(it) },
                     )
                 }
-                val isGlassEffects = LocalGlassEffects.current
                 PreferenceSwitch(
                     title = stringResource(id = R.string.glass_effects),
                     description = stringResource(id = R.string.glass_effects_desc),
@@ -353,6 +422,7 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                 ) {
                     onNavigateTo(Route.LANGUAGES)
                 }
+                Spacer(Modifier.navigationBarsPadding().height(20.dp))
             }
         },
     )
@@ -363,6 +433,7 @@ private fun CinemaThemePresetStrip(
     selectedPreset: Int,
     isDynamicColorEnabled: Boolean,
     isYouTubeTheme: Boolean,
+    canUseCinemaThemes: Boolean,
     onSelectPreset: (Int) -> Unit,
 ) {
     val presets = remember {
@@ -386,19 +457,35 @@ private fun CinemaThemePresetStrip(
                 !isDynamicColorEnabled &&
                     !isYouTubeTheme &&
                     selectedPreset == id
+            val isLocked = id != CinemaThemePresetId.ADAPTIVE && !canUseCinemaThemes
             Box(
                 modifier =
-                    Modifier.cinematicGlassChip(cornerRadius = 18.dp, selected = isSelected)
+                    Modifier.cinematicGlassChip(cornerRadius = 20.dp, selected = isSelected)
                         .hapticClickable { onSelectPreset(id) },
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Box(
                         modifier =
-                            Modifier.size(22.dp)
+                            Modifier.size(26.dp)
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            width = 1.6.dp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            shape = CircleShape,
+                                        ).padding(2.5.dp)
+                                    } else {
+                                        Modifier.border(
+                                            width = 0.8.dp,
+                                            color = Color.White.copy(alpha = 0.28f),
+                                            shape = CircleShape,
+                                        )
+                                    }
+                                )
                                 .clip(CircleShape)
                                 .background(
                                     Brush.linearGradient(
@@ -408,10 +495,10 @@ private fun CinemaThemePresetStrip(
                     ) {
                         Box(
                             modifier =
-                                Modifier.size(9.dp)
+                                Modifier.size(10.dp)
                                     .align(Alignment.BottomEnd)
                                     .clip(CircleShape)
-                                    .background(swatchPair.first.copy(alpha = 0.92f))
+                                    .background(swatchPair.first.copy(alpha = 0.94f))
                         )
                     }
                     Text(
@@ -428,6 +515,13 @@ private fun CinemaThemePresetStrip(
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                             tint = MaterialTheme.colorScheme.primary,
+                        )
+                    } else if (isLocked) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                         )
                     }
                 }

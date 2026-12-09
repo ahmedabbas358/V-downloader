@@ -1,6 +1,7 @@
 package com.junkfood.seal.ui.page.settings.command
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -93,6 +94,7 @@ fun TemplateEditPage(onDismissRequest: () -> Unit, templateId: Int) {
 
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = {
@@ -104,6 +106,10 @@ fun TemplateEditPage(onDismissRequest: () -> Unit, templateId: Int) {
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
                     )
                 },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
                 navigationIcon = { BackButton { onDismissRequest() } },
                 actions = {
                     IconButton(onClick = { showHelpDialog = true }) {

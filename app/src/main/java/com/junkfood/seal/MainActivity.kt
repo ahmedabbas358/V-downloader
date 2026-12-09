@@ -1,5 +1,6 @@
 package com.junkfood.seal
 
+import android.app.ActivityManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -29,6 +30,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        applyAppBrandTaskDescription()
 
         if (Build.VERSION.SDK_INT < 33) {
             runBlocking { setLanguage(PreferenceUtil.getLocaleFromPreference()) }
@@ -93,6 +95,27 @@ class MainActivity : AppCompatActivity() {
                     forceRedownload = forceRedownload,
                 )
             )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyAppBrandTaskDescription()
+    }
+
+    private fun applyAppBrandTaskDescription() {
+        val brandName = getString(R.string.app_name)
+        title = brandName
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setTaskDescription(
+                ActivityManager.TaskDescription.Builder()
+                    .setLabel(brandName)
+                    .setIcon(R.mipmap.ic_launcher)
+                    .build()
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            setTaskDescription(ActivityManager.TaskDescription(brandName))
         }
     }
 

@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.spring
@@ -876,14 +878,18 @@ fun DownloadPageImplV2(
                     (headerOffset <= 0.1f && spacerHeight > 0f) || lazyListState.canScrollBackward
                 }
             }
+            val headerBgColor by androidx.compose.animation.animateColorAsState(
+                targetValue =
+                    if (isHeaderElevated) MaterialTheme.colorScheme.surfaceContainer
+                    else Color.Transparent,
+                animationSpec = tween(durationMillis = 200),
+                label = "queueHeaderBg",
+            )
             CompositionLocalProvider(LocalOverscrollFactory provides null) {
                 Column(
                     modifier =
                         Modifier.fillMaxWidth()
-                            .background(
-                                if (isHeaderElevated) MaterialTheme.colorScheme.surfaceContainer
-                                else Color.Transparent
-                            )
+                            .background(headerBgColor)
                             .statusBarsPadding()
                 ) {
                     Spacer(Modifier.height(with(LocalDensity.current) { headerOffset.toDp() }))

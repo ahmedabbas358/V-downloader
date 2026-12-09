@@ -18,6 +18,6 @@ dependencyResolutionManagement {
         mavenLocal()
     }
 }
-rootProject.name = "V-Downloader"
+rootProject.name = "V-Media Pro"
 include (":app")
 include(":color")

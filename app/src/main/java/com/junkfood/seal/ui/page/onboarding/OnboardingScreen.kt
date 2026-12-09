@@ -108,13 +108,14 @@ fun OnboardingScreen(onFinished: () -> Unit) {
 
     val backgroundBrush = Brush.verticalGradient(
         colors = listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-            MaterialTheme.colorScheme.surface
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
+            Color.Transparent
         )
     )
 
     Scaffold(
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
     ) { innerPadding ->
         Box(
             modifier = Modifier

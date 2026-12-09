@@ -438,6 +438,7 @@ class App : Application() {
                     Build.VERSION.RELEASE
                 }
             return StringBuilder()
+                .append("App: ${context.getString(R.string.app_name)}\n")
                 .append("App version: $versionName ($versionCode)\n")
                 .append("Device information: Android $release (API ${Build.VERSION.SDK_INT})\n")
                 .append("Supported ABIs: ${Build.SUPPORTED_ABIS.contentToString()}\n")

@@ -1,5 +1,6 @@
 package com.junkfood.seal.ui.component
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,10 +45,14 @@ fun SettingItem(title: String, description: String, icon: ImageVector?, onClick:
         ) {
             icon?.let {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    shape = RoundedCornerShape(13.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(end = 14.dp).size(40.dp),
+                    border = BorderStroke(
+                        0.75.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                    ),
+                    modifier = Modifier.padding(end = 14.dp).size(42.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(

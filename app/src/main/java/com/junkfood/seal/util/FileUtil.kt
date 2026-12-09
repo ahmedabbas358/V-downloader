@@ -473,7 +473,7 @@ object FileUtil {
     internal fun getExternalDownloadDirectory() =
         File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "V-Downloader",
+                "V-Media Pro",
             )
             .also { it.mkdir() }
 

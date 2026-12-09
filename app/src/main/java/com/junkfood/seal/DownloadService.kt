@@ -175,7 +175,7 @@ class DownloadService : Service() {
                 val powerManager = getSystemService(POWER_SERVICE) as PowerManager
                 wakeLock =
                     powerManager
-                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VDownloader::DownloadWakeLock")
+                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VMediaPro::DownloadWakeLock")
                         .apply { setReferenceCounted(false) }
             }
             if (wakeLock?.isHeld == false) {
@@ -187,7 +187,7 @@ class DownloadService : Service() {
                 val wifiMode = WifiManager.WIFI_MODE_FULL_HIGH_PERF
                 wifiLock =
                     wifiManager
-                        .createWifiLock(wifiMode, "VDownloader::DownloadWifiLock")
+                        .createWifiLock(wifiMode, "VMediaPro::DownloadWifiLock")
                         .apply { setReferenceCounted(false) }
             }
             if (wifiLock?.isHeld == false) {

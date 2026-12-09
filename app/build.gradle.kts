@@ -178,13 +178,6 @@ android {
                 "proguard-rules.pro"
             )
 
-
-            resValue(
-                "string",
-                "app_name",
-                "V-Media Pro"
-            )
-
             if (keystorePropertiesFile.exists()) {
 
                 signingConfig =
@@ -211,13 +204,6 @@ android {
                         "githubPublish"
                     )
             }
-
-
-            resValue(
-                "string",
-                "app_name",
-                "V-Media Pro"
-            )
         }
     }
 
@@ -240,12 +226,6 @@ android {
 
             dimension =
                 "publishChannel"
-
-            resValue(
-                "string",
-                "app_name",
-                "V-Media Pro"
-            )
         }
 
 

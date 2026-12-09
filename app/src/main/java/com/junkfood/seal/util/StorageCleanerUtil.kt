@@ -33,6 +33,7 @@ object StorageCleanerUtil {
             File(App.privateDownloadDir),
             App.context.cacheDir,
             App.context.externalCacheDir,
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "V-Media Pro"),
             File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "V-Downloader"),
             File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Seal"),
         ).filter { it.exists() && it.isDirectory }.distinctBy { it.absolutePath }

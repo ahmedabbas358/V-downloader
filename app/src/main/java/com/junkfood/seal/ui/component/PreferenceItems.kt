@@ -59,6 +59,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.junkfood.seal.R
+import com.junkfood.seal.ui.common.LocalDarkTheme
+import com.junkfood.seal.ui.common.LocalGlassEffects
 import com.junkfood.seal.ui.theme.FixedAccentColors
 import com.junkfood.seal.ui.theme.SealTheme
 import com.junkfood.seal.ui.theme.applyOpacity
@@ -74,6 +76,32 @@ private val PreferenceTitleVariant: TextStyle
 
 private val PreferenceTitle
     @Composable get() = MaterialTheme.typography.titleMedium
+
+@Composable
+private fun preferenceGlassSurfaceColor(): Color {
+    val glassEnabled = LocalGlassEffects.current
+    val isDark = LocalDarkTheme.current.isDarkTheme()
+    return if (glassEnabled) {
+        if (isDark) MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f)
+        else MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.84f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+}
+
+@Composable
+private fun preferenceGlassBorder(): BorderStroke {
+    val glassEnabled = LocalGlassEffects.current
+    val isDark = LocalDarkTheme.current.isDarkTheme()
+    val tint =
+        if (glassEnabled) {
+            if (isDark) Color.White.copy(alpha = 0.16f)
+            else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+        }
+    return BorderStroke(0.8.dp, tint)
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -91,8 +119,8 @@ fun PreferenceItem(
 ) {
     Surface(
         shape = Shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        color = preferenceGlassSurfaceColor(),
+        border = preferenceGlassBorder(),
         modifier =
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(Shapes.large).combinedClickable(
                 onClick = onClick,
@@ -193,8 +221,8 @@ fun PreferenceItemVariant(
 ) {
     Surface(
         shape = Shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        color = preferenceGlassSurfaceColor(),
+        border = preferenceGlassBorder(),
         modifier =
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(Shapes.large).combinedClickable(
                 enabled = enabled,
@@ -241,8 +269,8 @@ fun PreferenceSingleChoiceItem(
 ) {
     Surface(
         shape = Shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        color = preferenceGlassSurfaceColor(),
+        border = preferenceGlassBorder(),
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(Shapes.large).selectable(selected = selected, onClick = onClick),
     ) {
         Row(
@@ -366,8 +394,8 @@ fun PreferenceSwitchVariant(
     val interactionSource = remember { MutableInteractionSource() }
     Surface(
         shape = Shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        color = preferenceGlassSurfaceColor(),
+        border = preferenceGlassBorder(),
         modifier =
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(Shapes.large).toggleable(
                 value = isChecked,
@@ -423,8 +451,8 @@ fun PreferenceSwitch(
     val interactionSource = remember { MutableInteractionSource() }
     Surface(
         shape = Shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        color = preferenceGlassSurfaceColor(),
+        border = preferenceGlassBorder(),
         modifier =
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(Shapes.large).toggleable(
                 value = isChecked,
@@ -480,13 +508,17 @@ fun PreferenceSwitchWithDivider(
 ) {
 
     Surface(
-        color = Color.Transparent,
+        shape = Shapes.large,
+        color = preferenceGlassSurfaceColor(),
+        border = preferenceGlassBorder(),
         modifier =
-            Modifier.clickable(
-                enabled = enabled,
-                onClick = onClick,
-                onClickLabel = stringResource(id = R.string.open_settings),
-            )
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                .clip(Shapes.large)
+                .clickable(
+                    enabled = enabled,
+                    onClick = onClick,
+                    onClickLabel = stringResource(id = R.string.open_settings),
+                )
     ) {
         Row(
             modifier =
@@ -887,8 +919,8 @@ fun PreferenceSlider(
 ) {
     Surface(
         shape = Shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        color = preferenceGlassSurfaceColor(),
+        border = preferenceGlassBorder(),
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(Shapes.large).fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp, 16.dp)) {
