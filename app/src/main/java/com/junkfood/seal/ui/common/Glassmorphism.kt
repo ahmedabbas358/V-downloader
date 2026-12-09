@@ -79,19 +79,19 @@ fun Modifier.cinematicGlass(
                 GlassTier.ElevatedCard -> {
                     when {
                         glassEnabled && isDark && isHighContrast ->
-                            colorScheme.surfaceContainerLow.copy(alpha = 0.96f)
+                            colorScheme.surfaceContainerLow.copy(alpha = 0.94f)
                         glassEnabled && isDark ->
-                            colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
+                            colorScheme.surfaceContainer.copy(alpha = 0.86f)
                         glassEnabled && !isDark ->
-                            colorScheme.surfaceContainerLowest.copy(alpha = 0.96f)
+                            colorScheme.surfaceContainerLowest.copy(alpha = 0.90f)
                         isDark -> colorScheme.surfaceContainerHigh
                         else -> colorScheme.surfaceContainerLowest
                     }
                 }
                 GlassTier.Chip -> {
                     when {
-                        glassEnabled && isDark -> colorScheme.surfaceContainerHigh.copy(alpha = 0.66f)
-                        glassEnabled && !isDark -> colorScheme.surfaceContainerLowest.copy(alpha = 0.80f)
+                        glassEnabled && isDark -> colorScheme.surfaceContainer.copy(alpha = 0.78f)
+                        glassEnabled && !isDark -> colorScheme.surfaceContainerLowest.copy(alpha = 0.88f)
                         isDark -> colorScheme.surfaceContainerHigh
                         else -> colorScheme.surfaceContainerLow
                     }
@@ -99,11 +99,11 @@ fun Modifier.cinematicGlass(
                 GlassTier.Card -> {
                     when {
                         glassEnabled && isDark && isHighContrast ->
-                            colorScheme.surfaceContainerLow.copy(alpha = 0.86f)
+                            colorScheme.surfaceContainerLow.copy(alpha = 0.92f)
                         glassEnabled && isDark ->
-                            colorScheme.surfaceContainerHigh.copy(alpha = 0.66f)
+                            colorScheme.surfaceContainerLow.copy(alpha = 0.80f)
                         glassEnabled && !isDark ->
-                            colorScheme.surfaceContainerLowest.copy(alpha = 0.78f)
+                            colorScheme.surfaceContainerLowest.copy(alpha = 0.86f)
                         isDark -> colorScheme.surfaceContainer
                         else -> colorScheme.surfaceContainerLowest
                     }
@@ -113,16 +113,16 @@ fun Modifier.cinematicGlass(
     val topRimHighlight =
         borderColor
             ?: when {
-                glassEnabled && isDark -> Color.White.copy(alpha = if (isHighContrast) 0.34f else 0.30f)
-                glassEnabled && !isDark -> Color.White.copy(alpha = 0.88f)
+                glassEnabled && isDark -> Color.White.copy(alpha = if (isHighContrast) 0.28f else 0.24f)
+                glassEnabled && !isDark -> Color.White.copy(alpha = 0.90f)
                 isDark -> colorScheme.outlineVariant.copy(alpha = 0.36f)
                 else -> colorScheme.outlineVariant.copy(alpha = 0.62f)
             }
 
     val midRimTint =
         when {
-            glassEnabled && isDark -> colorScheme.primary.copy(alpha = 0.26f)
-            glassEnabled && !isDark -> colorScheme.primary.copy(alpha = 0.22f)
+            glassEnabled && isDark -> colorScheme.primary.copy(alpha = 0.20f)
+            glassEnabled && !isDark -> colorScheme.primary.copy(alpha = 0.18f)
             isDark -> colorScheme.outlineVariant.copy(alpha = 0.26f)
             else -> colorScheme.outlineVariant.copy(alpha = 0.48f)
         }
@@ -130,15 +130,15 @@ fun Modifier.cinematicGlass(
     val bottomRimShadow =
         borderColor?.copy(alpha = borderColor.alpha * 0.45f)
             ?: when {
-                glassEnabled && isDark -> colorScheme.tertiary.copy(alpha = 0.18f)
-                glassEnabled && !isDark -> colorScheme.outline.copy(alpha = 0.22f)
+                glassEnabled && isDark -> colorScheme.tertiary.copy(alpha = 0.14f)
+                glassEnabled && !isDark -> colorScheme.outline.copy(alpha = 0.20f)
                 isDark -> colorScheme.outlineVariant.copy(alpha = 0.24f)
                 else -> colorScheme.outlineVariant.copy(alpha = 0.54f)
             }
 
     val sheenTopColor =
         if (glassEnabled) {
-            if (isDark) Color.White.copy(alpha = if (tier == GlassTier.Overlay) 0.11f else 0.095f)
+            if (isDark) Color.White.copy(alpha = if (tier == GlassTier.Overlay) 0.08f else 0.055f)
             else Color.White.copy(alpha = 0.72f)
         } else {
             Color.Transparent
@@ -146,8 +146,8 @@ fun Modifier.cinematicGlass(
 
     val bottomDepthShade =
         if (glassEnabled) {
-            if (isDark) Color.Black.copy(alpha = 0.16f)
-            else colorScheme.primary.copy(alpha = 0.04f)
+            if (isDark) Color.Black.copy(alpha = 0.22f)
+            else colorScheme.primary.copy(alpha = 0.03f)
         } else {
             Color.Transparent
         }
@@ -155,7 +155,7 @@ fun Modifier.cinematicGlass(
     val tintAccentColor =
         if (glassEnabled && accentGlowAlpha > 0f) {
             colorScheme.primary.copy(
-                alpha = (accentGlowAlpha * intensity * (if (isDark) 1.15f else 0.62f)).coerceIn(0f, 0.26f)
+                alpha = (accentGlowAlpha * intensity * (if (isDark) 0.85f else 0.50f)).coerceIn(0f, 0.18f)
             )
         } else {
             Color.Transparent
@@ -164,7 +164,7 @@ fun Modifier.cinematicGlass(
     val counterBloomColor =
         if (glassEnabled && accentGlowAlpha > 0f) {
             colorScheme.tertiary.copy(
-                alpha = (accentGlowAlpha * 0.65f * intensity * (if (isDark) 1.05f else 0.45f)).coerceIn(0f, 0.16f)
+                alpha = (accentGlowAlpha * 0.50f * intensity * (if (isDark) 0.80f else 0.40f)).coerceIn(0f, 0.12f)
             )
         } else {
             Color.Transparent

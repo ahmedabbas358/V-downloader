@@ -112,4 +112,39 @@ class YouTubeThemeAndAmbientTest {
             )
         assertEquals(Color.Black, oceanicAbyss?.background)
     }
+
+    @Test
+    fun normalizeBackdropGlowArgb_preventsDarkPastelHazeAndPreservesLightAiriness() {
+        // Material 3 dark pastel primary (~#A8C7FA, high tone ~80) must remap down to cinema velvet (tone ~34)
+        val darkMapped =
+            normalizeBackdropGlowArgb(
+                rawArgb = 0xFFA8C7FA.toInt(),
+                isDarkTheme = true,
+                fallbackDarkArgb = 0xFF1D438A.toInt(),
+                fallbackLightArgb = 0xFF8AA8FF.toInt(),
+            )
+        val darkHct = Hct.fromInt(darkMapped)
+        assertTrue("Dark backdrop aura tone must stay rich & non-hazy", darkHct.tone in 28.0..42.0)
+        assertTrue("Dark backdrop chroma must stay vibrant", darkHct.chroma >= 36.0)
+
+        // Achromatic YouTube Dark falls back to deep neutral velvet anchor instead of flat white/grey
+        val neutralDark =
+            normalizeBackdropGlowArgb(
+                rawArgb = 0xFFEEEEEE.toInt(),
+                isDarkTheme = true,
+                fallbackDarkArgb = 0xFF1D438A.toInt(),
+                fallbackLightArgb = 0xFF8AA8FF.toInt(),
+            )
+        assertEquals(0xFF1D438A.toInt(), neutralDark)
+
+        // Light mode chromatic tone stays soft and airy
+        val lightMapped =
+            normalizeBackdropGlowArgb(
+                rawArgb = 0xFF0284C7.toInt(),
+                isDarkTheme = false,
+                fallbackDarkArgb = 0xFF1D438A.toInt(),
+                fallbackLightArgb = 0xFF8AA8FF.toInt(),
+            )
+        assertTrue("Light backdrop aura tone must stay soft & bright", Hct.fromInt(lightMapped).tone >= 68.0)
+    }
 }

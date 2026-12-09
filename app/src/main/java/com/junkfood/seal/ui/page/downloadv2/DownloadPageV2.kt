@@ -905,7 +905,7 @@ fun DownloadPageImplV2(
                         )
                     } else {
                         Header(
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp),
                             searchQuery = searchQuery,
                             onSearchQueryChange = { searchQuery = it },
                             isSearching = isSearching,
@@ -1978,14 +1978,17 @@ private fun HeaderCompact(
                 }
             }
         } else {
-            IconButton(onClick = onMenuOpen) {
+            IconButton(
+                onClick = onMenuOpen,
+                modifier = Modifier.size(40.dp),
+            ) {
                 Icon(
                     imageVector = Icons.Outlined.Menu,
                     contentDescription = stringResource(R.string.show_navigation_drawer),
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(2.dp))
             Text(
                 stringResource(R.string.download_queue),
                 color = MaterialTheme.colorScheme.onSurface,
@@ -1993,31 +1996,46 @@ private fun HeaderCompact(
                 overflow = TextOverflow.Ellipsis,
                 style =
                     MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 19.sp,
+                        fontSize = 18.sp,
+                        letterSpacing = (-0.2).sp,
                         fontWeight = FontWeight.Bold,
                     ),
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onSyncClick) {
-                Icon(
-                    imageVector = Icons.Outlined.Sync,
-                    contentDescription = stringResource(R.string.smart_playlist_sync),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(onClick = { onToggleSearch(true) }) {
-                Icon(
-                    imageVector = Icons.Outlined.Search,
-                    contentDescription = stringResource(R.string.search),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(onClick = onShowMenu) {
-                Icon(
-                    imageVector = Icons.Outlined.Tune,
-                    contentDescription = stringResource(R.string.menu_control_options),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                IconButton(
+                    onClick = onSyncClick,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Sync,
+                        contentDescription = stringResource(R.string.smart_playlist_sync),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = { onToggleSearch(true) },
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = stringResource(R.string.search),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = onShowMenu,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Tune,
+                        contentDescription = stringResource(R.string.menu_control_options),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

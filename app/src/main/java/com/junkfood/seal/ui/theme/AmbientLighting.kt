@@ -340,6 +340,26 @@ fun AmbientGlowBox(
 }
 
 /**
+ * Remaps theme palette poles for full-screen animated ambient backdrop duty:
+ * Material 3 dark mode `primary`/`tertiary` use pastel tone ~80, which washes out dark surfaces into
+ * pale grey haze if layered across the screen. Normalizing dark poles to deep cinema velvet (tone 34)
+ * produces rich, restful darkroom illumination, while neutral themes receive curated chroma anchors.
+ */
+internal fun normalizeBackdropGlowArgb(
+    rawArgb: Int,
+    isDarkTheme: Boolean,
+    fallbackDarkArgb: Int,
+    fallbackLightArgb: Int,
+): Int {
+    val hct = Hct.fromInt(rawArgb)
+    return when {
+        hct.chroma < 8.0 -> if (isDarkTheme) fallbackDarkArgb else fallbackLightArgb
+        isDarkTheme -> Hct.from(hct.hue, hct.chroma.coerceIn(40.0, 56.0), 34.0).toInt()
+        else -> Hct.from(hct.hue, hct.chroma.coerceIn(26.0, 42.0), 74.0).toInt()
+    }
+}
+
+/**
  * Full-screen atmospheric cinema backdrop providing subtle theme-synced ambient light blooms
  * behind translucent glass surfaces and navigation chrome without compromising readability.
  */
@@ -352,63 +372,61 @@ fun CinematicAmbientBackdrop(
     val darkTheme = LocalDarkTheme.current
     val isDark = darkTheme.isDarkTheme()
     val isHighContrast = darkTheme.isHighContrastModeEnabled
-    val oledScale = if (isDark && isHighContrast) 0.62f else 1f
+    val oledScale = if (isDark && isHighContrast) 0.48f else 1f
     val intensityScale = LocalAmbientIntensity.current * oledScale
     val colorScheme = MaterialTheme.colorScheme
 
-    // Sanitize achromatic/black-on-white themes (e.g. YouTube Light) so light blooms stay clean and luminous
     val primaryGlow =
         remember(colorScheme.primary, isDark) {
-            val hct = Hct.fromInt(colorScheme.primary.toArgb())
-            if (hct.chroma < 8.0) {
-                if (isDark) Color(0xFF7B9DFF) else Color(0xFF8AA8FF)
-            } else {
-                colorScheme.primary
-            }
-        }
-    val tertiaryGlow =
-        remember(colorScheme.tertiary, isDark) {
-            val hct = Hct.fromInt(colorScheme.tertiary.toArgb())
-            if (hct.chroma < 8.0) {
-                if (isDark) Color(0xFFFF5E62) else Color(0xFFFF8F8A)
-            } else {
-                colorScheme.tertiary
-            }
+            Color(normalizeBackdropGlowArgb(colorScheme.primary.toArgb(), isDark, 0xFF1D438A.toInt(), 0xFF8AA8FF.toInt()))
         }
     val secondaryGlow =
         remember(colorScheme.secondary, isDark) {
-            val hct = Hct.fromInt(colorScheme.secondary.toArgb())
-            if (hct.chroma < 8.0) {
-                if (isDark) Color(0xFF56CCF2) else Color(0xFF74C2F8)
-            } else {
-                colorScheme.secondary
-            }
+            Color(normalizeBackdropGlowArgb(colorScheme.secondary.toArgb(), isDark, 0xFF1A5268.toInt(), 0xFF74C2F8.toInt()))
         }
+    val tertiaryGlow =
+        remember(colorScheme.tertiary, isDark) {
+            Color(normalizeBackdropGlowArgb(colorScheme.tertiary.toArgb(), isDark, 0xFF6B1E46.toInt(), 0xFFFF8F8A.toInt()))
+        }
+    val orbitGlow = lerp(secondaryGlow, primaryGlow, 0.38f)
 
-    val driftPhaseState =
-        if (enabled) {
-            val transition = rememberInfiniteTransition(label = "cinemaBackdropDrift")
+    // Slow, restful dual-cycle organic breathing motion (32s azimuth drift + 22s lumen breath)
+    val driftPhaseState: androidx.compose.runtime.State<Float>
+    val breathPhaseState: androidx.compose.runtime.State<Float>
+    if (enabled) {
+        val transition = rememberInfiniteTransition(label = "cinemaBackdropOrbit")
+        driftPhaseState =
             transition.animateFloat(
                 initialValue = 0f,
                 targetValue = 6.2831855f,
                 animationSpec =
                     infiniteRepeatable(
-                        animation = tween(durationMillis = 16_000, easing = LinearEasing),
+                        animation = tween(durationMillis = 32_000, easing = LinearEasing),
                         repeatMode = RepeatMode.Restart,
                     ),
-                label = "cinemaPhase",
+                label = "cinemaDriftPhase",
             )
-        } else {
-            remember { mutableStateOf(0f) }
-        }
+        breathPhaseState =
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 6.2831855f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(durationMillis = 22_000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                label = "cinemaBreathPhase",
+            )
+    } else {
+        driftPhaseState = remember { mutableStateOf(0f) }
+        breathPhaseState = remember { mutableStateOf(0f) }
+    }
 
-    val topAuraAlpha = ((if (isDark) 0.30f else 0.175f) * intensityScale).coerceIn(0f, 0.42f)
-    val orbitAuraAlpha = ((if (isDark) 0.175f else 0.105f) * intensityScale).coerceIn(0f, 0.26f)
-    val bottomAuraAlpha = ((if (isDark) 0.24f else 0.14f) * intensityScale).coerceIn(0f, 0.34f)
-    val midWashAlpha = ((if (isDark) 0.13f else 0.075f) * intensityScale).coerceIn(0f, 0.20f)
-    val zenithWashAlpha = ((if (isDark) 0.145f else 0.085f) * intensityScale).coerceIn(0f, 0.22f)
-    val sheenAlpha = ((if (isDark) 0.06f else 0.045f) * intensityScale).coerceIn(0f, 0.11f)
-    val orbitGlow = lerp(secondaryGlow, primaryGlow, 0.42f)
+    val topAuraAlpha = ((if (isDark) 0.25f else 0.12f) * intensityScale).coerceIn(0f, 0.34f)
+    val orbitAuraAlpha = ((if (isDark) 0.145f else 0.075f) * intensityScale).coerceIn(0f, 0.22f)
+    val bottomAuraAlpha = ((if (isDark) 0.20f else 0.095f) * intensityScale).coerceIn(0f, 0.28f)
+    val zenithWashAlpha = ((if (isDark) 0.11f else 0.055f) * intensityScale).coerceIn(0f, 0.16f)
+    val roomDeepeningAlpha = if (isDark && !isHighContrast) 0.36f else 0f
 
     Box(
         modifier = modifier.drawWithCache {
@@ -416,77 +434,85 @@ fun CinematicAmbientBackdrop(
             val zenithBrush =
                 Brush.verticalGradient(
                     colors = listOf(primaryGlow.copy(alpha = zenithWashAlpha), Color.Transparent),
-                    endY = size.height * 0.36f,
-                )
-            val diagonalSheenBrush =
-                Brush.linearGradient(
-                    0.0f to Color.Transparent,
-                    0.40f to Color.White.copy(alpha = sheenAlpha),
-                    0.68f to primaryGlow.copy(alpha = sheenAlpha * 0.72f),
-                    1.0f to Color.Transparent,
-                    start = Offset(size.width * 0.06f, 0f),
-                    end = Offset(size.width * 0.94f, size.height * 0.68f),
+                    endY = size.height * 0.22f,
                 )
             val topAuraBrush =
                 Brush.radialGradient(
                     colors = listOf(
                         primaryGlow.copy(alpha = topAuraAlpha),
-                        secondaryGlow.copy(alpha = topAuraAlpha * 0.42f),
+                        primaryGlow.copy(alpha = topAuraAlpha * 0.34f),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.16f, size.height * 0.06f),
-                    radius = maxDim * 0.88f,
+                    center = Offset(size.width * 0.16f, size.height * 0.05f),
+                    radius = maxDim * 0.62f,
                 )
             val orbitAuraBrush =
                 Brush.radialGradient(
                     colors = listOf(
                         orbitGlow.copy(alpha = orbitAuraAlpha),
-                        secondaryGlow.copy(alpha = orbitAuraAlpha * 0.35f),
+                        secondaryGlow.copy(alpha = orbitAuraAlpha * 0.30f),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.88f, size.height * 0.22f),
-                    radius = maxDim * 0.72f,
+                    center = Offset(size.width * 0.92f, size.height * 0.30f),
+                    radius = maxDim * 0.48f,
                 )
             val bottomAuraBrush =
                 Brush.radialGradient(
                     colors = listOf(
                         tertiaryGlow.copy(alpha = bottomAuraAlpha),
-                        primaryGlow.copy(alpha = bottomAuraAlpha * 0.34f),
+                        primaryGlow.copy(alpha = bottomAuraAlpha * 0.28f),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.84f, size.height * 0.88f),
-                    radius = maxDim * 0.84f,
+                    center = Offset(size.width * 0.80f, size.height * 0.93f),
+                    radius = maxDim * 0.58f,
                 )
-            val midWashBrush =
-                Brush.radialGradient(
-                    colors = listOf(
-                        secondaryGlow.copy(alpha = midWashAlpha),
-                        Color.Transparent,
-                    ),
-                    center = Offset(size.width * 0.42f, size.height * 0.52f),
-                    radius = maxDim * 0.70f,
-                )
+            val studioRoomVignette =
+                if (roomDeepeningAlpha > 0f) {
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF070910).copy(alpha = roomDeepeningAlpha),
+                            Color(0xFF070910).copy(alpha = roomDeepeningAlpha * 0.45f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * 0.50f, size.height * 0.48f),
+                        radius = maxDim * 0.68f,
+                    )
+                } else {
+                    null
+                }
 
             onDrawBehind {
                 if (!enabled || size.width <= 0f || size.height <= 0f) return@onDrawBehind
-                val phase = driftPhaseState.value.toDouble()
-                val driftPxX = (sin(phase) * 0.055 * size.width).toFloat()
-                val driftPxY = (cos(phase) * 0.035 * size.height).toFloat()
+                val driftPhase = driftPhaseState.value.toDouble()
+                val breathPhase = breathPhaseState.value.toDouble()
+                val driftPxX = (sin(driftPhase) * 0.038 * size.width).toFloat()
+                val driftPxY = (cos(driftPhase) * 0.024 * size.height).toFloat()
+                val breathScale = (1.0 + 0.075 * sin(breathPhase)).toFloat()
+                val counterScale = (1.0 - 0.065 * sin(breathPhase)).toFloat()
 
+                // Deep restful reading center behind translucent smoked-glass cards
+                if (studioRoomVignette != null) {
+                    drawRect(brush = studioRoomVignette)
+                }
                 drawRect(brush = zenithBrush)
-                withTransform({ translate(left = driftPxX, top = driftPxY) }) {
+                withTransform({
+                    translate(left = driftPxX, top = driftPxY)
+                    scale(scaleX = breathScale, scaleY = breathScale, pivot = Offset(size.width * 0.16f, size.height * 0.05f))
+                }) {
                     drawRect(brush = topAuraBrush)
                 }
-                withTransform({ translate(left = -driftPxY * 0.7f, top = driftPxX * 0.6f) }) {
+                withTransform({
+                    translate(left = -driftPxY * 0.65f, top = driftPxX * 0.55f)
+                    scale(scaleX = counterScale, scaleY = counterScale, pivot = Offset(size.width * 0.92f, size.height * 0.30f))
+                }) {
                     drawRect(brush = orbitAuraBrush)
                 }
-                withTransform({ translate(left = -driftPxX, top = -driftPxY) }) {
+                withTransform({
+                    translate(left = -driftPxX * 0.9f, top = -driftPxY * 0.8f)
+                    scale(scaleX = breathScale, scaleY = breathScale, pivot = Offset(size.width * 0.80f, size.height * 0.93f))
+                }) {
                     drawRect(brush = bottomAuraBrush)
                 }
-                withTransform({ translate(left = driftPxY, top = -driftPxX) }) {
-                    drawRect(brush = midWashBrush)
-                }
-                drawRect(brush = diagonalSheenBrush)
             }
         },
         content = content,

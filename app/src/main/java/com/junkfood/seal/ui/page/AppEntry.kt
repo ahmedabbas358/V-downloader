@@ -496,10 +496,9 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                                         colorStops =
                                             arrayOf(
                                                 0.0f to ComposeColor.Transparent,
-                                                0.28f to navScrimBase.copy(alpha = 0.65f),
-                                                0.62f to navScrimBase.copy(alpha = 0.94f),
-                                                0.88f to navScrimBase,
-                                                1.0f to navScrimBase,
+                                                0.35f to navScrimBase.copy(alpha = 0.42f),
+                                                0.75f to navScrimBase.copy(alpha = 0.72f),
+                                                1.0f to navScrimBase.copy(alpha = 0.80f),
                                             )
                                     )
                                 )

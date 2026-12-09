@@ -169,7 +169,7 @@ fun PlaylistSubtitleBatchCard(
                             Text(
                                 text = " • " + stringResource(R.string.subtitle_filter),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.outline
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Text(
@@ -306,7 +306,7 @@ fun PlaylistSubtitleBatchCard(
                                 Text(
                                     text = progressText,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.outline,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1
                                 )
                             }
@@ -335,13 +335,13 @@ fun PlaylistSubtitleBatchCard(
                         imageVector = if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.outline
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         text = if (isExpanded) stringResource(R.string.hide_details) else stringResource(R.string.show_items_list, totalCount),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -491,7 +491,7 @@ fun PlaylistSubtitleBatchCard(
                                     text = "%02d".format(itemIndex),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.outline,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.width(24.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
