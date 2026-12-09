@@ -81,6 +81,8 @@ import com.junkfood.seal.download.Task.DownloadState.Running
 import com.junkfood.seal.download.Task.RestartableAction
 import com.junkfood.seal.ui.common.AsyncImageImpl
 import com.junkfood.seal.ui.common.LocalDarkTheme
+import com.junkfood.seal.ui.common.LocalGlassEffects
+import com.junkfood.seal.ui.common.cinematicGlass
 import com.junkfood.seal.ui.common.hapticClickable
 import com.junkfood.seal.ui.common.LocalFixedColorRoles
 import com.junkfood.seal.ui.common.motion.materialSharedAxisY
@@ -213,12 +215,11 @@ fun VideoListItem(
     onButtonClick: () -> Unit,
 ) {
     val isDark = LocalDarkTheme.current.isDarkTheme()
-    val glassEnabled = com.junkfood.seal.ui.common.LocalGlassEffects.current
+    val glassEnabled = LocalGlassEffects.current
     val backgroundColor =
         when {
             isSelected -> MaterialTheme.colorScheme.secondaryContainer
-            glassEnabled && isDark -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
-            glassEnabled && !isDark -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f)
+            glassEnabled -> Color.Transparent
             else -> Color.Transparent
         }
     val contentColor = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
@@ -230,27 +231,21 @@ fun VideoListItem(
                     .padding(vertical = 3.dp)
                     .height(IntrinsicSize.Min)
                     .then(
-                        if (glassEnabled || isSelected) {
-                            Modifier.clip(RoundedCornerShape(16.dp))
-                                .background(backgroundColor)
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(
-                                            1.5.dp,
-                                            MaterialTheme.colorScheme.primary,
-                                            RoundedCornerShape(16.dp),
-                                        )
-                                    } else {
-                                        Modifier.border(
-                                            0.75.dp,
-                                            if (isDark) Color.White.copy(alpha = 0.12f)
-                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                            RoundedCornerShape(16.dp),
-                                        )
-                                    }
+                        when {
+                            isSelected ->
+                                Modifier.clip(RoundedCornerShape(16.dp))
+                                    .background(backgroundColor)
+                                    .border(
+                                        1.5.dp,
+                                        MaterialTheme.colorScheme.primary,
+                                        RoundedCornerShape(16.dp),
+                                    )
+                            glassEnabled ->
+                                Modifier.cinematicGlass(
+                                    cornerRadius = 16.dp,
+                                    accentGlowAlpha = 0.08f,
                                 )
-                        } else {
-                            Modifier.background(backgroundColor)
+                            else -> Modifier.background(backgroundColor)
                         }
                     )
                     .combinedClickable(
@@ -376,12 +371,11 @@ fun VideoCardV2(
     onButtonClick: () -> Unit,
 ) {
     val isDark = LocalDarkTheme.current.isDarkTheme()
-    val glassEnabled = com.junkfood.seal.ui.common.LocalGlassEffects.current
+    val glassEnabled = LocalGlassEffects.current
     val containerColor =
         when {
             isSelected -> MaterialTheme.colorScheme.secondaryContainer
-            glassEnabled && isDark -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f)
-            glassEnabled && !isDark -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f)
+            glassEnabled -> Color.Transparent
             isDark -> MaterialTheme.colorScheme.surfaceContainer
             else -> MaterialTheme.colorScheme.surfaceContainerLowest
         }
@@ -390,19 +384,32 @@ fun VideoCardV2(
         else MaterialTheme.colorScheme.onSurface
 
     Card(
-        modifier = modifier.fillMaxWidth().combinedClickable(
-            onClick = onButtonClick,
-            onLongClick = onLongClick
-        ),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .then(
+                    if (glassEnabled && !isSelected) {
+                        Modifier.cinematicGlass(
+                            cornerRadius = 24.dp,
+                            accentGlowAlpha = 0.10f,
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .combinedClickable(
+                    onClick = onButtonClick,
+                    onLongClick = onLongClick
+                ),
         shape = MaterialTheme.shapes.large,
         border = when {
             isSelected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-            glassEnabled && isDark -> BorderStroke(0.85.dp, Color.White.copy(alpha = 0.14f))
-            glassEnabled && !isDark -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+            glassEnabled -> null
             !isDark -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
             else -> null
         },
         colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = contentColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (glassEnabled) 0.dp else 1.dp),
     ) {
         Column {
             Box(Modifier.fillMaxWidth()) {

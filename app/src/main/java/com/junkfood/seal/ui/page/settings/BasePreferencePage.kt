@@ -28,8 +28,8 @@ fun BasePreferencePage(
     snackbarHost: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     floatingActionButtonPosition: FabPosition = FabPosition.End,
-    containerColor: Color = MaterialTheme.colorScheme.background,
-    contentColor: Color = contentColorFor(containerColor),
+    containerColor: Color = Color.Transparent,
+    contentColor: Color = MaterialTheme.colorScheme.onBackground,
     contentWindowInsets: WindowInsets = ScaffoldDefaults.contentWindowInsets,
     content: @Composable (paddingValues: PaddingValues) -> Unit,
 ) {
@@ -39,6 +39,12 @@ fun BasePreferencePage(
             ?: {
                 LargeTopAppBar(
                     title = { Text(text = title) },
+                    colors =
+                        TopAppBarDefaults.largeTopAppBarColors(
+                            containerColor = Color.Transparent,
+                            scrolledContainerColor =
+                                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f),
+                        ),
                     scrollBehavior = scrollBehavior,
                     navigationIcon = { BackButton(onClick = onBack) },
                 )

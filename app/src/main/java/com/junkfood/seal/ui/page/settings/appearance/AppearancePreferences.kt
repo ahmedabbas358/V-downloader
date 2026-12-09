@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -77,6 +78,8 @@ import com.junkfood.seal.ui.common.LocalSeedColor
 import com.junkfood.seal.ui.common.LocalYouTubeTheme
 import com.junkfood.seal.ui.common.Route
 import com.junkfood.seal.ui.common.cinematicGlass
+import com.junkfood.seal.ui.common.cinematicGlassChip
+import com.junkfood.seal.ui.common.hapticClickable
 import com.junkfood.seal.ui.theme.AmbientGlowBox
 import com.junkfood.seal.ui.theme.CinemaThemePresetId
 import com.junkfood.seal.ui.component.BackButton
@@ -126,11 +129,18 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
 
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = Color.Transparent,
         topBar = {
             LargeTopAppBar(
                 title = {
                     Text(modifier = Modifier, text = stringResource(id = R.string.look_and_feel))
                 },
+                colors =
+                    TopAppBarDefaults.largeTopAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor =
+                            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f),
+                    ),
                 navigationIcon = { BackButton(onNavigateBack) },
                 scrollBehavior = scrollBehavior,
             )
@@ -328,37 +338,32 @@ private fun CinemaThemePresetStrip(
                 !isDynamicColorEnabled &&
                     !isYouTubeTheme &&
                     selectedPreset == id
-            Surface(
-                onClick = { onSelectPreset(id) },
-                shape = RoundedCornerShape(16.dp),
-                color =
-                    if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerLow,
-                border =
-                    BorderStroke(
-                        width = if (isSelected) 1.5.dp else 1.dp,
-                        color =
-                            if (isSelected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                    ),
+            Box(
+                modifier =
+                    Modifier.cinematicGlassChip(cornerRadius = 18.dp, selected = isSelected)
+                        .hapticClickable { onSelectPreset(id) },
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     Box(
                         modifier =
-                            Modifier.size(20.dp)
+                            Modifier.size(22.dp)
                                 .clip(CircleShape)
-                                .background(swatchPair.second)
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(swatchPair.first, swatchPair.second)
+                                    )
+                                )
                     ) {
                         Box(
                             modifier =
-                                Modifier.size(11.dp)
+                                Modifier.size(9.dp)
                                     .align(Alignment.BottomEnd)
                                     .clip(CircleShape)
-                                    .background(swatchPair.first)
+                                    .background(swatchPair.first.copy(alpha = 0.92f))
                         )
                     }
                     Text(
