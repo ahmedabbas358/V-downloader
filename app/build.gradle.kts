@@ -91,8 +91,16 @@ android {
 
         buildConfigField("String", "BILLING_CHANNEL", "\"DIRECT\"")
         buildConfigField("boolean", "PRO_ENFORCEMENT_ENABLED", "false")
-        buildConfigField("String", "ENTITLEMENT_VERIFY_ENDPOINT", "\"\"")
-        buildConfigField("String", "LICENSE_PUBLIC_KEY_SPKI_B64", "\"\"")
+        buildConfigField(
+            "String",
+            "ENTITLEMENT_VERIFY_ENDPOINT",
+            "\"https://v-downloader-admin.vercel.app/api/v1/client/verify\""
+        )
+        buildConfigField(
+            "String",
+            "LICENSE_PUBLIC_KEY_SPKI_B64",
+            "\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKtCiflagFiEdfI6XjO/88Yr+nXUs7l59NKcZ5fI2hRRrFWr5x70T9W6anlHSo+qD72I+Dlc48dtQ68aXrHF1rQ==\""
+        )
     }
 
 
@@ -244,6 +252,7 @@ android {
                 "$baseVersionName-(F-Droid)"
 
             buildConfigField("String", "BILLING_CHANNEL", "\"FOSS\"")
+            buildConfigField("String", "ENTITLEMENT_VERIFY_ENDPOINT", "\"\"")
         }
 
 
