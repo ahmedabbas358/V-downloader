@@ -60,8 +60,8 @@ class YouTubeSubtitleProvider : SubtitleProvider {
             return SubtitleDiscoveryResult.Success(inventory)
         }
 
-        // 3. Otherwise, fetch structured JSON via coordinated extraction, preferring web/mweb/tv_embedded
-        // on initial caption discovery because Android client strips auto-translated timedtext streams.
+        // 3. Otherwise, fetch structured JSON via coordinated extraction, preferring clients that
+        // expose auto-translated timedtext tracks without triggering the broken web client path.
         val jobId = "discover_$videoId"
         val recoveryResult = SubtitleRecoveryManager.executeWithRecovery(
             jobId = jobId,
@@ -71,9 +71,11 @@ class YouTubeSubtitleProvider : SubtitleProvider {
             val effectiveChain = if (attempt == 1) {
                 listOf(
                     com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.MWEB,
-                    com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.WEB,
-                    com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.TV_EMBED,
+                    com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.TV_SAMSUNG,
+                    com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.TV_DOWNGRADED,
+                    com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.WEB_EMBEDDED,
                     com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.DEFAULT,
+                    com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient.EXCLUDE_WEB,
                 )
             } else {
                 clientChain

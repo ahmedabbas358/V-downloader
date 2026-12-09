@@ -6,6 +6,9 @@ import android.database.sqlite.SQLiteDatabase.OPEN_READONLY
 import android.webkit.CookieManager
 import androidx.annotation.CheckResult
 import com.junkfood.seal.App.Companion.context
+import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient
+import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClientStrategy
+import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeCompatibility
 import com.junkfood.seal.ui.page.settings.network.Cookie
 import com.junkfood.seal.util.FileUtil.getCookiesFile
 import com.junkfood.seal.util.PreferenceUtil.COOKIE_HEADER
@@ -32,19 +35,34 @@ object NetworkOptionBuilder {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
 
     /**
+     * Resolves the effective User-Agent for a request. YouTube requests preserve yt-dlp's
+     * native per-client Innertube/CDN User-Agents unless the user configured a custom override.
+     */
+    internal fun resolveSocialMediaUserAgent(
+        url: String,
+        customUserAgent: String = "",
+    ): String {
+        if (customUserAgent.isNotBlank()) return customUserAgent
+        return if (YoutubeCompatibility.isYouTubeUrl(url)) "" else MODERN_BROWSER_USER_AGENT
+    }
+
+    /**
      * Applies cookie options to a yt-dlp request.
      */
     fun applyCookies(
         request: YoutubeDLRequest,
         userAgentString: String = "",
         appContext: Context = context,
+        applyDefaultUserAgent: Boolean = true,
     ): YoutubeDLRequest = request.apply {
         val cookiesFile = appContext.getCookiesFile()
         if (cookiesFile.exists() && cookiesFile.length() > 0) {
             addOption("--cookies", cookiesFile.absolutePath)
         }
-        val ua = userAgentString.ifBlank { MODERN_BROWSER_USER_AGENT }
-        addOption("--user-agent", ua)
+        val ua = userAgentString.ifBlank { if (applyDefaultUserAgent) MODERN_BROWSER_USER_AGENT else "" }
+        if (ua.isNotBlank()) {
+            addOption("--user-agent", ua)
+        }
     }
 
     /**
@@ -58,10 +76,13 @@ object NetworkOptionBuilder {
         appContext: Context = context,
         acceptLanguage: String = "",
         skipTranslatedSubs: Boolean = false,
-        youtubeClientChain: List<com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient>? = null,
+        youtubeClientChain: List<YoutubeClient>? = null,
     ): YoutubeDLRequest = request.apply {
-        val ua = userAgentString.ifBlank { MODERN_BROWSER_USER_AGENT }
-        addOption("--user-agent", ua)
+        val isYouTube = YoutubeCompatibility.isYouTubeUrl(url)
+        val ua = resolveSocialMediaUserAgent(url = url, customUserAgent = userAgentString)
+        if (ua.isNotBlank()) {
+            addOption("--user-agent", ua)
+        }
         addOption(
             "--add-header",
             "Accept-Language: ${SubtitleOptionBuilder.buildAcceptLanguageHeader(acceptLanguage)}"
@@ -85,15 +106,15 @@ object NetworkOptionBuilder {
             lowerUrl.contains("reddit.com") || lowerUrl.contains("v.redd.it") -> {
                 addOption("--add-header", "Referer: https://www.reddit.com/")
             }
-            lowerUrl.contains("youtube.com") || lowerUrl.contains("youtu.be") -> {
+            isYouTube -> {
                 val args =
                     if (youtubeClientChain != null) {
-                        com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClientStrategy.buildExtractorArgs(
+                        YoutubeClientStrategy.buildExtractorArgs(
                             clientChain = youtubeClientChain,
                             skipTranslatedSubs = skipTranslatedSubs,
                         )
                     } else {
-                        com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClientStrategy.buildExtractorArgs(
+                        YoutubeClientStrategy.buildExtractorArgs(
                             skipTranslatedSubs = skipTranslatedSubs
                         )
                     }

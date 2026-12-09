@@ -7,12 +7,22 @@ import com.junkfood.seal.download.engine.subtitle.model.SubtitleFailure
  */
 enum class YoutubeClient(val identifier: String) {
     ANDROID("android"),
+    ANDROID_SDKLESS("android_sdkless"),
+    ANDROID_VR("android_vr"),
     IOS("ios"),
+    IOS_PRODUCER("ios_producer"),
+    VISIONOS("visionos"),
     WEB("web"),
+    WEB_EMBEDDED("web_embedded"),
     MWEB("mweb"),
     ANDROID_EMBED("android_embedded"),
+    TV("tv"),
+    TV_DOWNGRADED("tv_downgraded"),
+    TV_SAMSUNG("tv_samsung"),
+    TV_SIMPLY("tv_simply"),
     TV_EMBED("tv_embedded"),
-    DEFAULT("default");
+    DEFAULT("default"),
+    EXCLUDE_WEB("-web");
 
     override fun toString(): String = identifier
 }
@@ -36,20 +46,40 @@ data class ExtractionContext(
  */
 object YoutubeClientStrategy {
 
-    // Default primary client chains for normal operation (Web/mWeb/Android enables full auto-captions and public video access)
+    // Let yt-dlp select its maintained healthy default clients (e.g. tv_samsung, visionos,
+    // tv_downgraded, android_sdkless) while explicitly excluding "web" to avoid SABR/PO-Token
+    // failures and yt-dlp 2026.12.06 UnboundLocalError when webpage_client ("web") is requested.
     private val DEFAULT_CHAIN = listOf(
-        YoutubeClient.WEB,
-        YoutubeClient.MWEB,
-        YoutubeClient.ANDROID,
-        YoutubeClient.DEFAULT
+        YoutubeClient.DEFAULT,
+        YoutubeClient.EXCLUDE_WEB,
     )
 
     private val FALLBACK_CHAINS = listOf(
-        listOf(YoutubeClient.WEB, YoutubeClient.MWEB, YoutubeClient.ANDROID, YoutubeClient.DEFAULT),
-        listOf(YoutubeClient.MWEB, YoutubeClient.WEB, YoutubeClient.DEFAULT),
-        listOf(YoutubeClient.ANDROID, YoutubeClient.WEB, YoutubeClient.DEFAULT),
-        listOf(YoutubeClient.ANDROID_EMBED, YoutubeClient.TV_EMBED, YoutubeClient.WEB, YoutubeClient.DEFAULT),
-        listOf(YoutubeClient.IOS, YoutubeClient.MWEB, YoutubeClient.WEB)
+        listOf(YoutubeClient.DEFAULT, YoutubeClient.EXCLUDE_WEB),
+        listOf(
+            YoutubeClient.TV_SAMSUNG,
+            YoutubeClient.VISIONOS,
+            YoutubeClient.TV_DOWNGRADED,
+            YoutubeClient.WEB_EMBEDDED,
+            YoutubeClient.IOS_PRODUCER,
+            YoutubeClient.DEFAULT,
+            YoutubeClient.EXCLUDE_WEB,
+        ),
+        listOf(
+            YoutubeClient.TV,
+            YoutubeClient.WEB_EMBEDDED,
+            YoutubeClient.IOS_PRODUCER,
+            YoutubeClient.ANDROID_SDKLESS,
+            YoutubeClient.DEFAULT,
+            YoutubeClient.EXCLUDE_WEB,
+        ),
+        listOf(
+            YoutubeClient.VISIONOS,
+            YoutubeClient.TV_DOWNGRADED,
+            YoutubeClient.MWEB,
+            YoutubeClient.DEFAULT,
+            YoutubeClient.EXCLUDE_WEB,
+        ),
     )
 
     /**
@@ -60,7 +90,7 @@ object YoutubeClientStrategy {
         clientChain: List<YoutubeClient> = getClientChainForAttempt(context.attemptNumber),
         skipTranslatedSubs: Boolean = false,
     ): String {
-        val clientString = clientChain.joinToString(",") { it.identifier }
+        val clientString = clientChain.distinct().joinToString(",") { it.identifier }
         return if (skipTranslatedSubs) {
             "youtube:player_client=$clientString;skip=translated_subs"
         } else {
@@ -77,6 +107,20 @@ object YoutubeClientStrategy {
     }
 
     /**
+     * Returns a resilient fallback client chain for retry attempts after primary failure.
+     */
+    fun getFallbackClientChain(): List<YoutubeClient> =
+        listOf(
+            YoutubeClient.WEB_EMBEDDED,
+            YoutubeClient.TV_DOWNGRADED,
+            YoutubeClient.IOS_PRODUCER,
+            YoutubeClient.TV_SIMPLY,
+            YoutubeClient.ANDROID_VR,
+            YoutubeClient.DEFAULT,
+            YoutubeClient.EXCLUDE_WEB,
+        )
+
+    /**
      * Determines the next client chain strategy if a specific failure occurred.
      */
     fun getNextStrategyForFailure(
@@ -88,13 +132,27 @@ object YoutubeClientStrategy {
 
         return when (failure) {
             is SubtitleFailure.PrivateVideo -> {
-                listOf(YoutubeClient.WEB, YoutubeClient.MWEB, YoutubeClient.TV_EMBED, YoutubeClient.DEFAULT)
+                getFallbackClientChain()
             }
             is SubtitleFailure.Http403 -> {
-                listOf(YoutubeClient.WEB, YoutubeClient.MWEB, YoutubeClient.DEFAULT)
+                listOf(
+                    YoutubeClient.VISIONOS,
+                    YoutubeClient.TV_SAMSUNG,
+                    YoutubeClient.TV_DOWNGRADED,
+                    YoutubeClient.IOS_PRODUCER,
+                    YoutubeClient.DEFAULT,
+                    YoutubeClient.EXCLUDE_WEB,
+                )
             }
             is SubtitleFailure.PoTokenRequired -> {
-                listOf(YoutubeClient.MWEB, YoutubeClient.WEB, YoutubeClient.DEFAULT)
+                listOf(
+                    YoutubeClient.VISIONOS,
+                    YoutubeClient.TV_SAMSUNG,
+                    YoutubeClient.TV_DOWNGRADED,
+                    YoutubeClient.IOS_PRODUCER,
+                    YoutubeClient.DEFAULT,
+                    YoutubeClient.EXCLUDE_WEB,
+                )
             }
             is SubtitleFailure.Http429 -> {
                 // Keep same or backoff

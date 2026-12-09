@@ -22,6 +22,8 @@ import com.junkfood.seal.download.engine.builder.FormatSelectorBuilder
 import com.junkfood.seal.download.engine.builder.NetworkOptionBuilder
 import com.junkfood.seal.download.engine.builder.OutputTemplateBuilder
 import com.junkfood.seal.download.engine.postprocess.PostDownloadCoordinator
+import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClientStrategy
+import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeCompatibility
 import com.junkfood.seal.ui.page.settings.network.Cookie
 import com.junkfood.seal.util.FileUtil.getConfigFile
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
@@ -150,19 +152,26 @@ object DownloadUtil {
 
         if (result.isFailure) {
             val th = result.exceptionOrNull()
-            if (th !is YoutubeDL.CanceledException &&
-                th !is kotlinx.coroutines.CancellationException &&
-                (th?.message?.contains("Video is private", ignoreCase = true) == true ||
-                 th?.message?.contains("Private video", ignoreCase = true) == true ||
-                 th?.message?.contains("Sign in", ignoreCase = true) == true)) {
+            val msg = th?.message.orEmpty()
+            val shouldRetryWithFallbackClients =
+                YoutubeCompatibility.isYouTubeUrl(url) &&
+                    th !is YoutubeDL.CanceledException &&
+                    th !is kotlinx.coroutines.CancellationException &&
+                    (msg.contains("Video is private", ignoreCase = true) ||
+                        msg.contains("Private video", ignoreCase = true) ||
+                        msg.contains("Sign in", ignoreCase = true) ||
+                        msg.contains("Precondition check failed", ignoreCase = true) ||
+                        msg.contains("Failed to extract", ignoreCase = true) ||
+                        msg.contains("403", ignoreCase = true) ||
+                        msg.contains("Requested format", ignoreCase = true))
+            if (shouldRetryWithFallbackClients) {
                 val fallbackRequest = DownloadCommandBuilder.buildInfoFetchRequest(
                     url = url,
                     preferences = preferences,
                     playlistIndex = playlistIndex,
                     isFlatPlaylist = false,
-                ).apply {
-                    addOption("--extractor-args", "youtube:player_client=web,mweb,android,default,tv_embedded")
-                }
+                    youtubeClientChain = YoutubeClientStrategy.getFallbackClientChain(),
+                )
                 val fallbackResult = runCatching {
                     val response = YoutubeDL.getInstance().execute(fallbackRequest, taskKey, null)
                     val rawOutput = response.out.trim()

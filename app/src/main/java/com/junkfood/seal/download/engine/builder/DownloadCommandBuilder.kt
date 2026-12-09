@@ -3,6 +3,8 @@ package com.junkfood.seal.download.engine.builder
 import android.content.Context
 import com.junkfood.seal.App.Companion.context
 import com.junkfood.seal.database.objects.CommandTemplate
+import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient
+import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeCompatibility
 import com.junkfood.seal.util.CONVERT_M4A
 import com.junkfood.seal.util.CONVERT_MP3
 import com.junkfood.seal.util.CONVERT_OPUS
@@ -67,7 +69,11 @@ object DownloadCommandBuilder {
             )
 
             if (preferences.cookies) {
-                NetworkOptionBuilder.applyCookies(this, preferences.userAgentString)
+                NetworkOptionBuilder.applyCookies(
+                    request = this,
+                    userAgentString = preferences.userAgentString,
+                    applyDefaultUserAgent = !YoutubeCompatibility.isYouTubeUrl(normalizedUrl),
+                )
             }
             if (preferences.proxy) {
                 NetworkOptionBuilder.applyProxy(this, preferences.proxyUrl)
@@ -157,6 +163,7 @@ object DownloadCommandBuilder {
         fallbackPlaylistTitle: String = "",
         isFallback: Boolean = false,
         appContext: Context = context,
+        youtubeClientChain: List<YoutubeClient>? = null,
     ): YoutubeDLRequest {
         val normalizedUrl = com.junkfood.seal.util.SocialMediaUrlNormalizer.normalizeUrl(url)
         val request = YoutubeDLRequest(normalizedUrl)
@@ -184,11 +191,17 @@ object DownloadCommandBuilder {
                 appContext = appContext,
                 acceptLanguage = preferences.subtitleLanguage,
                 skipTranslatedSubs = !preferences.autoTranslatedSubtitles && !preferences.autoSubtitle,
+                youtubeClientChain = youtubeClientChain,
             )
 
             // Network & Cookies
             if (preferences.cookies) {
-                NetworkOptionBuilder.applyCookies(this, preferences.userAgentString, appContext)
+                NetworkOptionBuilder.applyCookies(
+                    request = this,
+                    userAgentString = preferences.userAgentString,
+                    appContext = appContext,
+                    applyDefaultUserAgent = !YoutubeCompatibility.isYouTubeUrl(normalizedUrl),
+                )
             }
             if (preferences.proxy) {
                 NetworkOptionBuilder.applyProxy(this, preferences.proxyUrl)

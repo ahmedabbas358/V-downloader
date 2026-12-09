@@ -11,6 +11,8 @@ import com.junkfood.seal.download.engine.builder.OutputTemplateBuilder
 import com.junkfood.seal.download.engine.postprocess.PostDownloadCoordinator
 
 import com.junkfood.seal.download.engine.subtitle.SubtitleManager
+import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClientStrategy
+import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeCompatibility
 import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.FileUtil.getSdcardTempDir
 import com.junkfood.seal.util.VideoInfo
@@ -340,11 +342,18 @@ object DownloadTaskExecutor {
                         retryErr ?: IllegalStateException(appContext.getString(com.junkfood.seal.R.string.download_failed_generic))
                     )
                 }
-            } else if (error?.message?.contains("Video is private", ignoreCase = true) == true ||
-                error?.message?.contains("Private video", ignoreCase = true) == true ||
-                error?.message?.contains("Sign in", ignoreCase = true) == true) {
+            } else if (
+                YoutubeCompatibility.isYouTubeUrl(videoInfo.originalUrl ?: videoInfo.webpageUrl ?: task.url) &&
+                    (error?.message?.contains("Video is private", ignoreCase = true) == true ||
+                        error?.message?.contains("Private video", ignoreCase = true) == true ||
+                        error?.message?.contains("Sign in", ignoreCase = true) == true ||
+                        error?.message?.contains("403", ignoreCase = true) == true ||
+                        error?.message?.contains("Precondition check failed", ignoreCase = true) == true ||
+                        error?.message?.contains("Requested format", ignoreCase = true) == true ||
+                        error?.message?.contains("Failed to extract", ignoreCase = true) == true)
+            ) {
                 currentCoroutineContext().ensureActive()
-                Log.w(TAG, "Encountered player client restriction (${error.message}), retrying with fallback player clients...")
+                Log.w(TAG, "Encountered player client restriction (${error?.message}), retrying with fallback player clients...")
                 val clientFallbackRequest = DownloadCommandBuilder.buildDownloadRequest(
                     url = videoInfo.originalUrl ?: videoInfo.webpageUrl ?: task.url,
                     videoInfo = videoInfo,
@@ -355,9 +364,8 @@ object DownloadTaskExecutor {
                     fallbackPlaylistTitle = fallbackPlaylistTitle,
                     isFallback = isFallback,
                     appContext = appContext,
-                ).apply {
-                    addOption("--extractor-args", "youtube:player_client=web,mweb,android,default,tv_embedded")
-                }
+                    youtubeClientChain = YoutubeClientStrategy.getFallbackClientChain(),
+                )
                 val retryClientResult = runYoutubeDlPass(clientFallbackRequest, "Client retry discovered path")
                 if (retryClientResult.isFailure) {
                     val clientErr = retryClientResult.exceptionOrNull()

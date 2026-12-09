@@ -1,6 +1,7 @@
 package com.junkfood.seal.engine
 
 import com.junkfood.seal.download.engine.builder.DownloadCommandBuilder
+import com.junkfood.seal.download.engine.builder.NetworkOptionBuilder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,6 +49,45 @@ class DownloadCommandBuilderTest {
         assertEquals(
             listOf("--playlist-items" to 1, "--dump-json" to null),
             options,
+        )
+    }
+
+    @Test
+    fun resolveSocialMediaUserAgent_skipsDefaultBrowserAgentOnYouTubeOnly() {
+        assertEquals(
+            "",
+            NetworkOptionBuilder.resolveSocialMediaUserAgent(
+                url = "https://www.youtube.com/watch?v=qfp8ZMglYvQ",
+                customUserAgent = "",
+            ),
+        )
+        assertEquals(
+            "",
+            NetworkOptionBuilder.resolveSocialMediaUserAgent(
+                url = "https://youtu.be/qfp8ZMglYvQ",
+                customUserAgent = "   ",
+            ),
+        )
+        assertEquals(
+            "CustomAgent/1.0",
+            NetworkOptionBuilder.resolveSocialMediaUserAgent(
+                url = "https://www.youtube.com/watch?v=qfp8ZMglYvQ",
+                customUserAgent = "CustomAgent/1.0",
+            ),
+        )
+        assertEquals(
+            NetworkOptionBuilder.MODERN_BROWSER_USER_AGENT,
+            NetworkOptionBuilder.resolveSocialMediaUserAgent(
+                url = "https://www.instagram.com/reel/abc123/",
+                customUserAgent = "",
+            ),
+        )
+        assertEquals(
+            NetworkOptionBuilder.MODERN_BROWSER_USER_AGENT,
+            NetworkOptionBuilder.resolveSocialMediaUserAgent(
+                url = "https://www.tiktok.com/@user/video/123",
+                customUserAgent = "",
+            ),
         )
     }
 }

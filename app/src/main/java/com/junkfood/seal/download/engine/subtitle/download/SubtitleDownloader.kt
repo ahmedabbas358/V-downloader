@@ -9,6 +9,7 @@ import com.junkfood.seal.download.engine.builder.OutputTemplateBuilder
 import com.junkfood.seal.download.engine.builder.SubtitleOptionBuilder
 import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient
 import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClientStrategy
+import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeCompatibility
 import com.junkfood.seal.download.engine.subtitle.conversion.SubtitleConverter
 import com.junkfood.seal.download.engine.subtitle.model.SubtitleFailure
 import com.junkfood.seal.download.engine.subtitle.discovery.LanguageMatcher
@@ -52,7 +53,7 @@ object SubtitleDownloader {
         tracks: List<SubtitleTrack>,
         destinationDir: File,
         preferences: DownloadPreferences,
-        clientChain: List<YoutubeClient> = listOf(YoutubeClient.WEB, YoutubeClient.MWEB, YoutubeClient.ANDROID, YoutubeClient.DEFAULT),
+        clientChain: List<YoutubeClient> = YoutubeClientStrategy.getClientChainForAttempt(1),
         playlistIndex: Int = 0,
         appContext: Context = context,
         onProgress: (SubtitleProgress) -> Unit = {}
@@ -81,7 +82,7 @@ object SubtitleDownloader {
         title: String = "",
         playlistIndex: Int = 0,
         appContext: Context = context,
-        clientChain: List<YoutubeClient> = listOf(YoutubeClient.WEB, YoutubeClient.MWEB, YoutubeClient.ANDROID, YoutubeClient.DEFAULT),
+        clientChain: List<YoutubeClient> = YoutubeClientStrategy.getClientChainForAttempt(1),
         onProgress: (SubtitleProgress) -> Unit = {}
     ): Result<List<File>> = withContext(Dispatchers.IO) {
         runCatching {
@@ -213,7 +214,12 @@ object SubtitleDownloader {
 
                         // Network options
                         if (preferences.cookies) {
-                            NetworkOptionBuilder.applyCookies(this, preferences.userAgentString, appContext)
+                            NetworkOptionBuilder.applyCookies(
+                                request = this,
+                                userAgentString = preferences.userAgentString,
+                                appContext = appContext,
+                                applyDefaultUserAgent = !YoutubeCompatibility.isYouTubeUrl(url),
+                            )
                         }
                         if (preferences.proxy) {
                             NetworkOptionBuilder.applyProxy(this, preferences.proxyUrl)
@@ -411,7 +417,12 @@ object SubtitleDownloader {
                         }
 
                         if (preferences.cookies) {
-                            NetworkOptionBuilder.applyCookies(this, preferences.userAgentString, appContext)
+                            NetworkOptionBuilder.applyCookies(
+                                request = this,
+                                userAgentString = preferences.userAgentString,
+                                appContext = appContext,
+                                applyDefaultUserAgent = !YoutubeCompatibility.isYouTubeUrl(url),
+                            )
                         }
                         if (preferences.proxy) {
                             NetworkOptionBuilder.applyProxy(this, preferences.proxyUrl)
@@ -445,16 +456,18 @@ object SubtitleDownloader {
                     file.isFile && !file.name.endsWith(".part") && !file.name.endsWith(".ytdl") && !file.name.endsWith(".tmp") && file.length() > 10L
                 } ?: emptyList()
 
-                // Client-only fallback: prefer MWEB/TV_EMBED/WEB (which expose YouTube auto-translated tlang tracks
-                // unlike the Android client), still preserving exact user-requested subLangs.
+                // Client-only fallback: prefer MWEB/TV/WEB_EMBEDDED (which expose YouTube auto-translated tlang tracks
+                // without hitting the broken WEB webpage_client path), still preserving exact user-requested subLangs.
                 if (tempFiles.isEmpty()) {
-                    Log.d(TAG, "Primary client extraction returned 0 files for '$subLangs', retrying MWEB/TV/WEB client chain...")
+                    Log.d(TAG, "Primary client extraction returned 0 files for '$subLangs', retrying MWEB/TV/WEB_EMBEDDED client chain...")
                     val altProcessId = "sub_direct_alt_${videoId}_${System.currentTimeMillis()}"
                     val webCaptionChain = listOf(
                         YoutubeClient.MWEB,
-                        YoutubeClient.TV_EMBED,
-                        YoutubeClient.WEB,
+                        YoutubeClient.TV_SAMSUNG,
+                        YoutubeClient.TV_DOWNGRADED,
+                        YoutubeClient.WEB_EMBEDDED,
                         YoutubeClient.DEFAULT,
+                        YoutubeClient.EXCLUDE_WEB,
                     )
                     runCatching {
                         YoutubeDL.getInstance().execute(

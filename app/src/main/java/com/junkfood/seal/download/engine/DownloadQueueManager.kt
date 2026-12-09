@@ -221,6 +221,12 @@ class DownloadQueueManager(
         processQueue()
     }
 
+    private fun ensureForegroundServiceStartedIfAllowed() {
+        if (com.junkfood.seal.util.PermissionManager.canRunDownloadsInBackground(appContext)) {
+            App.startService()
+        }
+    }
+
     fun enqueue(task: Task, state: Task.State? = null) {
         val duplicateEntry =
             taskStateMap.entries.firstOrNull { (existingTask, existingState) ->
@@ -251,6 +257,7 @@ class DownloadQueueManager(
             videoInfo = null,
             viewState = Task.ViewState(url = task.url, title = task.url)
         )
+        ensureForegroundServiceStartedIfAllowed()
         processQueue()
     }
 
@@ -459,6 +466,7 @@ class DownloadQueueManager(
                 else -> Idle
             }
             taskStateMap[task] = state.copy(downloadState = nextState)
+            ensureForegroundServiceStartedIfAllowed()
             processQueue()
         }
     }
@@ -476,6 +484,7 @@ class DownloadQueueManager(
         retryCountMap.remove(task.id)
         forceRedownloadTaskIds.add(task.id)
         taskStateMap[task] = state.copy(info = null, downloadState = Idle)
+        ensureForegroundServiceStartedIfAllowed()
         processQueue()
     }
 

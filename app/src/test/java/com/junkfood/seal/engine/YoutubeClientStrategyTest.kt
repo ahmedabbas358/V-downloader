@@ -4,6 +4,7 @@ import com.junkfood.seal.download.engine.subtitle.model.SubtitleFailure
 import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClient
 import com.junkfood.seal.download.engine.subtitle.youtube.YoutubeClientStrategy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,9 +14,11 @@ class YoutubeClientStrategyTest {
     @Test
     fun testDefaultClientChain() {
         val chain = YoutubeClientStrategy.getClientChainForAttempt(1)
-        assertTrue(chain.contains(YoutubeClient.WEB))
+        assertTrue(chain.contains(YoutubeClient.DEFAULT))
+        assertTrue(chain.contains(YoutubeClient.EXCLUDE_WEB))
+        assertFalse(chain.contains(YoutubeClient.WEB))
         val args = YoutubeClientStrategy.buildExtractorArgs(clientChain = chain)
-        assertEquals("youtube:player_client=web,mweb,android,default", args)
+        assertEquals("youtube:player_client=default,-web", args)
     }
 
     @Test
@@ -25,7 +28,9 @@ class YoutubeClientStrategyTest {
             failure = SubtitleFailure.Http403()
         )
         assertNotNull(nextChain)
-        assertTrue(nextChain!!.contains(YoutubeClient.WEB))
+        assertFalse(nextChain!!.contains(YoutubeClient.WEB))
+        assertTrue(nextChain.contains(YoutubeClient.EXCLUDE_WEB))
+        assertTrue(nextChain.contains(YoutubeClient.TV_SAMSUNG))
     }
 
     @Test
@@ -35,7 +40,9 @@ class YoutubeClientStrategyTest {
             failure = SubtitleFailure.PoTokenRequired("test_vid")
         )
         assertNotNull(nextChain)
-        assertTrue(nextChain!!.contains(YoutubeClient.MWEB))
+        assertFalse(nextChain!!.contains(YoutubeClient.WEB))
+        assertTrue(nextChain.contains(YoutubeClient.EXCLUDE_WEB))
+        assertTrue(nextChain.contains(YoutubeClient.VISIONOS))
     }
 
     @Test
@@ -45,22 +52,25 @@ class YoutubeClientStrategyTest {
             failure = SubtitleFailure.PrivateVideo
         )
         assertNotNull(nextChain)
-        assertTrue(nextChain!!.contains(YoutubeClient.TV_EMBED))
+        assertFalse(nextChain!!.contains(YoutubeClient.WEB))
+        assertTrue(nextChain.contains(YoutubeClient.EXCLUDE_WEB))
+        assertTrue(nextChain.contains(YoutubeClient.WEB_EMBEDDED))
+        assertTrue(nextChain.contains(YoutubeClient.TV_DOWNGRADED))
     }
 
     @Test
     fun testSkipTranslatedSubsArg() {
-        val chain = listOf(YoutubeClient.WEB, YoutubeClient.DEFAULT)
+        val chain = listOf(YoutubeClient.DEFAULT, YoutubeClient.EXCLUDE_WEB)
         val argsWithSkip = YoutubeClientStrategy.buildExtractorArgs(
             clientChain = chain,
             skipTranslatedSubs = true
         )
-        assertEquals("youtube:player_client=web,default;skip=translated_subs", argsWithSkip)
+        assertEquals("youtube:player_client=default,-web;skip=translated_subs", argsWithSkip)
 
         val argsWithoutSkip = YoutubeClientStrategy.buildExtractorArgs(
             clientChain = chain,
             skipTranslatedSubs = false
         )
-        assertEquals("youtube:player_client=web,default", argsWithoutSkip)
+        assertEquals("youtube:player_client=default,-web", argsWithoutSkip)
     }
 }

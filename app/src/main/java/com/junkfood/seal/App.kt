@@ -321,30 +321,42 @@ class App : Application() {
             }
             if (isServiceRunning || isStartingService) return
             isStartingService = true
-            // Always dispatch to the main thread to satisfy the OS 5-second foreground contract.
-            mainHandler.post {
+            val startAndBind = {
                 if (isServiceRunning) {
                     isStartingService = false
-                    return@post
-                }
-                val intent = Intent(context.applicationContext, DownloadService::class.java)
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        context.applicationContext.startForegroundService(intent)
-                    } else {
-                        context.applicationContext.startService(intent)
+                } else {
+                    val intent = Intent(context.applicationContext, DownloadService::class.java)
+                    var started = false
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            context.applicationContext.startForegroundService(intent)
+                        } else {
+                            context.applicationContext.startService(intent)
+                        }
+                        started = true
+                    } catch (e: Exception) {
+                        isStartingService = false
+                        Log.e("App", "Failed to startForegroundService: ${e.message}", e)
                     }
-                } catch (e: Exception) {
-                    isStartingService = false
-                    Log.e("App", "Failed to startForegroundService: ${e.message}", e)
-                    return@post
+                    if (started) {
+                        try {
+                            context.applicationContext.bindService(
+                                intent,
+                                connection,
+                                Context.BIND_AUTO_CREATE,
+                            )
+                        } catch (e: Exception) {
+                            isStartingService = false
+                            Log.e("App", "Failed to bindService: ${e.message}", e)
+                        }
+                    }
                 }
-                try {
-                    context.applicationContext.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-                } catch (e: Exception) {
-                    isStartingService = false
-                    Log.e("App", "Failed to bindService: ${e.message}", e)
-                }
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                startAndBind()
+            } else {
+                // Dispatch to the main thread when invoked from a worker coroutine.
+                mainHandler.post { startAndBind() }
             }
         }
 
