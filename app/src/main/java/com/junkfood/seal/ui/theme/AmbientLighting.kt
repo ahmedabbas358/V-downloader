@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -407,7 +408,7 @@ fun CinematicAmbientBackdrop(
     val midWashAlpha = ((if (isDark) 0.13f else 0.075f) * intensityScale).coerceIn(0f, 0.20f)
     val zenithWashAlpha = ((if (isDark) 0.145f else 0.085f) * intensityScale).coerceIn(0f, 0.22f)
     val sheenAlpha = ((if (isDark) 0.06f else 0.045f) * intensityScale).coerceIn(0f, 0.11f)
-    val orbitGlow = secondaryGlow.blend(primaryGlow, 0.42f)
+    val orbitGlow = lerp(secondaryGlow, primaryGlow, 0.42f)
 
     Box(
         modifier = modifier.drawWithCache {

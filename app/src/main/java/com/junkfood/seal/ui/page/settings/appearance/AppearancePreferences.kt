@@ -313,8 +313,6 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                     inactiveColor = MaterialTheme.colorScheme.outlineVariant,
                     indicatorSize = 6.dp,
                 )
-                val isYouTubeTheme = LocalYouTubeTheme.current
-                val currentCinemaPreset = LocalCinemaThemePreset.current
                 val entitlementRepo = remember {
                     org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<EntitlementRepository>()
                 }
