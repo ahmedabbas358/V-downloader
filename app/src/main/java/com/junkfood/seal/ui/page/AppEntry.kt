@@ -259,7 +259,8 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
     val hasBottomNavSpace = windowWidth != WindowWidthSizeClass.Expanded && isTopRoute
     val showBottomNav =
         hasBottomNavSpace &&
-            drawerState.targetValue != DrawerValue.Open &&
+            !drawerState.isOpen &&
+            drawerState.targetValue == DrawerValue.Closed &&
             sheetValue != DownloadDialogViewModel.SheetValue.Expanded
 
     val taskStateMap = downloader.getTaskStateMap()

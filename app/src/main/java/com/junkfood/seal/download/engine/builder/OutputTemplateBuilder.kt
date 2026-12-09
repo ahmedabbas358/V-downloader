@@ -70,16 +70,19 @@ object OutputTemplateBuilder {
         preferences: DownloadPreferences,
         isAudioDownload: Boolean,
     ): String {
+        val fallbackPrivate = runCatching { App.privateDownloadDir }.getOrDefault("")
+        val fallbackAudio = runCatching { App.audioDownloadDir }.getOrDefault("")
+        val fallbackVideo = runCatching { App.videoDownloadDir }.getOrDefault("")
         return preferences.run {
             when {
-                privateDirectory -> App.privateDownloadDir
+                privateDirectory -> fallbackPrivate
                 isAudioDownload -> {
-                    val prefAudio = com.junkfood.seal.util.AUDIO_DIRECTORY.getString()
-                    if (prefAudio.isNotBlank()) prefAudio else App.audioDownloadDir
+                    val prefAudio = runCatching { com.junkfood.seal.util.AUDIO_DIRECTORY.getString() }.getOrDefault("")
+                    if (prefAudio.isNotBlank()) prefAudio else fallbackAudio
                 }
                 else -> {
-                    val prefVideo = com.junkfood.seal.util.VIDEO_DIRECTORY.getString()
-                    if (prefVideo.isNotBlank()) prefVideo else App.videoDownloadDir
+                    val prefVideo = runCatching { com.junkfood.seal.util.VIDEO_DIRECTORY.getString() }.getOrDefault("")
+                    if (prefVideo.isNotBlank()) prefVideo else fallbackVideo
                 }
             }
         }
@@ -103,13 +106,14 @@ object OutputTemplateBuilder {
         val isAudio = isAudioDownload || (preferences.extractAudio && !isSubtitleOnly)
 
         val customCmdDir = preferences.commandDirectory.trim()
+        val appVideoDir = runCatching { App.videoDownloadDir.trim() }.getOrDefault("")
         val defaultVideoDir =
             runCatching { com.junkfood.seal.util.VIDEO_DIRECTORY.getString().trim() }
                 .getOrDefault("")
-                .ifBlank { App.videoDownloadDir }
+                .ifBlank { appVideoDir }
         val isGenericRootDefault =
-            customCmdDir.equals(App.videoDownloadDir.trim(), ignoreCase = true) ||
-                customCmdDir.equals(defaultVideoDir, ignoreCase = true)
+            (appVideoDir.isNotEmpty() && customCmdDir.equals(appVideoDir, ignoreCase = true)) ||
+                (defaultVideoDir.isNotEmpty() && customCmdDir.equals(defaultVideoDir, ignoreCase = true))
         val hasDirectCustomDir =
             customCmdDir.isNotBlank() &&
                 !isGenericRootDefault &&

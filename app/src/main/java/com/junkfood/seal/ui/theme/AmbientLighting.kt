@@ -121,8 +121,8 @@ object AmbientColorExtractor {
 
     private fun normalizeGlowArgb(rawArgb: Int, isDarkTheme: Boolean): Int {
         val hct = Hct.fromInt(rawArgb)
-        val targetTone = if (isDarkTheme) hct.tone.coerceIn(48.0, 68.0) else hct.tone.coerceIn(54.0, 72.0)
-        val targetChroma = if (isDarkTheme) hct.chroma.coerceIn(22.0, 56.0) else hct.chroma.coerceIn(28.0, 58.0)
+        val targetTone = if (isDarkTheme) hct.tone.coerceIn(46.0, 62.0) else hct.tone.coerceIn(68.0, 84.0)
+        val targetChroma = if (isDarkTheme) hct.chroma.coerceIn(32.0, 56.0) else hct.chroma.coerceIn(28.0, 58.0)
         return Hct.from(hct.hue, targetChroma, targetTone).toInt()
     }
 

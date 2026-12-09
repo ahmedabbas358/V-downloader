@@ -47,7 +47,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.junkfood.seal.billing.EntitlementRepository
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Badge
-import androidx.compose.material3.DrawerDefaults
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
 import com.junkfood.seal.download.DownloaderV2
@@ -124,11 +123,11 @@ fun NavigationDrawer(
             ModalNavigationDrawer(
                 gesturesEnabled = gesturesEnabled,
                 drawerState = drawerState,
-                scrimColor = DrawerDefaults.scrimColor,
+                scrimColor = Color.Black.copy(alpha = 0.56f),
                 drawerContent = {
                     ModalDrawerSheet(
                         drawerState = drawerState,
-                        modifier = modifier.fillMaxWidth(0.76f).widthIn(min = 248.dp, max = 296.dp),
+                        modifier = modifier.fillMaxWidth(0.75f).widthIn(min = 240.dp, max = 288.dp),
                         drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         windowInsets = WindowInsets(0),
                     ) {
@@ -156,11 +155,11 @@ fun NavigationDrawer(
             ModalNavigationDrawer(
                 gesturesEnabled = drawerState.isOpen,
                 drawerState = drawerState,
-                scrimColor = DrawerDefaults.scrimColor,
+                scrimColor = Color.Black.copy(alpha = 0.56f),
                 drawerContent = {
                     ModalDrawerSheet(
                         drawerState = drawerState,
-                        modifier = modifier.fillMaxWidth(0.76f).widthIn(min = 260.dp, max = 304.dp),
+                        modifier = modifier.fillMaxWidth(0.75f).widthIn(min = 248.dp, max = 296.dp),
                         drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         windowInsets = WindowInsets(0),
                     ) {
@@ -230,13 +229,8 @@ fun NavigationDrawerSheetContent(
 ) {
     val scope = rememberCoroutineScope()
     fun navigateFromDrawer(route: String) {
-        scope.launch {
-            try {
-                onDismissRequest()
-            } finally {
-                onNavigateToRoute(route)
-            }
-        }
+        scope.launch { runCatching { onDismissRequest() } }
+        onNavigateToRoute(route)
     }
     Column(
         modifier =
