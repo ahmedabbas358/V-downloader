@@ -24,7 +24,11 @@ import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Subscriptions
@@ -70,10 +74,19 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.junkfood.seal.CustomCommandRunner
 import com.junkfood.seal.R
+import com.junkfood.seal.ui.common.LocalAmbientLighting
+import com.junkfood.seal.ui.common.LocalDarkTheme
+import com.junkfood.seal.ui.common.LocalGlassEffects
 import com.junkfood.seal.ui.common.LocalWindowWidthState
 import com.junkfood.seal.ui.common.Route
+import com.junkfood.seal.ui.common.cinematicGlass
+import com.junkfood.seal.ui.common.cinematicGlassChip
+import com.junkfood.seal.ui.common.hapticClickable
 import com.junkfood.seal.ui.page.downloadv2.DownloadPageImplV2
+import com.junkfood.seal.util.DarkThemePreference
+import com.junkfood.seal.util.PreferenceUtil
 import kotlinx.coroutines.launch
 
 @Composable
@@ -195,11 +208,16 @@ fun NavigationDrawerSheetContent(
     ) {
         Spacer(Modifier.height(16.dp))
 
-        // Sleek Modern Drawer Header
+        // Sleek Cinema Glass Drawer Header + Quick Visual Controls
+        val isDarkTheme = LocalDarkTheme.current.isDarkTheme()
+        val isAmbientEnabled = LocalAmbientLighting.current
+        val isGlassEnabled = LocalGlassEffects.current
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 12.dp)
+                .padding(horizontal = 4.dp, vertical = 6.dp)
+                .cinematicGlass(cornerRadius = 20.dp, accentGlowAlpha = 0.14f)
+                .padding(horizontal = 14.dp, vertical = 14.dp)
         ) {
             Text(
                 text = "V-Downloader",
@@ -217,7 +235,7 @@ fun NavigationDrawerSheetContent(
             ) {
                 Surface(
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
                 ) {
                     Text(
                         text = if (com.junkfood.seal.BuildConfig.VERSION_NAME.startsWith("v", ignoreCase = true)) {
@@ -243,11 +261,86 @@ fun NavigationDrawerSheetContent(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            HorizontalDivider(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-            )
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .cinematicGlassChip(cornerRadius = 12.dp, selected = isDarkTheme)
+                        .hapticClickable {
+                            PreferenceUtil.modifyDarkThemePreference(
+                                if (isDarkTheme) DarkThemePreference.OFF else DarkThemePreference.ON
+                            )
+                        }
+                        .padding(horizontal = 6.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = if (isDarkTheme) Icons.Outlined.DarkMode else Icons.Outlined.LightMode,
+                        contentDescription = null,
+                        tint = if (isDarkTheme) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.dark_mode_short),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isDarkTheme) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .cinematicGlassChip(cornerRadius = 12.dp, selected = isAmbientEnabled)
+                        .hapticClickable { PreferenceUtil.switchAmbientLighting() }
+                        .padding(horizontal = 6.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = if (isAmbientEnabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.ambient_lighting_short),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isAmbientEnabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .cinematicGlassChip(cornerRadius = 12.dp, selected = isGlassEnabled)
+                        .hapticClickable { PreferenceUtil.switchGlassEffects() }
+                        .padding(horizontal = 6.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.BlurOn,
+                        contentDescription = null,
+                        tint = if (isGlassEnabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.glass_short),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isGlassEnabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
+        Spacer(Modifier.height(8.dp))
 
         val activeDownloadCount = remember {
             GlobalContext.getOrNull()?.getOrNull<DownloaderV2>()
@@ -317,9 +410,23 @@ fun NavigationDrawerSheetContent(
             )
             Spacer(Modifier.height(4.dp))
 
+            val runningCustomTaskCount =
+                CustomCommandRunner.mutableTaskList.values.count {
+                    it.state is CustomCommandRunner.CustomCommandTask.State.Running
+                }
             NavigationDrawerItem(
                 label = { Text(stringResource(R.string.custom_command), fontWeight = androidx.compose.ui.text.font.FontWeight.Medium) },
                 icon = { Icon(Icons.Outlined.Terminal, null) },
+                badge = if (runningCustomTaskCount > 0) {
+                    {
+                        Badge(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ) {
+                            Text(runningCustomTaskCount.toString())
+                        }
+                    }
+                } else null,
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                 onClick = { navigateFromDrawer(Route.TASK_LIST) },
                 selected = currentRoute == Route.TASK_LIST || currentTopDestination == Route.TASK_LIST,

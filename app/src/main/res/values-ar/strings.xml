@@ -944,4 +944,23 @@
     <string name="nav_library">المكتبة</string>
     <string name="nav_tasks">المهام</string>
     <string name="nav_settings">الإعدادات</string>
+    <string name="theme_preset_sunset_amber">كهرمان الغروب</string>
+    <string name="theme_preset_oceanic_abyss">أعماق المحيط</string>
+    <string name="ambient_intensity">شدة الإضاءة السينمائية</string>
+    <string name="ambient_intensity_subtle">هادئة</string>
+    <string name="ambient_intensity_balanced">متوازنة</string>
+    <string name="ambient_intensity_vivid">ساطعة</string>
+    <string name="quick_quality_select">اختيار سريع للجودة</string>
+    <string name="paste_detected_link">لصق الرابط المكتشف</string>
+    <string name="library_storage_summary">%1$d عنصر · %2$s</string>
+    <string name="no_running_tasks_title">لا توجد مهام مخصصة قيد التشغيل</string>
+    <string name="no_running_tasks_desc">أنشئ مهمة أوامر yt-dlp مخصصة لتشغيل القوالب المتقدمة ومتابعة السجلات هنا.</string>
+    <string name="settings_section_downloads">التنزيلات والوسائط</string>
+    <string name="settings_section_appearance">المظهر والتجربة البصرية</string>
+    <string name="settings_section_network">الشبكة والخيارات المتقدمة</string>
+    <string name="settings_section_info">التشخيص والمعلومات</string>
+    <string name="active_queue_summary">%1$d جارٍ · %2$d بالانتظار</string>
+    <string name="quick_visual_controls">تحكم سريع بالمظهر</string>
+    <string name="glass_short">زجاجي</string>
+    <string name="dark_mode_short">داكن</string>
 </resources>

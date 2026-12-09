@@ -17,12 +17,16 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,13 +67,16 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.ui.text.style.TextDirection
 import com.junkfood.seal.R
+import com.junkfood.seal.ui.common.cinematicGlassChip
 import com.junkfood.seal.ui.component.ClearButton
 import com.junkfood.seal.ui.component.FilledButtonWithIcon
 import com.junkfood.seal.ui.component.OutlinedButtonWithIcon
@@ -145,6 +153,73 @@ private fun InputUrlPageImpl(
     val extractedValidUrls by remember {
         derivedStateOf { findURLsFromString(url) }
     }
+    val clipboardCandidate by remember {
+        derivedStateOf {
+            val raw = clipboardManager.getText()?.text?.trim().orEmpty()
+            if (raw.isBlank()) null
+            else {
+                val found =
+                    com.junkfood.seal.util.SocialMediaUrlNormalizer.extractAndNormalizeUrls(
+                            raw,
+                            firstMatchOnly = true,
+                        )
+                        .firstOrNull() ?: findURLsFromString(raw, firstMatchOnly = true).firstOrNull()
+                if (
+                    found != null &&
+                        com.junkfood.seal.util.SocialMediaUrlNormalizer.isSmartBannerCandidate(
+                            url = found,
+                            sourceTextLength = raw.length,
+                        )
+                ) {
+                    found
+                } else {
+                    null
+                }
+            }
+        }
+    }
+    val detectedSourceLabel by remember {
+        derivedStateOf {
+            val first = extractedValidUrls.firstOrNull() ?: return@derivedStateOf null
+            val host =
+                runCatching { java.net.URI(first).host?.removePrefix("www.")?.removePrefix("m.") }
+                    .getOrNull()
+                    ?.lowercase()
+                    .orEmpty()
+            val platform =
+                when {
+                    host.contains("youtube") || host.contains("youtu.be") -> "YouTube"
+                    host.contains("instagram") -> "Instagram"
+                    host.contains("tiktok") -> "TikTok"
+                    host.contains("facebook") || host.contains("fb.watch") -> "Facebook"
+                    host.contains("twitter") || host == "x.com" -> "X"
+                    host.contains("reddit") -> "Reddit"
+                    host.contains("soundcloud") -> "SoundCloud"
+                    host.contains("twitch") -> "Twitch"
+                    host.isNotBlank() -> host
+                    else -> null
+                }
+            val kind =
+                when {
+                    first.contains("/playlist", ignoreCase = true) ||
+                        (first.contains("list=", ignoreCase = true) &&
+                            !first.contains("watch?v=", ignoreCase = true)) -> "Playlist"
+                    first.contains("/shorts/", ignoreCase = true) -> "Shorts"
+                    first.contains("/reel/", ignoreCase = true) -> "Reel"
+                    else -> null
+                }
+            listOfNotNull(platform, kind).joinToString(" · ").takeIf { it.isNotBlank() }
+        }
+    }
+
+    val submitInput: () -> Unit = {
+        val urls = findURLsFromString(url)
+        if (urls.isNotEmpty()) {
+            onActionPost(Action.ProceedWithURLs(urls))
+        } else {
+            isUrlError = true
+        }
+    }
 
     Column(
         modifier = modifier
@@ -171,8 +246,11 @@ private fun InputUrlPageImpl(
                 .fillMaxWidth()
                 .padding(top = 8.dp)
                 .padding(horizontal = 32.dp),
+            shape = RoundedCornerShape(16.dp),
             label = { Text(stringResource(R.string.video_url)) },
             textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { submitInput() }),
             isError = isUrlError,
             supportingText = if (isUrlError) {
                 { Text(stringResource(R.string.url_validation_error)) }
@@ -210,6 +288,30 @@ private fun InputUrlPageImpl(
             },
         )
 
+        if (detectedSourceLabel != null) {
+            Row(
+                modifier =
+                    Modifier.padding(horizontal = 32.dp, vertical = 6.dp)
+                        .cinematicGlassChip(cornerRadius = 50.dp, selected = true)
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Public,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(15.dp),
+                )
+                androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                Text(
+                    text = detectedSourceLabel.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                )
+            }
+        }
+
         LazyRow(
             modifier = Modifier
                 .padding(top = 8.dp)
@@ -217,6 +319,32 @@ private fun InputUrlPageImpl(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(horizontal = 32.dp),
         ) {
+            val clipUrl = clipboardCandidate
+            if (url.isBlank() && clipUrl != null) {
+                item(key = "paste_detected") {
+                    SuggestionChip(
+                        modifier = Modifier.animateItem(),
+                        onClick = {
+                            url = clipUrl
+                            isUrlError = false
+                        },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.paste_detected_link),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Outlined.ContentPaste,
+                                contentDescription = null,
+                                modifier = Modifier.size(SuggestionChipDefaults.IconSize),
+                            )
+                        },
+                    )
+                }
+            }
             val primaryValidUrl = extractedValidUrls.firstOrNull()
             if (primaryValidUrl != null && !savedLinks.contains(primaryValidUrl)) {
                 item(key = "add_saved_url") {
@@ -278,14 +406,8 @@ private fun InputUrlPageImpl(
                 icon = Icons.AutoMirrored.Outlined.ArrowForward,
                 text = stringResource(R.string.proceed),
                 enabled = url.isNotBlank(),
-            ) {
-                val urls = findURLsFromString(url)
-                if (urls.isNotEmpty()) {
-                    onActionPost(Action.ProceedWithURLs(urls))
-                } else {
-                    isUrlError = true
-                }
-            }
+                onClick = submitInput,
+            )
         }
     }
 

@@ -39,9 +39,11 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.DropdownMenu
@@ -75,6 +77,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -98,6 +101,8 @@ import com.junkfood.seal.database.backup.BackupUtil.BackupDestination.File
 import com.junkfood.seal.database.backup.BackupUtil.toJsonString
 import com.junkfood.seal.database.backup.BackupUtil.toURLListString
 import com.junkfood.seal.ui.common.LocalBottomNavBarPadding
+import com.junkfood.seal.ui.common.cinematicGlassChip
+import com.junkfood.seal.ui.common.formatters.FileSizeFormatter
 import com.junkfood.seal.database.objects.DownloadedVideoInfo
 import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
 import com.junkfood.seal.ui.common.LocalWindowWidthState
@@ -156,6 +161,7 @@ private const val TAG = "VideoListPage"
 fun VideoListPage(
     viewModel: VideoListViewModel = koinViewModel(),
     onNavigateBack: () -> Unit,
+    onMenuOpen: (() -> Unit)? = null,
     onPlayVideo: (String) -> Unit = {}
 ) {
     val viewState by viewModel.stateFlow.collectAsStateWithLifecycle()
@@ -316,14 +322,37 @@ fun VideoListPage(
         }
     }
 
+    val totalLibraryBytes by remember(fullVideoList, fileSizeMap) {
+        derivedStateOf {
+            fullVideoList.sumOf { info -> fileSizeMap[info.id] ?: 0L }
+        }
+    }
+
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = Color.Transparent,
         topBar = {
             LargeTopAppBar(
                 title = {
                     Text(modifier = Modifier, text = stringResource(R.string.downloads_history))
                 },
-                navigationIcon = { BackButton { onNavigateBack() } },
+                colors =
+                    TopAppBarDefaults.largeTopAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f),
+                    ),
+                navigationIcon = {
+                    if (onMenuOpen != null) {
+                        IconButton(onClick = onMenuOpen) {
+                            Icon(
+                                imageVector = Icons.Outlined.Menu,
+                                contentDescription = stringResource(R.string.show_navigation_drawer),
+                            )
+                        }
+                    } else {
+                        BackButton { onNavigateBack() }
+                    }
+                },
                 actions = {
                     Row {
                         if (fullVideoList.isNotEmpty()) {
@@ -564,6 +593,30 @@ fun VideoListPage(
             if (fullVideoList.isNotEmpty()) {
                 item(span = span) {
                     Column {
+                        Row(
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .cinematicGlassChip(cornerRadius = 14.dp, selected = false)
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.VideoLibrary,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.width(16.dp).height(16.dp),
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.library_storage_summary,
+                                    fullVideoList.size,
+                                    FileSizeFormatter.format(totalLibraryBytes),
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                         AnimatedVisibility(visible = viewState.isSearching) {
                             SealSearchBar(
                                 modifier =

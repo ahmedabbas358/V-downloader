@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
@@ -70,8 +71,10 @@ import androidx.compose.ui.unit.dp
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.common.LocalBottomNavBarPadding
 import com.junkfood.seal.ui.common.cinematicGlass
+import com.junkfood.seal.ui.common.cinematicGlassChip
 import com.junkfood.seal.ui.common.hapticClickable
 import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel
+import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.makeToast
 
 data class PlatformItem(val name: String, val category: String)
@@ -217,6 +220,7 @@ private fun UniversalExtractorView(
             (searchQuery.isBlank() || platform.name.contains(searchQuery, ignoreCase = true))
         }
     }
+    val savedLinks = remember { PreferenceUtil.getOrderedSavedLinks().take(6) }
 
     val submitUrls: () -> Unit = {
         val trimmedUrl = urlInput.trim()
@@ -340,7 +344,55 @@ private fun UniversalExtractorView(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                if (savedLinks.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(R.string.saved_urls),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        savedLinks.forEach { link ->
+                            val label = remember(link) {
+                                runCatching {
+                                    java.net.URI(link).host?.removePrefix("www.") ?: link
+                                }.getOrDefault(link)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .cinematicGlassChip(cornerRadius = 14.dp, selected = false)
+                                    .hapticClickable {
+                                        onPostAction(DownloadDialogViewModel.Action.ShowSheet(listOf(link)))
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Link,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
 
                 OutlinedTextField(
                     value = searchQuery,
@@ -383,9 +435,23 @@ private fun UniversalExtractorView(
         }
 
         items(filteredPlatforms, key = { it.name }) { platform ->
+            val badgeBg =
+                when (platform.category) {
+                    "Video" -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+                    "Music" -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                    "Education" -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f)
+                    else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                }
+            val badgeFg =
+                when (platform.category) {
+                    "Video" -> MaterialTheme.colorScheme.onTertiaryContainer
+                    "Music" -> MaterialTheme.colorScheme.onSecondaryContainer
+                    else -> MaterialTheme.colorScheme.onPrimaryContainer
+                }
             Surface(
                 modifier = Modifier
-                    .aspectRatio(1.1f)
+                    .aspectRatio(1.08f)
+                    .cinematicGlass(cornerRadius = 18.dp, accentGlowAlpha = 0.08f)
                     .hapticClickable {
                         val clip = clipboardManager.getText()?.text?.trim().orEmpty()
                         val detected = com.junkfood.seal.util.SocialMediaUrlNormalizer.extractAndNormalizeUrls(clip, firstMatchOnly = true).firstOrNull()
@@ -408,9 +474,8 @@ private fun UniversalExtractorView(
                             runCatching { focusRequester.requestFocus() }
                         }
                     },
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                tonalElevation = 1.dp
+                shape = RoundedCornerShape(18.dp),
+                color = Color.Transparent,
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -419,15 +484,15 @@ private fun UniversalExtractorView(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                        modifier = Modifier.size(36.dp)
+                        color = badgeBg,
+                        modifier = Modifier.size(38.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.Outlined.Language,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = badgeFg,
                             )
                         }
                     }

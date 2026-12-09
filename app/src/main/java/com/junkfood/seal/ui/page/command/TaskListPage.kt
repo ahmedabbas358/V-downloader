@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -31,15 +34,19 @@ import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.NewLabel
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -52,6 +59,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -69,6 +77,7 @@ import com.junkfood.seal.R
 import com.junkfood.seal.database.objects.CommandTemplate
 import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
 import com.junkfood.seal.ui.common.LocalBottomNavBarPadding
+import com.junkfood.seal.ui.common.cinematicGlass
 import com.junkfood.seal.ui.common.intState
 import com.junkfood.seal.ui.component.BackButton
 import com.junkfood.seal.ui.component.ClearButton
@@ -91,7 +100,11 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun TaskListPage(onNavigateBack: () -> Unit, onNavigateToDetail: (Int) -> Unit) {
+fun TaskListPage(
+    onNavigateBack: () -> Unit,
+    onMenuOpen: (() -> Unit)? = null,
+    onNavigateToDetail: (Int) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val view = LocalView.current
 
@@ -102,11 +115,19 @@ fun TaskListPage(onNavigateBack: () -> Unit, onNavigateToDetail: (Int) -> Unit) 
             skipHalfExpanded = true,
             initialValue = ModalBottomSheetValue.Hidden,
         )
+    val openCreatorSheet: () -> Unit = {
+        scope.launch {
+            showBottomSheet = true
+            delay(50)
+            sheetState.show()
+        }
+    }
 
     val bottomNavPadding = LocalBottomNavBarPadding.current
 
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = {
@@ -115,20 +136,26 @@ fun TaskListPage(onNavigateBack: () -> Unit, onNavigateToDetail: (Int) -> Unit) 
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
                     )
                 },
-                navigationIcon = { BackButton { onNavigateBack() } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                navigationIcon = {
+                    if (onMenuOpen != null) {
+                        IconButton(onClick = onMenuOpen) {
+                            Icon(
+                                imageVector = Icons.Outlined.Menu,
+                                contentDescription = stringResource(R.string.show_navigation_drawer),
+                            )
+                        }
+                    } else {
+                        BackButton { onNavigateBack() }
+                    }
+                },
                 actions = {},
                 scrollBehavior = scrollBehavior,
             )
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = {
-                    scope.launch {
-                        showBottomSheet = true
-                        delay(50)
-                        sheetState.show()
-                    }
-                },
+                onClick = openCreatorSheet,
                 modifier = Modifier.padding(bottom = bottomNavPadding).padding(vertical = 18.dp, horizontal = 6.dp),
             ) {
                 Icon(Icons.Outlined.Add, stringResource(id = R.string.new_task))
@@ -136,38 +163,89 @@ fun TaskListPage(onNavigateBack: () -> Unit, onNavigateToDetail: (Int) -> Unit) 
         },
     ) { paddings ->
         val clipboardManager = LocalClipboardManager.current
-        LazyColumn(
-            modifier = Modifier,
-            contentPadding =
-                PaddingValues(
-                    start = paddings.calculateStartPadding(LocalLayoutDirection.current) + 24.dp,
-                    top = paddings.calculateTopPadding() + 24.dp,
-                    end = paddings.calculateEndPadding(LocalLayoutDirection.current) + 24.dp,
-                    bottom = paddings.calculateBottomPadding() + bottomNavPadding + 88.dp,
-                ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(
-                CustomCommandRunner.mutableTaskList.values.toList().sortedBy { it.state.toStatus() },
-                key = { it.toKey() },
+        val tasks = CustomCommandRunner.mutableTaskList.values.toList().sortedBy { it.state.toStatus() }
+        if (tasks.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(paddings).padding(bottom = bottomNavPadding),
+                contentAlignment = Alignment.Center,
             ) {
-                it.run {
-                    CustomCommandTaskItem(
-                        status = state.toStatus(),
-                        progress =
-                            if (state is CustomCommandRunner.CustomCommandTask.State.Running)
-                                state.progress / 100f
-                            else 0f,
-                        progressText = currentLine,
-                        url = url,
-                        templateName = template.name,
-                        onCancel = { onCancel() },
-                        onCopyError = { onCopyError(clipboardManager) },
-                        onRestart = { onRestart() },
-                        onCopyLog = { onCopyLog(clipboardManager) },
-                        onShowLog = { onNavigateToDetail(hashCode()) },
-                        modifier = Modifier.animateItem(),
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = 28.dp)
+                        .widthIn(max = 360.dp)
+                        .cinematicGlass(cornerRadius = 24.dp, accentGlowAlpha = 0.12f)
+                        .padding(horizontal = 24.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(56.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Terminal,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.no_running_tasks_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
                     )
+                    Text(
+                        text = stringResource(R.string.no_running_tasks_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    FilledButtonWithIcon(
+                        onClick = openCreatorSheet,
+                        icon = Icons.Outlined.Add,
+                        text = stringResource(R.string.new_task),
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier,
+                contentPadding =
+                    PaddingValues(
+                        start = paddings.calculateStartPadding(LocalLayoutDirection.current) + 24.dp,
+                        top = paddings.calculateTopPadding() + 24.dp,
+                        end = paddings.calculateEndPadding(LocalLayoutDirection.current) + 24.dp,
+                        bottom = paddings.calculateBottomPadding() + bottomNavPadding + 88.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(
+                    tasks,
+                    key = { it.toKey() },
+                ) {
+                    it.run {
+                        CustomCommandTaskItem(
+                            status = state.toStatus(),
+                            progress =
+                                if (state is CustomCommandRunner.CustomCommandTask.State.Running)
+                                    state.progress / 100f
+                                else 0f,
+                            progressText = currentLine,
+                            url = url,
+                            templateName = template.name,
+                            onCancel = { onCancel() },
+                            onCopyError = { onCopyError(clipboardManager) },
+                            onRestart = { onRestart() },
+                            onCopyLog = { onCopyLog(clipboardManager) },
+                            onShowLog = { onNavigateToDetail(hashCode()) },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
                 }
             }
         }

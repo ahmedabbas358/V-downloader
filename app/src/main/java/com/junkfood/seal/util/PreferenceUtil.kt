@@ -97,6 +97,7 @@ private const val YOUTUBE_THEME = "youtube_theme"
 private const val AMBIENT_LIGHTING = "ambient_lighting"
 private const val GLASS_EFFECTS = "glass_effects"
 private const val CINEMA_THEME_PRESET = "cinema_theme_preset"
+private const val AMBIENT_INTENSITY = "ambient_intensity"
 const val QUEUE_VIEW_OPTIONS = "queue_view_options"
 const val QUEUE_SORT_OPTION = "queue_sort_option"
 const val LIBRARY_GRID_VIEW = "library_grid_view"
@@ -483,6 +484,7 @@ private val IntPreferenceDefaults =
         LANGUAGE to SYSTEM_DEFAULT,
         PALETTE_STYLE to 0,
         CINEMA_THEME_PRESET to 0,
+        AMBIENT_INTENSITY to 1,
         DARK_THEME_VALUE to DarkThemePreference.FOLLOW_SYSTEM,
         WELCOME_DIALOG to 1,
         AUDIO_CONVERSION_FORMAT to NOT_SPECIFIED,
@@ -684,6 +686,7 @@ object PreferenceUtil {
         val isAmbientLightingEnabled: Boolean = true,
         val isGlassEffectsEnabled: Boolean = true,
         val cinemaThemePreset: Int = 0,
+        val ambientIntensityLevel: Int = 1,
     )
 
     fun getMaxDownloadRate(): String = MAX_RATE.getString()
@@ -704,6 +707,7 @@ object PreferenceUtil {
                 isAmbientLightingEnabled = kv.decodeBool(AMBIENT_LIGHTING, true),
                 isGlassEffectsEnabled = kv.decodeBool(GLASS_EFFECTS, true),
                 cinemaThemePreset = kv.decodeInt(CINEMA_THEME_PRESET, 0),
+                ambientIntensityLevel = kv.decodeInt(AMBIENT_INTENSITY, 1),
             )
         )
     val AppSettingsStateFlow = mutableAppSettingsStateFlow.asStateFlow()
@@ -800,7 +804,7 @@ object PreferenceUtil {
     }
 
     fun selectCinemaThemePreset(presetIndex: Int) {
-        val coerced = presetIndex.coerceIn(0, 4)
+        val coerced = presetIndex.coerceIn(0, 6)
         applicationScope.launch(Dispatchers.IO) {
             mutableAppSettingsStateFlow.update {
                 it.copy(
@@ -814,6 +818,14 @@ object PreferenceUtil {
                 kv.encode(YOUTUBE_THEME, false)
                 kv.encode(DYNAMIC_COLOR, false)
             }
+        }
+    }
+
+    fun setAmbientIntensityLevel(level: Int) {
+        val coerced = level.coerceIn(0, 2)
+        applicationScope.launch(Dispatchers.IO) {
+            mutableAppSettingsStateFlow.update { it.copy(ambientIntensityLevel = coerced) }
+            kv.encode(AMBIENT_INTENSITY, coerced)
         }
     }
 

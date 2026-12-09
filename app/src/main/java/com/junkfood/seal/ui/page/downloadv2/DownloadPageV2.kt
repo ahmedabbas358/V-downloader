@@ -13,6 +13,7 @@ import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalOverscrollFactory
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -149,6 +150,7 @@ import com.junkfood.seal.ui.common.LocalBottomNavBarPadding
 import com.junkfood.seal.ui.common.LocalDarkTheme
 import com.junkfood.seal.ui.common.LocalFixedColorRoles
 import com.junkfood.seal.ui.common.LocalWindowWidthState
+import com.junkfood.seal.ui.common.cinematicGlass
 import com.junkfood.seal.ui.component.SealModalBottomSheet
 import com.junkfood.seal.ui.component.SelectionGroupDefaults
 import com.junkfood.seal.ui.component.SelectionGroupItem
@@ -1017,11 +1019,11 @@ fun DownloadPageImplV2(
                         it.url == candidate || SocialMediaUrlNormalizer.normalizeUrl(it.url) == candidate
                     }
                 }?.let { clipUrl ->
-                    ElevatedCard(
-                        shape = RoundedCornerShape(16.dp),
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 4.dp),
+                            .padding(horizontal = 20.dp, vertical = 4.dp)
+                            .cinematicGlass(cornerRadius = 18.dp, accentGlowAlpha = 0.14f),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1081,6 +1083,83 @@ fun DownloadPageImplV2(
                                     contentDescription = stringResource(R.string.dismiss),
                                     modifier = Modifier.size(18.dp),
                                 )
+                            }
+                        }
+                    }
+                }
+
+                val activeEntries = taskDownloadStateMap.entries.filter { (_, st) ->
+                    st.downloadState is Running || st.downloadState is FetchingInfo
+                }
+                val queuedEntries = taskDownloadStateMap.entries.filter { (_, st) ->
+                    st.downloadState == Idle || st.downloadState == ReadyWithInfo
+                }
+                val pausedEntries = taskDownloadStateMap.entries.filter { (_, st) ->
+                    (st.downloadState as? Canceled)?.isPaused == true
+                }
+                if (!isSelectionMode && (activeEntries.isNotEmpty() || queuedEntries.isNotEmpty() || pausedEntries.isNotEmpty())) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp)
+                            .cinematicGlass(cornerRadius = 16.dp, accentGlowAlpha = 0.10f),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(
+                                        if (activeEntries.isNotEmpty()) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.secondary
+                                    )
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.active_queue_summary,
+                                    activeEntries.size,
+                                    queuedEntries.size + pausedEntries.size,
+                                ),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (activeEntries.isNotEmpty() || queuedEntries.isNotEmpty()) {
+                                TextButton(
+                                    onClick = {
+                                        view.slightHapticFeedback()
+                                        (activeEntries + queuedEntries).forEach { (t, _) ->
+                                            onActionPost(t, UiAction.Pause)
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.pause_all),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            } else if (pausedEntries.isNotEmpty()) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        view.slightHapticFeedback()
+                                        pausedEntries.forEach { (t, _) ->
+                                            onActionPost(t, UiAction.Resume)
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.resume_all),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1236,7 +1315,8 @@ fun DownloadPageImplV2(
                 if (taskDownloadStateMap.isEmpty()) {
                     DownloadQueuePlaceholder(
                         modifier =
-                            Modifier.fillMaxHeight(0.4f).widthIn(max = 360.dp).align(Alignment.Center)
+                            Modifier.fillMaxHeight(0.48f).widthIn(max = 360.dp).align(Alignment.Center),
+                        onStartDownload = downloadCallback,
                     )
                 } else {
                     Column(
@@ -1625,13 +1705,10 @@ private fun SelectionBottomBar(
     onSelectAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp,
-        shape = RoundedCornerShape(16.dp),
+    Box(
         modifier = modifier
             .padding(horizontal = 16.dp, vertical = 6.dp)
+            .cinematicGlass(cornerRadius = 20.dp, accentGlowAlpha = 0.14f)
     ) {
         Row(
             modifier = Modifier
@@ -1967,7 +2044,10 @@ fun FABs(
 
 @Composable
 @Preview
-private fun DownloadQueuePlaceholder(modifier: Modifier = Modifier) {
+private fun DownloadQueuePlaceholder(
+    modifier: Modifier = Modifier,
+    onStartDownload: (() -> Unit)? = null,
+) {
     BoxWithConstraints(modifier = modifier) {
         ConstraintLayout {
             val (image, text) = createRefs()
@@ -1980,7 +2060,7 @@ private fun DownloadQueuePlaceholder(modifier: Modifier = Modifier) {
                     painter = rememberVectorPainter(image = DynamicColorImageVectors.download()),
                     contentDescription = null,
                     modifier =
-                        Modifier.fillMaxHeight(0.5f).widthIn(max = 240.dp).constrainAs(image) {
+                        Modifier.fillMaxHeight(0.46f).widthIn(max = 220.dp).constrainAs(image) {
                             top.linkTo(parent.top)
                             bottom.linkTo(parent.bottom)
                             start.linkTo(parent.start)
@@ -1991,7 +2071,7 @@ private fun DownloadQueuePlaceholder(modifier: Modifier = Modifier) {
                 Spacer(Modifier.height(72.dp).constrainAs(image) { top.linkTo(parent.top) })
             }
             Column(
-                modifier = Modifier.constrainAs(text) { top.linkTo(image.bottom, margin = 36.dp) },
+                modifier = Modifier.constrainAs(text) { top.linkTo(image.bottom, margin = 24.dp) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -2007,6 +2087,25 @@ private fun DownloadQueuePlaceholder(modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
+                if (onStartDownload != null) {
+                    Spacer(Modifier.height(16.dp))
+                    FilledTonalButton(
+                        onClick = onStartDownload,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FileDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.new_task),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
             }
         }
     }

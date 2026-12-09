@@ -1,5 +1,6 @@
 package com.junkfood.seal.ui.page.settings.appearance
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import com.google.android.material.color.DynamicColors
 import com.junkfood.seal.R
 import com.junkfood.seal.download.Task
+import com.junkfood.seal.ui.common.LocalAmbientIntensityLevel
 import com.junkfood.seal.ui.common.LocalAmbientLighting
 import com.junkfood.seal.ui.common.LocalCinemaThemePreset
 import com.junkfood.seal.ui.common.LocalDarkTheme
@@ -241,6 +244,7 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                     onClick = { PreferenceUtil.switchYouTubeTheme() },
                 )
                 val isAmbientLighting = LocalAmbientLighting.current
+                val ambientIntensityLevel = LocalAmbientIntensityLevel.current
                 PreferenceSwitch(
                     title = stringResource(id = R.string.ambient_lighting),
                     description = stringResource(id = R.string.ambient_lighting_desc),
@@ -248,6 +252,12 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                     isChecked = isAmbientLighting,
                     onClick = { PreferenceUtil.switchAmbientLighting() },
                 )
+                AnimatedVisibility(visible = isAmbientLighting) {
+                    AmbientIntensitySelector(
+                        selectedLevel = ambientIntensityLevel,
+                        onSelectLevel = { PreferenceUtil.setAmbientIntensityLevel(it) },
+                    )
+                }
                 val isGlassEffects = LocalGlassEffects.current
                 PreferenceSwitch(
                     title = stringResource(id = R.string.glass_effects),
@@ -304,6 +314,8 @@ private fun CinemaThemePresetStrip(
             Triple(CinemaThemePresetId.EMERALD_FROST, R.string.theme_preset_emerald_frost, Pair(Color(0xFF6EE7B7), Color(0xFF114B39))),
             Triple(CinemaThemePresetId.CRIMSON_STUDIO, R.string.theme_preset_crimson_studio, Pair(Color(0xFFFF8A9B), Color(0xFF631426))),
             Triple(CinemaThemePresetId.AMETHYST_AURORA, R.string.theme_preset_amethyst_aurora, Pair(Color(0xFFC4B5FD), Color(0xFF3F237D))),
+            Triple(CinemaThemePresetId.SUNSET_AMBER, R.string.theme_preset_sunset_amber, Pair(Color(0xFFFCD34D), Color(0xFF5A3B06))),
+            Triple(CinemaThemePresetId.OCEANIC_ABYSS, R.string.theme_preset_oceanic_abyss, Pair(Color(0xFF38BDF8), Color(0xFF0C4161))),
         )
     }
 
@@ -366,6 +378,55 @@ private fun CinemaThemePresetStrip(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AmbientIntensitySelector(
+    selectedLevel: Int,
+    onSelectLevel: (Int) -> Unit,
+) {
+    val levels = remember {
+        listOf(
+            0 to R.string.ambient_intensity_subtle,
+            1 to R.string.ambient_intensity_balanced,
+            2 to R.string.ambient_intensity_vivid,
+        )
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(start = 56.dp, end = 16.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.ambient_intensity),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            levels.forEach { (level, labelRes) ->
+                val isSelected = selectedLevel == level
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onSelectLevel(level) },
+                    label = { Text(stringResource(labelRes)) },
+                    leadingIcon =
+                        if (isSelected) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                )
             }
         }
     }

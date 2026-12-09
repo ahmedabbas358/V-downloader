@@ -101,5 +101,15 @@ class YouTubeThemeAndAmbientTest {
         val lightAurora =
             buildCinematicColorScheme(CinemaThemePresetId.AMETHYST_AURORA, isDarkTheme = false)
         assertNotEquals(Color.Black, lightAurora?.background)
+        val sunsetAmber =
+            buildCinematicColorScheme(CinemaThemePresetId.SUNSET_AMBER, isDarkTheme = true)
+        assertTrue(sunsetAmber != null)
+        val oceanicAbyss =
+            buildCinematicColorScheme(
+                CinemaThemePresetId.OCEANIC_ABYSS,
+                isDarkTheme = true,
+                isHighContrast = true,
+            )
+        assertEquals(Color.Black, oceanicAbyss?.background)
     }
 }

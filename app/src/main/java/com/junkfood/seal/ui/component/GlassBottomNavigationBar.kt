@@ -3,9 +3,11 @@ package com.junkfood.seal.ui.component
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -196,11 +200,18 @@ private fun GlassBottomNavItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val glassEnabled = LocalGlassEffects.current
     val indicatorWidth by
         animateDpAsState(
             targetValue = if (isSelected) 54.dp else 0.dp,
             animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
             label = "navIndicatorWidth",
+        )
+    val iconScale by
+        animateFloatAsState(
+            targetValue = if (isSelected) 1.12f else 1.0f,
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "navIconScale",
         )
     val contentColor by
         animateColorAsState(
@@ -247,10 +258,33 @@ private fun GlassBottomNavItem(
                             .height(28.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f))
+                            .then(
+                                if (glassEnabled) {
+                                    Modifier.border(
+                                        width = 0.75.dp,
+                                        brush =
+                                            Brush.verticalGradient(
+                                                colors =
+                                                    listOf(
+                                                        Color.White.copy(alpha = 0.35f),
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                                                    )
+                                            ),
+                                        shape = RoundedCornerShape(14.dp),
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
                 )
             }
             val iconVector =
                 if (isSelected) destination.selectedIcon else destination.unselectedIcon
+            val iconModifier =
+                Modifier.size(20.dp).graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                }
             if (destination.badgeCount > 0) {
                 BadgedBox(
                     badge = {
@@ -271,7 +305,7 @@ private fun GlassBottomNavItem(
                         imageVector = iconVector,
                         contentDescription = stringResource(destination.a11yLabelRes),
                         tint = contentColor,
-                        modifier = Modifier.size(20.dp),
+                        modifier = iconModifier,
                     )
                 }
             } else {
@@ -279,7 +313,7 @@ private fun GlassBottomNavItem(
                     imageVector = iconVector,
                     contentDescription = stringResource(destination.a11yLabelRes),
                     tint = contentColor,
-                    modifier = Modifier.size(20.dp),
+                    modifier = iconModifier,
                 )
             }
         }

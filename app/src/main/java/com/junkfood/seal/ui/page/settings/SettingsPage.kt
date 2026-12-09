@@ -13,12 +13,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Cookie
@@ -33,6 +38,8 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.ViewComfy
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -45,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -56,17 +64,29 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.junkfood.seal.App
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.common.LocalBottomNavBarPadding
+import com.junkfood.seal.ui.common.LocalCinemaThemePreset
+import com.junkfood.seal.ui.common.LocalYouTubeTheme
 import com.junkfood.seal.ui.common.Route
+import com.junkfood.seal.ui.common.cinematicGlass
 import com.junkfood.seal.ui.component.BackButton
+import com.junkfood.seal.ui.component.PreferenceSubtitle
 import com.junkfood.seal.ui.component.PreferencesHintCard
 import com.junkfood.seal.ui.component.SettingItem
+import com.junkfood.seal.ui.theme.CinemaThemePresetId
 import com.junkfood.seal.util.EXTRACT_AUDIO
+import com.junkfood.seal.util.PreferenceStrings
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
+import com.junkfood.seal.util.PreferenceUtil.getInt
+import com.junkfood.seal.util.VIDEO_QUALITY
 
 @SuppressLint("BatteryLife")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
+fun SettingsPage(
+    onNavigateBack: () -> Unit,
+    onMenuOpen: (() -> Unit)? = null,
+    onNavigateTo: (String) -> Unit,
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -125,12 +145,48 @@ fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
         }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
+    val activeVideoQuality = PreferenceStrings.getVideoResolutionDesc(VIDEO_QUALITY.getInt())
+    val activeThemeSummary =
+        when {
+            LocalYouTubeTheme.current -> stringResource(R.string.youtube_theme_title)
+            LocalCinemaThemePreset.current == CinemaThemePresetId.MIDNIGHT_CINEMA ->
+                stringResource(R.string.theme_preset_midnight_cinema)
+            LocalCinemaThemePreset.current == CinemaThemePresetId.EMERALD_FROST ->
+                stringResource(R.string.theme_preset_emerald_frost)
+            LocalCinemaThemePreset.current == CinemaThemePresetId.CRIMSON_STUDIO ->
+                stringResource(R.string.theme_preset_crimson_studio)
+            LocalCinemaThemePreset.current == CinemaThemePresetId.AMETHYST_AURORA ->
+                stringResource(R.string.theme_preset_amethyst_aurora)
+            LocalCinemaThemePreset.current == CinemaThemePresetId.SUNSET_AMBER ->
+                stringResource(R.string.theme_preset_sunset_amber)
+            LocalCinemaThemePreset.current == CinemaThemePresetId.OCEANIC_ABYSS ->
+                stringResource(R.string.theme_preset_oceanic_abyss)
+            else -> stringResource(R.string.display_settings)
+        }
+
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = Color.Transparent,
         topBar = {
             LargeTopAppBar(
                 title = { Text(text = stringResource(id = R.string.settings)) },
-                navigationIcon = { BackButton(onNavigateBack) },
+                colors =
+                    TopAppBarDefaults.largeTopAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f),
+                    ),
+                navigationIcon = {
+                    if (onMenuOpen != null) {
+                        IconButton(onClick = onMenuOpen) {
+                            Icon(
+                                imageVector = Icons.Outlined.Menu,
+                                contentDescription = stringResource(R.string.show_navigation_drawer),
+                            )
+                        }
+                    } else {
+                        BackButton(onNavigateBack)
+                    }
+                },
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -144,6 +200,7 @@ fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
                     end = it.calculateEndPadding(LocalLayoutDirection.current),
                     bottom = it.calculateBottomPadding() + LocalBottomNavBarPadding.current + 16.dp,
                 ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (!isPlayStoreBuild && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 item {
@@ -163,99 +220,127 @@ fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
                     }
                 }
             }
+
             item {
-                SettingItem(
-                    title = stringResource(id = R.string.general_settings),
-                    description = stringResource(id = R.string.general_settings_desc),
-                    icon = Icons.Rounded.SettingsApplications,
+                PreferenceSubtitle(text = stringResource(R.string.settings_section_downloads))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .cinematicGlass(cornerRadius = 22.dp, accentGlowAlpha = 0.08f)
+                        .padding(vertical = 4.dp),
                 ) {
-                    onNavigateTo(Route.GENERAL_DOWNLOAD_PREFERENCES)
+                    SettingItem(
+                        title = stringResource(id = R.string.general_settings),
+                        description = stringResource(id = R.string.general_settings_desc),
+                        icon = Icons.Rounded.SettingsApplications,
+                    ) {
+                        onNavigateTo(Route.GENERAL_DOWNLOAD_PREFERENCES)
+                    }
+                    SettingItem(
+                        title = stringResource(id = R.string.download_directory),
+                        description = stringResource(id = R.string.download_directory_desc),
+                        icon = Icons.Rounded.Folder,
+                    ) {
+                        onNavigateTo(Route.DOWNLOAD_DIRECTORY)
+                    }
+                    SettingItem(
+                        title = stringResource(id = R.string.format),
+                        description = "${stringResource(id = R.string.format_settings_desc)} · $activeVideoQuality",
+                        icon =
+                            if (extractAudioEnabled) Icons.Rounded.AudioFile
+                            else Icons.Rounded.VideoFile,
+                    ) {
+                        onNavigateTo(Route.DOWNLOAD_FORMAT)
+                    }
                 }
             }
+
             item {
-                SettingItem(
-                    title = stringResource(id = R.string.download_directory),
-                    description = stringResource(id = R.string.download_directory_desc),
-                    icon = Icons.Rounded.Folder,
+                PreferenceSubtitle(text = stringResource(R.string.settings_section_appearance))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .cinematicGlass(cornerRadius = 22.dp, accentGlowAlpha = 0.10f)
+                        .padding(vertical = 4.dp),
                 ) {
-                    onNavigateTo(Route.DOWNLOAD_DIRECTORY)
+                    SettingItem(
+                        title = stringResource(id = R.string.look_and_feel),
+                        description = activeThemeSummary,
+                        icon = Icons.Rounded.Palette,
+                    ) {
+                        onNavigateTo(Route.APPEARANCE)
+                    }
+                    SettingItem(
+                        title = stringResource(id = R.string.interface_and_interaction),
+                        description = "${stringResource(id = R.string.settings_before_download)} · ${stringResource(id = R.string.player_section)}",
+                        icon = Icons.Rounded.ViewComfy,
+                    ) {
+                        onNavigateTo(Route.INTERACTION)
+                    }
                 }
             }
+
             item {
-                SettingItem(
-                    title = stringResource(id = R.string.format),
-                    description = stringResource(id = R.string.format_settings_desc),
-                    icon =
-                        if (extractAudioEnabled) Icons.Rounded.AudioFile
-                        else Icons.Rounded.VideoFile,
+                PreferenceSubtitle(text = stringResource(R.string.settings_section_network))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .cinematicGlass(cornerRadius = 22.dp, accentGlowAlpha = 0.08f)
+                        .padding(vertical = 4.dp),
                 ) {
-                    onNavigateTo(Route.DOWNLOAD_FORMAT)
+                    SettingItem(
+                        title = stringResource(id = R.string.network),
+                        description = stringResource(id = R.string.network_settings_desc),
+                        icon =
+                            if (isMeteredNetwork)
+                                Icons.Rounded.SignalCellular4Bar
+                            else Icons.Rounded.SignalWifi4Bar,
+                    ) {
+                        onNavigateTo(Route.NETWORK_PREFERENCES)
+                    }
+                    SettingItem(
+                        title = stringResource(id = R.string.cookies),
+                        description = stringResource(id = R.string.cookies_desc),
+                        icon = Icons.Rounded.Cookie,
+                    ) {
+                        onNavigateTo(Route.COOKIE_PROFILE)
+                    }
+                    SettingItem(
+                        title = stringResource(id = R.string.custom_command),
+                        description = stringResource(id = R.string.custom_command_desc),
+                        icon = Icons.Rounded.Terminal,
+                    ) {
+                        onNavigateTo(Route.TEMPLATE)
+                    }
                 }
             }
+
             item {
-                SettingItem(
-                    title = stringResource(id = R.string.network),
-                    description = stringResource(id = R.string.network_settings_desc),
-                    icon =
-                        if (isMeteredNetwork)
-                            Icons.Rounded.SignalCellular4Bar
-                        else Icons.Rounded.SignalWifi4Bar,
+                PreferenceSubtitle(text = stringResource(R.string.settings_section_info))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .cinematicGlass(cornerRadius = 22.dp, accentGlowAlpha = 0.06f)
+                        .padding(vertical = 4.dp),
                 ) {
-                    onNavigateTo(Route.NETWORK_PREFERENCES)
-                }
-            }
-            item {
-                SettingItem(
-                    title = stringResource(id = R.string.cookies),
-                    description = stringResource(id = R.string.cookies_desc),
-                    icon = Icons.Rounded.Cookie,
-                ) {
-                    onNavigateTo(Route.COOKIE_PROFILE)
-                }
-            }
-            item {
-                SettingItem(
-                    title = stringResource(id = R.string.custom_command),
-                    description = stringResource(id = R.string.custom_command_desc),
-                    icon = Icons.Rounded.Terminal,
-                ) {
-                    onNavigateTo(Route.TEMPLATE)
-                }
-            }
-            item {
-                SettingItem(
-                    title = stringResource(id = R.string.look_and_feel),
-                    description = stringResource(id = R.string.display_settings),
-                    icon = Icons.Rounded.Palette,
-                ) {
-                    onNavigateTo(Route.APPEARANCE)
-                }
-            }
-            item {
-                SettingItem(
-                    title = stringResource(id = R.string.interface_and_interaction),
-                    description = "${stringResource(id = R.string.settings_before_download)} · ${stringResource(id = R.string.player_section)}",
-                    icon = Icons.Rounded.ViewComfy,
-                ) {
-                    onNavigateTo(Route.INTERACTION)
-                }
-            }
-            item {
-                SettingItem(
-                    title = stringResource(R.string.trouble_shooting),
-                    description = stringResource(R.string.trouble_shooting_desc),
-                    icon = Icons.Rounded.BugReport,
-                ) {
-                    onNavigateTo(Route.TROUBLESHOOTING)
-                }
-            }
-            item {
-                SettingItem(
-                    title = stringResource(id = R.string.about),
-                    description = stringResource(id = R.string.about_page),
-                    icon = Icons.Rounded.Info,
-                ) {
-                    onNavigateTo(Route.ABOUT)
+                    SettingItem(
+                        title = stringResource(R.string.trouble_shooting),
+                        description = stringResource(R.string.trouble_shooting_desc),
+                        icon = Icons.Rounded.BugReport,
+                    ) {
+                        onNavigateTo(Route.TROUBLESHOOTING)
+                    }
+                    SettingItem(
+                        title = stringResource(id = R.string.about),
+                        description = stringResource(id = R.string.about_page),
+                        icon = Icons.Rounded.Info,
+                    ) {
+                        onNavigateTo(Route.ABOUT)
+                    }
                 }
             }
         }

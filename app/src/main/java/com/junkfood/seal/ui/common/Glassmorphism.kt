@@ -113,3 +113,26 @@ fun Modifier.cinematicGlass(
             .border(borderWidth, borderBrush, shape)
     )
 }
+
+fun Modifier.cinematicGlassChip(
+    cornerRadius: Dp = 14.dp,
+    selected: Boolean = false,
+): Modifier = composed {
+    val isDark = LocalDarkTheme.current.isDarkTheme()
+    val colorScheme = MaterialTheme.colorScheme
+    val baseBg =
+        when {
+            selected -> colorScheme.primaryContainer.copy(alpha = if (isDark) 0.88f else 0.94f)
+            isDark -> colorScheme.surfaceContainerHigh.copy(alpha = 0.62f)
+            else -> colorScheme.surfaceContainerLowest.copy(alpha = 0.84f)
+        }
+    val borderTint =
+        if (selected) colorScheme.primary.copy(alpha = 0.65f) else null
+    cinematicGlass(
+        cornerRadius = cornerRadius,
+        backgroundColor = baseBg,
+        borderColor = borderTint,
+        borderWidth = if (selected) 1.25.dp else 0.75.dp,
+        accentGlowAlpha = if (selected) 0.14f else 0.06f,
+    )
+}

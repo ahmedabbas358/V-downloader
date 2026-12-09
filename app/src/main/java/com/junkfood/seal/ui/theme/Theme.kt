@@ -130,6 +130,8 @@ internal object CinemaThemePresetId {
     const val EMERALD_FROST = 2
     const val CRIMSON_STUDIO = 3
     const val AMETHYST_AURORA = 4
+    const val SUNSET_AMBER = 5
+    const val OCEANIC_ABYSS = 6
 }
 
 internal fun buildCinematicColorScheme(
@@ -375,6 +377,126 @@ internal fun buildCinematicColorScheme(
                     surfaceContainer = Color(0xFFEEE8FC),
                     surfaceContainerHigh = Color(0xFFE6DFF9),
                     surfaceContainerHighest = Color(0xFFDDD5F5),
+                )
+            }
+
+        CinemaThemePresetId.SUNSET_AMBER ->
+            if (isDarkTheme) {
+                darkColorScheme(
+                    primary = Color(0xFFFCD34D),
+                    onPrimary = Color(0xFF332100),
+                    primaryContainer = Color(0xFF5A3B06),
+                    onPrimaryContainer = Color(0xFFFEF3C7),
+                    secondary = Color(0xFFFB923C),
+                    onSecondary = Color(0xFF3B1502),
+                    secondaryContainer = Color(0xFF5C260B),
+                    onSecondaryContainer = Color(0xFFFFEDD5),
+                    tertiary = Color(0xFFFDA4AF),
+                    onTertiary = Color(0xFF3F0B16),
+                    tertiaryContainer = Color(0xFF611929),
+                    onTertiaryContainer = Color(0xFFFFE4E6),
+                    background = if (isHighContrast) Color.Black else Color(0xFF120D08),
+                    onBackground = Color(0xFFF6EFE7),
+                    surface = if (isHighContrast) Color.Black else Color(0xFF120D08),
+                    onSurface = Color(0xFFF6EFE7),
+                    surfaceVariant = Color(0xFF2B2016),
+                    onSurfaceVariant = Color(0xFFCBBBA8),
+                    surfaceTint = Color(0xFFFCD34D),
+                    outline = Color(0xFF6E5B47),
+                    outlineVariant = Color(0xFF3C2D1F),
+                    surfaceContainerLowest = if (isHighContrast) Color.Black else Color(0xFF0C0805),
+                    surfaceContainerLow = Color(0xFF1A130C),
+                    surfaceContainer = Color(0xFF221910),
+                    surfaceContainerHigh = Color(0xFF2C2116),
+                    surfaceContainerHighest = Color(0xFF382A1C),
+                )
+            } else {
+                lightColorScheme(
+                    primary = Color(0xFFB45309),
+                    onPrimary = Color.White,
+                    primaryContainer = Color(0xFFFEF0C7),
+                    onPrimaryContainer = Color(0xFF3B1902),
+                    secondary = Color(0xFFC2410C),
+                    onSecondary = Color.White,
+                    secondaryContainer = Color(0xFFFFE6D5),
+                    onSecondaryContainer = Color(0xFF3D1303),
+                    tertiary = Color(0xFFBE123C),
+                    onTertiary = Color.White,
+                    tertiaryContainer = Color(0xFFFFE0E6),
+                    onTertiaryContainer = Color(0xFF3F0614),
+                    background = if (isHighContrast) Color.White else Color(0xFFFFFBF5),
+                    onBackground = Color(0xFF24190E),
+                    surface = if (isHighContrast) Color.White else Color(0xFFFFFBF5),
+                    onSurface = Color(0xFF24190E),
+                    surfaceVariant = Color(0xFFF5EBDC),
+                    onSurfaceVariant = Color(0xFF695642),
+                    outline = Color(0xFF9C856D),
+                    outlineVariant = Color(0xFFE7D6C1),
+                    surfaceContainerLowest = Color.White,
+                    surfaceContainerLow = Color(0xFFFFF5E8),
+                    surfaceContainer = Color(0xFFFBEDE0),
+                    surfaceContainerHigh = Color(0xFFF6E4D2),
+                    surfaceContainerHighest = Color(0xFFEFDAC4),
+                )
+            }
+
+        CinemaThemePresetId.OCEANIC_ABYSS ->
+            if (isDarkTheme) {
+                darkColorScheme(
+                    primary = Color(0xFF38BDF8),
+                    onPrimary = Color(0xFF032336),
+                    primaryContainer = Color(0xFF0C4161),
+                    onPrimaryContainer = Color(0xFFE0F2FE),
+                    secondary = Color(0xFF2DD4BF),
+                    onSecondary = Color(0xFF042925),
+                    secondaryContainer = Color(0xFF104944),
+                    onSecondaryContainer = Color(0xFFCCFBF1),
+                    tertiary = Color(0xFF818CF8),
+                    onTertiary = Color(0xFF131647),
+                    tertiaryContainer = Color(0xFF282D70),
+                    onTertiaryContainer = Color(0xFFE0E7FF),
+                    background = if (isHighContrast) Color.Black else Color(0xFF060E14),
+                    onBackground = Color(0xFFE8F4FA),
+                    surface = if (isHighContrast) Color.Black else Color(0xFF060E14),
+                    onSurface = Color(0xFFE8F4FA),
+                    surfaceVariant = Color(0xFF142633),
+                    onSurfaceVariant = Color(0xFF9AB8C9),
+                    surfaceTint = Color(0xFF38BDF8),
+                    outline = Color(0xFF426275),
+                    outlineVariant = Color(0xFF1D3445),
+                    surfaceContainerLowest = if (isHighContrast) Color.Black else Color(0xFF04090D),
+                    surfaceContainerLow = Color(0xFF0B1721),
+                    surfaceContainer = Color(0xFF10202D),
+                    surfaceContainerHigh = Color(0xFF162B3C),
+                    surfaceContainerHighest = Color(0xFF1E374C),
+                )
+            } else {
+                lightColorScheme(
+                    primary = Color(0xFF0284C7),
+                    onPrimary = Color.White,
+                    primaryContainer = Color(0xFFD6F1FE),
+                    onPrimaryContainer = Color(0xFF042438),
+                    secondary = Color(0xFF0D9488),
+                    onSecondary = Color.White,
+                    secondaryContainer = Color(0xFFCCF5F0),
+                    onSecondaryContainer = Color(0xFF032925),
+                    tertiary = Color(0xFF4F46E5),
+                    onTertiary = Color.White,
+                    tertiaryContainer = Color(0xFFE2E4FF),
+                    onTertiaryContainer = Color(0xFF12104A),
+                    background = if (isHighContrast) Color.White else Color(0xFFF4FAFE),
+                    onBackground = Color(0xFF0C1D29),
+                    surface = if (isHighContrast) Color.White else Color(0xFFF4FAFE),
+                    onSurface = Color(0xFF0C1D29),
+                    surfaceVariant = Color(0xFFE0EFF8),
+                    onSurfaceVariant = Color(0xFF425D6E),
+                    outline = Color(0xFF7392A6),
+                    outlineVariant = Color(0xFFC7DFEE),
+                    surfaceContainerLowest = Color.White,
+                    surfaceContainerLow = Color(0xFFECF6FC),
+                    surfaceContainer = Color(0xFFE2F1FA),
+                    surfaceContainerHigh = Color(0xFFD8EAF6),
+                    surfaceContainerHighest = Color(0xFFCCE3F2),
                 )
             }
 

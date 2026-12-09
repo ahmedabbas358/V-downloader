@@ -144,6 +144,8 @@ import com.junkfood.seal.util.AUTO_SUBTITLE
 import com.junkfood.seal.util.AUTO_TRANSLATED_SUBTITLES
 import com.junkfood.seal.util.CONVERT_ASS
 import com.junkfood.seal.util.CONVERT_LRC
+import com.junkfood.seal.util.CONVERT_M4A
+import com.junkfood.seal.util.CONVERT_MP3
 import com.junkfood.seal.util.CONVERT_SRT
 import com.junkfood.seal.util.CONVERT_SUBTITLE
 import com.junkfood.seal.util.CONVERT_VTT
@@ -163,7 +165,10 @@ import com.junkfood.seal.util.DEFAULT
 import com.junkfood.seal.util.EXTRACT_AUDIO
 import com.junkfood.seal.util.FORMAT_SELECTION
 import com.junkfood.seal.util.FORMAT_SORTING
+import com.junkfood.seal.util.HIGH
 import com.junkfood.seal.util.KEEP_SUBTITLE_FILES
+import com.junkfood.seal.util.LOW
+import com.junkfood.seal.util.MEDIUM
 import com.junkfood.seal.util.NOT_CONVERT
 import com.junkfood.seal.util.NOT_SPECIFIED
 import com.junkfood.seal.util.PLAYLIST_NUMBERING
@@ -940,6 +945,13 @@ private fun ConfigurePage(
                             showEditIcon = showPresetEdit,
                             onEdit = { onPresetEdit(selectedType) },
                         )
+                        AnimatedVisibility(visible = !useFormatSelection && selectedType != null) {
+                            InlinePresetQuickBar(
+                                selectedType = selectedType,
+                                preferences = preferences,
+                                onPreferencesUpdate = onPreferencesUpdate,
+                            )
+                        }
                         Custom(
                             selected = useFormatSelection,
                             enabled = true,
@@ -1034,11 +1046,35 @@ private fun ConfigurePage(
             (url.contains("/playlist", ignoreCase = true) &&
                 !url.contains("watch?v=", ignoreCase = true) &&
                 !url.contains("youtu.be/", ignoreCase = true))
+        val downloadCtaSummary =
+            when (selectedType) {
+                Video -> PreferenceStrings.getVideoResolutionDesc(preferences.videoResolution)
+                Audio ->
+                    if (preferences.convertAudio) {
+                        when (preferences.audioConvertFormat) {
+                            CONVERT_MP3 -> "MP3"
+                            CONVERT_M4A -> "M4A"
+                            else -> "OPUS"
+                        }
+                    } else {
+                        PreferenceStrings.getAudioQualityDesc(preferences.audioQuality)
+                    }
+                DownloadType.Subtitle ->
+                    when (preferences.convertSubtitle) {
+                        CONVERT_SRT -> "SRT"
+                        CONVERT_VTT -> "VTT"
+                        CONVERT_ASS -> "ASS"
+                        CONVERT_LRC -> "LRC"
+                        else -> stringResource(R.string.original_format)
+                    }
+                else -> ""
+            }
         ActionButtons(
             modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp),
             canProceed = canProceed,
             selectedType = selectedType,
             useFormatSelection = useFormatSelection,
+            downloadSummary = downloadCtaSummary,
             onCancel = { onActionPost(Action.HideSheet) },
             onDownload = {
                 onConfigSave(
@@ -1197,6 +1233,13 @@ fun ConfigurePagePlaylistVariant(
                     showEditIcon = !useFormatSelection && selectedType != null,
                     onEdit = { onPresetEdit(selectedType) },
                 )
+                AnimatedVisibility(visible = !useFormatSelection && selectedType != null) {
+                    InlinePresetQuickBar(
+                        selectedType = selectedType,
+                        preferences = preferences,
+                        onPreferencesUpdate = onPreferencesUpdate,
+                    )
+                }
                 Custom(
                     selected = useFormatSelection,
                     enabled = true,
@@ -1583,6 +1626,18 @@ private fun SingleChoiceItem(
         onClick = onClick,
         color = color,
         shape = RoundedCornerShape(corner),
+        border =
+            if (selected) {
+                androidx.compose.foundation.BorderStroke(
+                    width = 1.25.dp,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                )
+            } else {
+                androidx.compose.foundation.BorderStroke(
+                    width = 0.75.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                )
+            },
         modifier = modifier.padding(vertical = 4.dp).run { if (!enabled) alpha(0.32f) else this },
         enabled = enabled,
     ) {
@@ -1778,16 +1833,165 @@ private fun ActionButton.Icon() {
 }
 
 @Composable
-private fun ActionButton.Label() {
-    Text(
-        stringResource(
-            when (this) {
-                FetchInfo -> R.string.proceed
-                Download -> R.string.download
-                StartTask -> R.string.start
+private fun InlinePresetQuickBar(
+    selectedType: DownloadType?,
+    preferences: DownloadUtil.DownloadPreferences,
+    onPreferencesUpdate: (DownloadUtil.DownloadPreferences) -> Unit,
+) {
+    fun refreshPrefs() {
+        val updated = DownloadUtil.DownloadPreferences.createFromPreferences()
+        onPreferencesUpdate(updated.copy(forceRedownload = preferences.forceRedownload))
+    }
+
+    when (selectedType) {
+        Video,
+        Playlist -> {
+            val resolutions = listOf(0, 1, 2, 3, 4, 5, 6)
+            LazyRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(resolutions.size) { idx ->
+                    val resCode = resolutions[idx]
+                    val isSelected = !preferences.formatSorting && preferences.videoResolution == resCode
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            FORMAT_SORTING.updateBoolean(false)
+                            VIDEO_QUALITY.updateInt(resCode)
+                            refreshPrefs()
+                        },
+                        label = {
+                            Text(
+                                text = PreferenceStrings.getVideoResolutionDesc(resCode),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        },
+                    )
+                }
             }
-        ),
+        }
+        Audio -> {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val qualityOptions =
+                    listOf(
+                        NOT_SPECIFIED to null,
+                        HIGH to "192k",
+                        MEDIUM to "128k",
+                        LOW to "64k",
+                    )
+                items(qualityOptions.size) { idx ->
+                    val (code, shortLabel) = qualityOptions[idx]
+                    val isSelected =
+                        !preferences.formatSorting &&
+                            !preferences.convertAudio &&
+                            preferences.audioQuality == code
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            FORMAT_SORTING.updateBoolean(false)
+                            AUDIO_CONVERT.updateBoolean(false)
+                            AUDIO_QUALITY.updateInt(code)
+                            if (code == NOT_SPECIFIED) {
+                                AUDIO_FORMAT.updateInt(DEFAULT)
+                                USE_CUSTOM_AUDIO_PRESET.updateBoolean(false)
+                            } else {
+                                USE_CUSTOM_AUDIO_PRESET.updateBoolean(true)
+                            }
+                            refreshPrefs()
+                        },
+                        label = {
+                            Text(
+                                text = shortLabel ?: stringResource(R.string.best_quality),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        },
+                    )
+                }
+                item {
+                    val isMp3 = !preferences.formatSorting && preferences.convertAudio && preferences.audioConvertFormat == CONVERT_MP3
+                    FilterChip(
+                        selected = isMp3,
+                        onClick = {
+                            FORMAT_SORTING.updateBoolean(false)
+                            AUDIO_CONVERT.updateBoolean(true)
+                            AUDIO_CONVERSION_FORMAT.updateInt(CONVERT_MP3)
+                            USE_CUSTOM_AUDIO_PRESET.updateBoolean(true)
+                            refreshPrefs()
+                        },
+                        label = { Text("MP3", style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+                item {
+                    val isM4a = !preferences.formatSorting && preferences.convertAudio && preferences.audioConvertFormat == CONVERT_M4A
+                    FilterChip(
+                        selected = isM4a,
+                        onClick = {
+                            FORMAT_SORTING.updateBoolean(false)
+                            AUDIO_CONVERT.updateBoolean(true)
+                            AUDIO_CONVERSION_FORMAT.updateInt(CONVERT_M4A)
+                            USE_CUSTOM_AUDIO_PRESET.updateBoolean(true)
+                            refreshPrefs()
+                        },
+                        label = { Text("M4A", style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+            }
+        }
+        DownloadType.Subtitle -> {
+            val subFormats =
+                listOf(
+                    CONVERT_SRT to "SRT",
+                    CONVERT_VTT to "VTT",
+                    CONVERT_ASS to "ASS",
+                    NOT_CONVERT to null,
+                )
+            LazyRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(subFormats.size) { idx ->
+                    val (code, label) = subFormats[idx]
+                    val isSelected = preferences.convertSubtitle == code
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            CONVERT_SUBTITLE.updateInt(code)
+                            refreshPrefs()
+                        },
+                        label = {
+                            Text(
+                                text = label ?: stringResource(R.string.original_format),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+        else -> {}
+    }
+}
+
+@Composable
+private fun ActionButton.Label(downloadSummary: String = "") {
+    Text(
+        when (this) {
+            FetchInfo -> stringResource(R.string.proceed)
+            Download ->
+                if (downloadSummary.isNotBlank()) {
+                    stringResource(R.string.download_summary_cta, downloadSummary)
+                } else {
+                    stringResource(R.string.download)
+                }
+            StartTask -> stringResource(R.string.start)
+        },
         modifier = Modifier.padding(start = 8.dp),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -1797,6 +2001,7 @@ private fun ActionButtons(
     canProceed: Boolean,
     selectedType: DownloadType?,
     useFormatSelection: Boolean,
+    downloadSummary: String = "",
     onCancel: () -> Unit,
     onFetchInfo: () -> Unit,
     onDownload: () -> Unit,
@@ -1844,7 +2049,7 @@ private fun ActionButtons(
             ) { action ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     action.Icon()
-                    action.Label()
+                    action.Label(downloadSummary = downloadSummary)
                 }
             }
         }

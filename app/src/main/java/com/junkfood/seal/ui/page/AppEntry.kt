@@ -221,6 +221,10 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
         }
     }
 
+    val openDrawer: () -> Unit = {
+        view.slightHapticFeedback()
+        scope.launch { drawerState.open() }
+    }
     val navigateToTopDestination: (String) -> Unit = { route ->
         val activeRoute = navController.currentDestination?.route
         val isAlreadyAtTarget =
@@ -335,26 +339,21 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                         onRequestBackgroundPermission = {
                             permissionGate.requestNotificationPermission()
                         },
-                        onMenuOpen = {
-                            view.slightHapticFeedback()
-                            scope.launch { drawerState.open() }
-                        },
+                        onMenuOpen = openDrawer,
                     )
                 }
                 animatedComposable(Route.SOCIAL_HUB) {
                     com.junkfood.seal.ui.page.download.SocialHubPage(
                         dialogViewModel = dialogViewModel,
                         onPostAction = gatedPostAction,
-                        onMenuOpen = {
-                            view.slightHapticFeedback()
-                            scope.launch { drawerState.open() }
-                        },
+                        onMenuOpen = openDrawer,
                     )
                 }
 
                 animatedComposable(Route.DOWNLOADS) { 
                     VideoListPage(
                         onNavigateBack = { onNavigateBack() },
+                        onMenuOpen = openDrawer,
                         onPlayVideo = { path ->
                             val encoded = android.util.Base64.encodeToString(
                                 path.toByteArray(Charsets.UTF_8),
@@ -388,6 +387,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 animatedComposableVariant(Route.TASK_LIST) {
                     TaskListPage(
                         onNavigateBack = onNavigateBack,
+                        onMenuOpen = openDrawer,
                         onNavigateToDetail = {
                             runCatching { navController.navigate(Route.TASK_LOG id it) }
                         },
@@ -419,6 +419,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
 
                 settingsGraph(
                     onNavigateBack = onNavigateBack,
+                    onMenuOpen = openDrawer,
                     onNavigateTo = { route ->
                         runCatching {
                             navController.navigate(route = route) { launchSingleTop = true }
@@ -527,6 +528,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
 
 fun NavGraphBuilder.settingsGraph(
     onNavigateBack: () -> Unit,
+    onMenuOpen: (() -> Unit)? = null,
     onNavigateTo: (route: String) -> Unit,
     cookiesViewModel: CookiesViewModel,
 ) {
@@ -535,7 +537,11 @@ fun NavGraphBuilder.settingsGraph(
             DownloadDirectoryPreferences(onNavigateBack)
         }
         animatedComposable(Route.SETTINGS_PAGE) {
-            SettingsPage(onNavigateBack = onNavigateBack, onNavigateTo = onNavigateTo)
+            SettingsPage(
+                onNavigateBack = onNavigateBack,
+                onMenuOpen = onMenuOpen,
+                onNavigateTo = onNavigateTo,
+            )
         }
         animatedComposable(Route.GENERAL_DOWNLOAD_PREFERENCES) {
             GeneralDownloadPreferences(onNavigateBack = { onNavigateBack() }) {

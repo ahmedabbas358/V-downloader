@@ -78,6 +78,7 @@ import com.junkfood.seal.download.Task.RestartableAction
 import com.junkfood.seal.download.Task.ViewState
 import com.junkfood.seal.ui.common.AsyncImageImpl
 import com.junkfood.seal.ui.common.LocalFixedColorRoles
+import com.junkfood.seal.ui.common.cinematicGlass
 import com.junkfood.seal.ui.common.formatters.DurationFormatter
 import com.junkfood.seal.ui.common.formatters.FileSizeFormatter
 import com.junkfood.seal.ui.component.ActionSheetItem
@@ -312,11 +313,11 @@ fun Title(imageModel: Any?, title: String, author: String, downloadState: Downlo
     val modelStr = imageModel?.toString().orEmpty().toHttpsUrl()
     AmbientGlowBox(
         model = modelStr.takeIf { it.isNotBlank() },
-        intensity = 1.05f,
+        intensity = 1.15f,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
-            .clip(RoundedCornerShape(16.dp)),
+            .cinematicGlass(cornerRadius = 18.dp, accentGlowAlpha = 0.14f),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),

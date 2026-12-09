@@ -30,6 +30,8 @@ val LocalDynamicColorSwitch = compositionLocalOf { false }
 val LocalPaletteStyleIndex = compositionLocalOf { 0 }
 val LocalYouTubeTheme = compositionLocalOf { false }
 val LocalAmbientLighting = compositionLocalOf { true }
+val LocalAmbientIntensity = compositionLocalOf { 1f }
+val LocalAmbientIntensityLevel = compositionLocalOf { 1 }
 val LocalGlassEffects = compositionLocalOf { true }
 val LocalCinemaThemePreset = compositionLocalOf { 0 }
 val LocalBottomNavBarPadding = compositionLocalOf { 0.dp }
@@ -53,6 +55,13 @@ fun SettingsProvider(windowWidthSizeClass: WindowWidthSizeClass, content: @Compo
                         paletteStyles.getOrElse(paletteStyleIndex) { PaletteStyle.TonalSpot }
                     )
 
+        val ambientIntensityScale =
+            when (ambientIntensityLevel) {
+                0 -> 0.65f
+                2 -> 1.42f
+                else -> 1.0f
+            }
+
         CompositionLocalProvider(
             LocalDarkTheme provides darkTheme,
             LocalSeedColor provides seedColor,
@@ -62,6 +71,8 @@ fun SettingsProvider(windowWidthSizeClass: WindowWidthSizeClass, content: @Compo
             LocalDynamicColorSwitch provides isDynamicColorEnabled,
             LocalYouTubeTheme provides isYouTubeThemeEnabled,
             LocalAmbientLighting provides isAmbientLightingEnabled,
+            LocalAmbientIntensity provides ambientIntensityScale,
+            LocalAmbientIntensityLevel provides ambientIntensityLevel,
             LocalGlassEffects provides isGlassEffectsEnabled,
             LocalCinemaThemePreset provides cinemaThemePreset,
             content = content,

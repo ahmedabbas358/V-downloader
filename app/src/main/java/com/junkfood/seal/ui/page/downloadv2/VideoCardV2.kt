@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Cancel
@@ -210,15 +212,52 @@ fun VideoListItem(
     onLongClick: (() -> Unit)? = null,
     onButtonClick: () -> Unit,
 ) {
-    val backgroundColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    val isDark = LocalDarkTheme.current.isDarkTheme()
+    val glassEnabled = com.junkfood.seal.ui.common.LocalGlassEffects.current
+    val backgroundColor =
+        when {
+            isSelected -> MaterialTheme.colorScheme.secondaryContainer
+            glassEnabled && isDark -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
+            glassEnabled && !isDark -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f)
+            else -> Color.Transparent
+        }
     val contentColor = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
 
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         Row(
-            modifier = modifier.height(IntrinsicSize.Min).background(backgroundColor).combinedClickable(
-                onClick = onButtonClick,
-                onLongClick = onLongClick
-            ),
+            modifier =
+                modifier
+                    .padding(vertical = 3.dp)
+                    .height(IntrinsicSize.Min)
+                    .then(
+                        if (glassEnabled || isSelected) {
+                            Modifier.clip(RoundedCornerShape(16.dp))
+                                .background(backgroundColor)
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            1.5.dp,
+                                            MaterialTheme.colorScheme.primary,
+                                            RoundedCornerShape(16.dp),
+                                        )
+                                    } else {
+                                        Modifier.border(
+                                            0.75.dp,
+                                            if (isDark) Color.White.copy(alpha = 0.12f)
+                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                            RoundedCornerShape(16.dp),
+                                        )
+                                    }
+                                )
+                        } else {
+                            Modifier.background(backgroundColor)
+                        }
+                    )
+                    .combinedClickable(
+                        onClick = onButtonClick,
+                        onLongClick = onLongClick
+                    )
+                    .padding(6.dp),
             verticalAlignment = Alignment.Top
         ) {
             Box(modifier = Modifier) {

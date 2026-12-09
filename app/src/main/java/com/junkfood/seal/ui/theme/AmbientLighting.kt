@@ -7,6 +7,11 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -28,10 +33,13 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import coil.size.Scale
+import com.junkfood.seal.ui.common.LocalAmbientIntensity
 import com.junkfood.seal.ui.common.LocalAmbientLighting
 import com.junkfood.seal.ui.common.LocalDarkTheme
 import io.material.hct.Hct
 import java.io.File
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -266,9 +274,10 @@ fun AmbientGlowBox(
         fallbackColor = fallbackColor,
     )
 
-    val primaryAlpha = ((if (isDark) 0.42f else 0.16f) * intensity).coerceIn(0f, 0.62f)
-    val secondaryAlpha = ((if (isDark) 0.26f else 0.11f) * intensity).coerceIn(0f, 0.45f)
-    val rimAlpha = ((if (isDark) 0.14f else 0.06f) * intensity).coerceIn(0f, 0.28f)
+    val effectiveIntensity = intensity * LocalAmbientIntensity.current
+    val primaryAlpha = ((if (isDark) 0.42f else 0.16f) * effectiveIntensity).coerceIn(0f, 0.72f)
+    val secondaryAlpha = ((if (isDark) 0.26f else 0.11f) * effectiveIntensity).coerceIn(0f, 0.54f)
+    val rimAlpha = ((if (isDark) 0.14f else 0.06f) * effectiveIntensity).coerceIn(0f, 0.34f)
 
     Box(
         modifier = modifier.drawBehind {
@@ -321,39 +330,60 @@ fun CinematicAmbientBackdrop(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val isDark = LocalDarkTheme.current.isDarkTheme()
+    val intensityScale = LocalAmbientIntensity.current
     val colorScheme = MaterialTheme.colorScheme
     val primaryGlow = colorScheme.primary
     val tertiaryGlow = colorScheme.tertiary
     val secondaryGlow = colorScheme.secondary
 
-    val topAuraAlpha = if (isDark) 0.16f else 0.08f
-    val bottomAuraAlpha = if (isDark) 0.13f else 0.06f
-    val midWashAlpha = if (isDark) 0.07f else 0.04f
+    val driftPhaseState =
+        if (enabled) {
+            val transition = rememberInfiniteTransition(label = "cinemaBackdropDrift")
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 6.2831855f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(durationMillis = 16_000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                label = "cinemaPhase",
+            )
+        } else {
+            remember { mutableStateOf(0f) }
+        }
+
+    val topAuraAlpha = ((if (isDark) 0.17f else 0.085f) * intensityScale).coerceIn(0f, 0.32f)
+    val bottomAuraAlpha = ((if (isDark) 0.135f else 0.065f) * intensityScale).coerceIn(0f, 0.26f)
+    val midWashAlpha = ((if (isDark) 0.075f else 0.045f) * intensityScale).coerceIn(0f, 0.16f)
 
     Box(
         modifier = modifier.drawBehind {
             if (!enabled || size.width <= 0f || size.height <= 0f) return@drawBehind
+            val phase = driftPhaseState.value.toDouble()
+            val driftX = (sin(phase) * 0.055).toFloat()
+            val driftY = (cos(phase) * 0.035).toFloat()
             val maxDim = size.maxDimension
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
                         primaryGlow.copy(alpha = topAuraAlpha),
-                        primaryGlow.copy(alpha = topAuraAlpha * 0.35f),
+                        primaryGlow.copy(alpha = topAuraAlpha * 0.36f),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.15f, size.height * 0.06f),
-                    radius = maxDim * 0.72f,
+                    center = Offset(size.width * (0.16f + driftX), size.height * (0.07f + driftY)),
+                    radius = maxDim * 0.76f,
                 )
             )
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
                         tertiaryGlow.copy(alpha = bottomAuraAlpha),
-                        tertiaryGlow.copy(alpha = bottomAuraAlpha * 0.3f),
+                        tertiaryGlow.copy(alpha = bottomAuraAlpha * 0.32f),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.88f, size.height * 0.86f),
-                    radius = maxDim * 0.68f,
+                    center = Offset(size.width * (0.86f - driftX), size.height * (0.86f - driftY)),
+                    radius = maxDim * 0.72f,
                 )
             )
             drawRect(
@@ -362,8 +392,8 @@ fun CinematicAmbientBackdrop(
                         secondaryGlow.copy(alpha = midWashAlpha),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.82f, size.height * 0.24f),
-                    radius = maxDim * 0.55f,
+                    center = Offset(size.width * (0.80f + driftY), size.height * (0.24f - driftX)),
+                    radius = maxDim * 0.58f,
                 )
             )
         },
