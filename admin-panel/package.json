@@ -1,0 +1,28 @@
+{
+  "name": "vdownloader-admin-panel",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --port 3100",
+    "build": "next build",
+    "start": "next start --port 3100",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.2",
+    "lucide-react": "^0.469.0",
+    "next": "^15.2.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.0.15",
+    "@types/node": "^22.13.10",
+    "@types/react": "^19.0.8",
+    "@types/react-dom": "^19.0.4",
+    "tailwindcss": "^4.0.15",
+    "typescript": "^5.8.2"
+  }
+}

@@ -22,3 +22,8 @@ diff_*.txt
 stash_diff*.txt
 *_old.kt
 test.json
+admin-panel/node_modules/
+admin-panel/.next/
+admin-panel/.data/
+admin-panel/.env.local
+admin-panel/out/

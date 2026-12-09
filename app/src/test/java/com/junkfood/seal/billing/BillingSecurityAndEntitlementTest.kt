@@ -329,4 +329,132 @@ class BillingSecurityAndEntitlementTest {
         assertTrue(playBinding.isInstalledFromPlayStore)
         assertFalse(sideloadBinding.isInstalledFromPlayStore)
     }
+
+    @Test
+    fun remoteControlPolicy_defaultsClosedForPlayPublishAndEnforcesPlayCompliance() {
+        val defaultPolicy = RemoteControlPolicy.DEFAULT_CLOSED
+        assertFalse("Monetization must default CLOSED", defaultPolicy.monetizationEnabled)
+        assertFalse("Google Play Billing must default CLOSED", defaultPolicy.googlePlayBillingEnabled)
+        assertFalse("Pro UI banner must default HIDDEN", defaultPolicy.showProUpgradeUi)
+        assertFalse("Direct payments must default CLOSED", defaultPolicy.directPaymentsEnabled)
+        assertTrue("Global free mode must default ON", defaultPolicy.globalFreeMode)
+
+        // Even if remote payload attempts directPaymentsEnabled=true, Play channel MUST sanitize it to false
+        val unsafeRemote = defaultPolicy.copy(directPaymentsEnabled = true, monetizationEnabled = true)
+        assertFalse(unsafeRemote.sanitizeForChannel(BillingChannel.PLAY).directPaymentsEnabled)
+        assertTrue(unsafeRemote.sanitizeForChannel(BillingChannel.DIRECT).directPaymentsEnabled)
+
+        // Feature gating with remote monetization ON + per-feature gates + Admin VIP subset grant
+        val livePolicy =
+            RemoteControlPolicy(
+                policyVersion = 5L,
+                monetizationEnabled = true,
+                googlePlayBillingEnabled = true,
+                showProUpgradeUi = true,
+                globalFreeMode = false,
+                featureGates =
+                    mapOf(
+                        ProFeature.ULTRA_HD_4K.name to true,
+                        ProFeature.CINEMA_THEMES.name to false,
+                    ),
+            )
+        assertFalse(
+            ProFeatureGate.hasAccess(
+                ProFeature.ULTRA_HD_4K,
+                EntitlementState.Free,
+                enforcementEnabled = false,
+                policy = livePolicy,
+            )
+        )
+        assertTrue(
+            ProFeatureGate.hasAccess(
+                ProFeature.CINEMA_THEMES,
+                EntitlementState.Free,
+                enforcementEnabled = false,
+                policy = livePolicy,
+            )
+        )
+
+        val subsetVip =
+            EntitlementState.Pro(
+                productId = ProProductId.LIFETIME,
+                source = EntitlementSource.ADMIN_VIP_GRANT,
+                isLifetime = true,
+                verifiedAtMs = 1_760_000_000_000L,
+                expiresAtMs = null,
+                allowedFeatures = listOf(ProFeature.ULTRA_HD_4K.name),
+            )
+        assertTrue(
+            ProFeatureGate.hasAccess(
+                ProFeature.ULTRA_HD_4K,
+                subsetVip,
+                enforcementEnabled = true,
+                policy = livePolicy,
+            )
+        )
+        assertFalse(
+            ProFeatureGate.hasAccess(
+                ProFeature.MEDIA_TRIMMER,
+                subsetVip,
+                enforcementEnabled = true,
+                policy = livePolicy,
+            )
+        )
+    }
+
+    @Test
+    fun remotePolicyEnvelopeVerifier_verifiesEcdsaP256AndRejectsTampering() {
+        val keyPair = generateEcP256KeyPair()
+        val spkiB64 = OfflineLicenseVerifier.encodeBase64Url(keyPair.public.encoded)
+        val payload =
+            ClientSyncPayload(
+                policy =
+                    RemoteControlPolicy(
+                        policyVersion = 7L,
+                        monetizationEnabled = false,
+                        googlePlayBillingEnabled = false,
+                        showProUpgradeUi = false,
+                        globalFreeMode = true,
+                    ),
+                serverTimeMs = 1_765_000_000_000L,
+                vipGrant =
+                    RemoteVipGrantPayload(
+                        active = true,
+                        grantId = "vip_abc123",
+                        isLifetime = true,
+                        expiresAtMs = null,
+                        allowedFeatures = emptyList(),
+                        label = "VIP Tester",
+                    ),
+                revoked = null,
+            )
+        val payloadB64 =
+            OfflineLicenseVerifier.encodeBase64Url(json.encodeToString(payload).toByteArray(Charsets.UTF_8))
+        val signingInput = "VDLP1.$payloadB64"
+        val signer = Signature.getInstance("SHA256withECDSA")
+        signer.initSign(keyPair.private)
+        signer.update(signingInput.toByteArray(Charsets.UTF_8))
+        val sigB64 = OfflineLicenseVerifier.encodeBase64Url(signer.sign())
+        val envelope = "$signingInput.$sigB64"
+
+        val verified = RemotePolicyEnvelopeVerifier.verifyEnvelope(envelope, spkiB64)
+        assertNotNull("Valid VDLP1 envelope must verify cleanly", verified)
+        assertEquals(7L, verified?.policy?.policyVersion)
+        assertEquals(true, verified?.vipGrant?.active)
+
+        // Tamper 1 character -> MUST fail
+        val badChar = if (payloadB64[3] == 'A') 'B' else 'A'
+        val tampered = "VDLP1.${payloadB64.substring(0, 3)}$badChar${payloadB64.substring(4)}.$sigB64"
+        assertNull("Tampered VDLP1 envelope must be rejected", RemotePolicyEnvelopeVerifier.verifyEnvelope(tampered, spkiB64))
+
+        // Support Device ID & sync endpoint derivation
+        assertEquals(
+            "VDL-A1B2-C3D4-E5F6",
+            RemotePolicyEnvelopeVerifier.formatSupportDeviceId("a1b2c3d4e5f6999988887777"),
+        )
+        assertEquals(
+            "https://admin.vdownloader.app/api/v1/client/sync",
+            RemoteControlClient.deriveSyncEndpoint("https://admin.vdownloader.app/api/v1/client/verify"),
+        )
+    }
 }

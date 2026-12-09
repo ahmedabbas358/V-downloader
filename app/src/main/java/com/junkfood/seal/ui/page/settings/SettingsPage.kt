@@ -77,6 +77,8 @@ import com.junkfood.seal.ui.theme.CinemaThemePresetId
 import com.junkfood.seal.util.EXTRACT_AUDIO
 import com.junkfood.seal.util.PreferenceStrings
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.junkfood.seal.billing.EntitlementRepository
 import com.junkfood.seal.util.PreferenceUtil.getInt
 import com.junkfood.seal.util.VIDEO_QUALITY
 
@@ -143,6 +145,15 @@ fun SettingsPage(
             if (!isPlayStoreBuild && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 showBatteryHint = !pm.isIgnoringBatteryOptimizations(context.packageName)
             }
+        }
+    val entitlementRepository = remember {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<EntitlementRepository>()
+    }
+    val showProUpgradeUi =
+        if (entitlementRepository != null) {
+            entitlementRepository.showProUpgradeUiFlow.collectAsStateWithLifecycle().value
+        } else {
+            false
         }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -222,20 +233,22 @@ fun SettingsPage(
                 }
             }
 
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                        .cinematicGlass(cornerRadius = 22.dp, accentGlowAlpha = 0.16f)
-                        .padding(vertical = 4.dp),
-                ) {
-                    SettingItem(
-                        title = stringResource(id = R.string.pro_title),
-                        description = stringResource(id = R.string.pro_settings_banner_desc),
-                        icon = Icons.Rounded.WorkspacePremium,
+            if (showProUpgradeUi) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .cinematicGlass(cornerRadius = 22.dp, accentGlowAlpha = 0.16f)
+                            .padding(vertical = 4.dp),
                     ) {
-                        onNavigateTo(Route.PRO_UPGRADE)
+                        SettingItem(
+                            title = stringResource(id = R.string.pro_title),
+                            description = stringResource(id = R.string.pro_settings_banner_desc),
+                            icon = Icons.Rounded.WorkspacePremium,
+                        ) {
+                            onNavigateTo(Route.PRO_UPGRADE)
+                        }
                     }
                 }
             }

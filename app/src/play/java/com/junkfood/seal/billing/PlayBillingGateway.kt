@@ -298,6 +298,7 @@ class PlayBillingGateway(
                     packageName = integrityBinding.packageName,
                     signingCertSha256 = integrityBinding.signingCertSha256,
                     appVersionCode = BuildConfig.VERSION_CODE,
+                    installIdHash = installSaltHash,
                 )
             )
 

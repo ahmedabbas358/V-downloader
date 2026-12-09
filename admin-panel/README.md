@@ -1,0 +1,27 @@
+# V-Downloader Pro — Admin Control Panel & Entitlement Backend
+
+لوحة تحكم إدارية ومالية متكاملة وآمنة لتطبيق **V-Downloader (`com.vdownloader.app`)** لإدارة الاشتراكات، إلغاء المدفوعات، منح المجانية المخصّصة (VIP)، ربط بوابات الدفع بما فيها **Google Play Billing v7 + Developer API v3 + RTDN**، والتقارير المالية.
+
+> **قفل أمان النشر في Google Play (Default-Closed)**: جميع مفاتيح الدفع (`monetizationEnabled`, `googlePlayBillingEnabled`, `showProUpgradeUi`) **مغلقة افتراضياً** لضمان نشر التطبيق ومراجعته في متجر Google Play بسلاسة، ثم فتحها من لوحة التحكم بضغطة زر دون تحديث للتطبيق.
+
+## التشغيل المحلي السريع
+
+```bash
+cd admin-panel
+cp .env.example .env.local
+npm install
+npm run dev
+# افتح http://localhost:3100
+```
+
+## النشر على Vercel + Neon Postgres (الإنتاج)
+
+1. أنشئ مشروعاً جديداً على **Vercel** وحدد Root Directory = `admin-panel`.
+2. أضف قاعدة بيانات **Neon Postgres** من Vercel Marketplace (سيُضاف `DATABASE_URL` تلقائياً).
+3. اضبط متغيرات البيئة التالية في Vercel Project Settings:
+   - `ADMIN_USERNAME`
+   - `ADMIN_PASSWORD_HASH` (مولّد عبر `scrypt`)
+   - `ADMIN_SESSION_SECRET` (سلسلة عشوائية 64 حرفاً)
+   - `ADMIN_MASTER_ENCRYPTION_KEY` (سلسلة عشوائية 64 حرفاً لتشفير مفاتيح بوابات الدفع)
+   - `VDL_SIGNING_PRIVATE_KEY_PEM` (مفتاح ECDSA P-256 خاص بصيغة PKCS#8 PEM)
+4. انسخ أسطر الربط (`ENTITLEMENT_VERIFY_ENDPOINT` و `LICENSE_PUBLIC_KEY_SPKI_B64`) من تبويب **الأمان وسجل التدقيق** إلى `app/build.gradle.kts`.

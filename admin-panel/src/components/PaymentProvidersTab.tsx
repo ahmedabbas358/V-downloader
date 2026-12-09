@@ -1,0 +1,531 @@
+"use client";
+
+import { useState } from "react";
+import {
+  CreditCard,
+  ShieldCheck,
+  Lock,
+  CheckCircle2,
+  XCircle,
+  Plus,
+  Smartphone,
+} from "lucide-react";
+import type { ManualPaymentRequest, ProProductId } from "@/lib/types";
+
+interface MaskedSecret {
+  configured: boolean;
+  preview: string;
+}
+
+export interface MaskedProvidersPayload {
+  googlePlay: {
+    enabled: boolean;
+    packageName: string;
+    monthlySku: string;
+    yearlySku: string;
+    lifetimeSku: string;
+    autoRevokeOnCancel: boolean;
+    testMode: boolean;
+    serviceAccount: MaskedSecret;
+    rtdnBearerToken: MaskedSecret;
+  };
+  stripe: {
+    enabled: boolean;
+    publishableKey: string;
+    secretKey: MaskedSecret;
+    webhookSecret: MaskedSecret;
+    monthlyPriceId: string;
+    yearlyPriceId: string;
+    lifetimePriceId: string;
+  };
+  lemonSqueezy: {
+    enabled: boolean;
+    storeId: string;
+    apiKey: MaskedSecret;
+    webhookSecret: MaskedSecret;
+    monthlyVariantId: string;
+    yearlyVariantId: string;
+    lifetimeVariantId: string;
+  };
+  paddle: {
+    enabled: boolean;
+    vendorId: string;
+    apiKey: MaskedSecret;
+    webhookSecret: MaskedSecret;
+  };
+  manualLocal: {
+    enabled: boolean;
+    methodsLabel: string;
+    instructionsAr: string;
+    instructionsEn: string;
+  };
+}
+
+interface PaymentProvidersTabProps {
+  providers: MaskedProvidersPayload | null;
+  manualPayments: ManualPaymentRequest[];
+  onChanged: () => void;
+}
+
+export function PaymentProvidersTab({
+  providers,
+  manualPayments,
+  onChanged,
+}: PaymentProvidersTabProps) {
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+
+  // Google Play editable form fields
+  const [gpPkg, setGpPkg] = useState(providers?.googlePlay.packageName || "com.vdownloader.app");
+  const [gpMonthly, setGpMonthly] = useState(providers?.googlePlay.monthlySku || "vdownloader_pro_monthly");
+  const [gpYearly, setGpYearly] = useState(providers?.googlePlay.yearlySku || "vdownloader_pro_yearly");
+  const [gpLifetime, setGpLifetime] = useState(providers?.googlePlay.lifetimeSku || "vdownloader_pro_lifetime");
+  const [gpSaJson, setGpSaJson] = useState("");
+  const [gpRtdnToken, setGpRtdnToken] = useState("");
+
+  // Stripe fields
+  const [stripePub, setStripePub] = useState(providers?.stripe.publishableKey || "");
+  const [stripeSec, setStripeSec] = useState("");
+  const [stripeWh, setStripeWh] = useState("");
+
+  // Lemon Squeezy fields
+  const [lsStore, setLsStore] = useState(providers?.lemonSqueezy.storeId || "");
+  const [lsKey, setLsKey] = useState("");
+  const [lsWh, setLsWh] = useState("");
+
+  // Manual Local Transfer Recording
+  const [showManualForm, setShowManualForm] = useState(false);
+  const [mName, setMName] = useState("");
+  const [mContact, setMContact] = useState("");
+  const [mDevice, setMDevice] = useState("");
+  const [mMethod, setMMethod] = useState("Vodafone Cash");
+  const [mRef, setMRef] = useState("");
+  const [mProduct, setMProduct] = useState<ProProductId>("vdownloader_pro_yearly");
+  const [mAmount, setMAmount] = useState("14.99");
+
+  if (!providers) {
+    return (
+      <div className="glass-card rounded-2xl p-8 text-center text-slate-400">
+        جارٍ تحميل بوابات الدفع المشفّرة...
+      </div>
+    );
+  }
+
+  async function saveProvider(
+    provider: "googlePlay" | "stripe" | "lemonSqueezy" | "paddle" | "manualLocal",
+    config: Record<string, unknown>
+  ) {
+    setSavingKey(provider);
+    setNotice("");
+    try {
+      const res = await fetch("/api/admin/payments", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider, config }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setNotice(data.error || "تعذر حفظ الإعدادات");
+      } else {
+        setNotice(`تم حفظ وتشفير إعدادات (${provider}) بـ AES-256-GCM بنجاح`);
+        setGpSaJson("");
+        setGpRtdnToken("");
+        setStripeSec("");
+        setStripeWh("");
+        setLsKey("");
+        setLsWh("");
+        onChanged();
+      }
+    } finally {
+      setSavingKey(null);
+    }
+  }
+
+  async function recordManualTransfer(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingKey("manual-new");
+    try {
+      const res = await fetch("/api/admin/payments/manual", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          payerName: mName,
+          payerContact: mContact,
+          installIdHash: mDevice,
+          methodLabel: mMethod,
+          referenceCode: mRef,
+          productId: mProduct,
+          amountUsdCents: Math.round(Number(mAmount || "0") * 100),
+        }),
+      });
+      if (res.ok) {
+        setShowManualForm(false);
+        setMName("");
+        setMContact("");
+        setMDevice("");
+        setMRef("");
+        onChanged();
+      }
+    } finally {
+      setSavingKey(null);
+    }
+  }
+
+  async function reviewManual(id: string, decision: "APPROVE" | "REJECT") {
+    setSavingKey(id);
+    try {
+      await fetch("/api/admin/payments/manual", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, decision }),
+      });
+      onChanged();
+    } finally {
+      setSavingKey(null);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-xl font-bold text-white flex items-center gap-2">
+          <CreditCard className="w-6 h-6 text-indigo-400" />
+          بوابات الدفع وربط Google Play Billing
+        </h2>
+        <p className="text-xs text-slate-400 mt-1">
+          تُشفّر جميع المفاتيح السرية وملفات Service Account بـ AES-256-GCM قبل التخزين ولا تُعاد قراءتها أبداً في المتصفح.
+        </p>
+      </div>
+
+      {notice && (
+        <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/30 px-4 py-3 text-xs text-emerald-200 flex items-center gap-2">
+          <ShieldCheck className="w-4 h-4 text-emerald-400" />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      {/* 1. Google Play Billing Card */}
+      <div className="glass-card rounded-2xl p-6 border-indigo-400/25 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-indigo-500/20 text-indigo-300">
+              <Smartphone className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-white">
+                Google Play Billing v7 + Developer API v3 + RTDN
+              </h3>
+              <p className="text-xs text-slate-400">
+                الوسيلة الرسمية والحصرية لنسخة Google Play · مغلقة افتراضياً لحين نشر التطبيق
+              </p>
+            </div>
+          </div>
+          <button
+            disabled={savingKey === "googlePlay"}
+            onClick={() =>
+              void saveProvider("googlePlay", { enabled: !providers.googlePlay.enabled })
+            }
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+              providers.googlePlay.enabled
+                ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-200"
+                : "bg-amber-500/15 border-amber-400/35 text-amber-200"
+            }`}
+          >
+            <Lock className="w-3.5 h-3.5" />
+            {providers.googlePlay.enabled
+              ? "مفتوح ومفعّل (اضغط للإغلاق)"
+              : "مغلق لحين النشر (اضغط للفتح)"}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div>
+            <label className="block text-[11px] text-slate-400 mb-1">Package Name</label>
+            <input
+              value={gpPkg}
+              onChange={(e) => setGpPkg(e.target.value)}
+              className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-400 mb-1">SKU الشهري</label>
+            <input
+              value={gpMonthly}
+              onChange={(e) => setGpMonthly(e.target.value)}
+              className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-400 mb-1">SKU السنوي</label>
+            <input
+              value={gpYearly}
+              onChange={(e) => setGpYearly(e.target.value)}
+              className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-400 mb-1">SKU مدى الحياة</label>
+            <input
+              value={gpLifetime}
+              onChange={(e) => setGpLifetime(e.target.value)}
+              className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div>
+            <label className="block text-[11px] text-slate-300 mb-1">
+              Google Play Service Account JSON{" "}
+              <span className="text-emerald-400">
+                ({providers.googlePlay.serviceAccount.configured ? "مُخزّن ومشفّر ✓" : "غير مضبوط بعد"})
+              </span>
+            </label>
+            <textarea
+              rows={3}
+              value={gpSaJson}
+              onChange={(e) => setGpSaJson(e.target.value)}
+              placeholder='{"type":"service_account","client_email":"...","private_key":"-----BEGIN PRIVATE KEY-----..."}'
+              className="w-full glass-input rounded-xl p-3 text-[11px] font-mono"
+            />
+          </div>
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[11px] text-slate-300 mb-1">
+                RTDN Pub/Sub Bearer Token{" "}
+                <span className="text-emerald-400">
+                  ({providers.googlePlay.rtdnBearerToken.configured ? providers.googlePlay.rtdnBearerToken.preview : "غير مضبوط"})
+                </span>
+              </label>
+              <input
+                type="password"
+                value={gpRtdnToken}
+                onChange={(e) => setGpRtdnToken(e.target.value)}
+                placeholder="رمز سري لحماية نقطة استقبال إشعارات Google Pub/Sub"
+                className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+              />
+            </div>
+            <button
+              disabled={savingKey === "googlePlay"}
+              onClick={() =>
+                void saveProvider("googlePlay", {
+                  packageName: gpPkg,
+                  monthlySku: gpMonthly,
+                  yearlySku: gpYearly,
+                  lifetimeSku: gpLifetime,
+                  serviceAccountJson: gpSaJson || undefined,
+                  rtdnBearerToken: gpRtdnToken || undefined,
+                })
+              }
+              className="w-full rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2.5 text-xs transition cursor-pointer"
+            >
+              حفظ وتشفير إعدادات Google Play
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Direct-Channel Gateways (Stripe + Lemon Squeezy) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="glass-card rounded-2xl p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-white">Stripe (القنوات المباشرة فقط)</h3>
+              <p className="text-[11px] text-slate-400">معزول عن نسخة Google Play تلقائياً</p>
+            </div>
+            <button
+              onClick={() => void saveProvider("stripe", { enabled: !providers.stripe.enabled })}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                providers.stripe.enabled
+                  ? "bg-emerald-500/20 border-emerald-400/35 text-emerald-200"
+                  : "bg-slate-800 border-slate-700 text-slate-400"
+              }`}
+            >
+              {providers.stripe.enabled ? "مفعّل" : "مغلق"}
+            </button>
+          </div>
+          <input
+            value={stripePub}
+            onChange={(e) => setStripePub(e.target.value)}
+            placeholder="Publishable Key (pk_live_...)"
+            className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+          />
+          <input
+            type="password"
+            value={stripeSec}
+            onChange={(e) => setStripeSec(e.target.value)}
+            placeholder={`Secret Key (${providers.stripe.secretKey.configured ? providers.stripe.secretKey.preview : "sk_live_..."})`}
+            className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+          />
+          <input
+            type="password"
+            value={stripeWh}
+            onChange={(e) => setStripeWh(e.target.value)}
+            placeholder={`Webhook Secret (${providers.stripe.webhookSecret.configured ? providers.stripe.webhookSecret.preview : "whsec_..."})`}
+            className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+          />
+          <button
+            disabled={savingKey === "stripe"}
+            onClick={() =>
+              void saveProvider("stripe", {
+                publishableKey: stripePub,
+                secretKey: stripeSec || undefined,
+                webhookSecret: stripeWh || undefined,
+              })
+            }
+            className="w-full rounded-xl bg-slate-800 hover:bg-slate-700 text-white py-2 text-xs font-bold cursor-pointer"
+          >
+            حفظ إعدادات Stripe
+          </button>
+        </div>
+
+        <div className="glass-card rounded-2xl p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-white">Lemon Squeezy (Merchant of Record)</h3>
+              <p className="text-[11px] text-slate-400">يتولى الضرائب العالمية تلقائياً · للقنوات المباشرة فقط</p>
+            </div>
+            <button
+              onClick={() =>
+                void saveProvider("lemonSqueezy", { enabled: !providers.lemonSqueezy.enabled })
+              }
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                providers.lemonSqueezy.enabled
+                  ? "bg-emerald-500/20 border-emerald-400/35 text-emerald-200"
+                  : "bg-slate-800 border-slate-700 text-slate-400"
+              }`}
+            >
+              {providers.lemonSqueezy.enabled ? "مفعّل" : "مغلق"}
+            </button>
+          </div>
+          <input
+            value={lsStore}
+            onChange={(e) => setLsStore(e.target.value)}
+            placeholder="Store ID"
+            className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+          />
+          <input
+            type="password"
+            value={lsKey}
+            onChange={(e) => setLsKey(e.target.value)}
+            placeholder={`API Key (${providers.lemonSqueezy.apiKey.configured ? providers.lemonSqueezy.apiKey.preview : "أدخل مفتاح API"})`}
+            className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+          />
+          <input
+            type="password"
+            value={lsWh}
+            onChange={(e) => setLsWh(e.target.value)}
+            placeholder={`Webhook Secret (${providers.lemonSqueezy.webhookSecret.configured ? providers.lemonSqueezy.webhookSecret.preview : "أدخل سر Webhook"})`}
+            className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+          />
+          <button
+            disabled={savingKey === "lemonSqueezy"}
+            onClick={() =>
+              void saveProvider("lemonSqueezy", {
+                storeId: lsStore,
+                apiKey: lsKey || undefined,
+                webhookSecret: lsWh || undefined,
+              })
+            }
+            className="w-full rounded-xl bg-slate-800 hover:bg-slate-700 text-white py-2 text-xs font-bold cursor-pointer"
+          >
+            حفظ إعدادات Lemon Squeezy
+          </button>
+        </div>
+      </div>
+
+      {/* 3. Manual / Local Payments Approval Queue */}
+      <div className="glass-card rounded-2xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-white">
+              التحويلات المحلية والدفع اليدوي (Vodafone Cash / STC Pay / تحويل بنكي)
+            </h3>
+            <p className="text-xs text-slate-400">
+              عند اعتماد الطلب يتم توليد مفتاح VDL1 موقّع وتسجيل الاشتراك تلقائياً
+            </p>
+          </div>
+          <button
+            onClick={() => setShowManualForm((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/35 text-indigo-100 px-3.5 py-2 text-xs font-bold cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            تسجيل تحويل يدوي
+          </button>
+        </div>
+
+        {showManualForm && (
+          <form onSubmit={recordManualTransfer} className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-900/60 p-4 rounded-xl border border-slate-800">
+            <input required value={mName} onChange={(e) => setMName(e.target.value)} placeholder="اسم المشتري" className="glass-input rounded-xl px-3 py-2 text-xs" />
+            <input required value={mContact} onChange={(e) => setMContact(e.target.value)} placeholder="واتساب أو بريد" className="glass-input rounded-xl px-3 py-2 text-xs" />
+            <input value={mDevice} onChange={(e) => setMDevice(e.target.value)} placeholder="معرّف الدعم (VDL-...)" className="glass-input rounded-xl px-3 py-2 text-xs font-mono" />
+            <input required value={mMethod} onChange={(e) => setMMethod(e.target.value)} placeholder="الوسيلة (Vodafone Cash / STC Pay)" className="glass-input rounded-xl px-3 py-2 text-xs" />
+            <input required value={mRef} onChange={(e) => setMRef(e.target.value)} placeholder="رقم المرجع / الإيصال" className="glass-input rounded-xl px-3 py-2 text-xs font-mono" />
+            <div className="flex gap-2">
+              <select value={mProduct} onChange={(e) => setMProduct(e.target.value as ProProductId)} className="glass-input rounded-xl px-2.5 py-2 text-xs flex-1">
+                <option value="vdownloader_pro_yearly">سنوي</option>
+                <option value="vdownloader_pro_monthly">شهري</option>
+                <option value="vdownloader_pro_lifetime">مدى الحياة</option>
+              </select>
+              <input value={mAmount} onChange={(e) => setMAmount(e.target.value)} placeholder="$" className="glass-input rounded-xl px-2.5 py-2 text-xs w-20 font-mono" />
+              <button type="submit" className="rounded-xl bg-emerald-600 text-white px-3 text-xs font-bold cursor-pointer">
+                إضافة
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="space-y-2.5">
+          {manualPayments.length === 0 ? (
+            <p className="text-xs text-slate-500 text-center py-4">لا توجد طلبات دفع محلي حالياً.</p>
+          ) : (
+            manualPayments.map((m) => (
+              <div
+                key={m.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-900/60 border border-slate-800 px-4 py-3 text-xs"
+              >
+                <div>
+                  <div className="font-bold text-white">
+                    {m.payerName} · <span className="text-indigo-300 font-mono">{m.referenceCode}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {m.methodLabel} · ${(m.amountUsdCents / 100).toFixed(2)} {m.currency} · {m.productId}
+                  </div>
+                  {m.issuedLicenseKey && (
+                    <div className="text-[10px] font-mono text-emerald-300 mt-1 break-all">
+                      VDL1: {m.issuedLicenseKey}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {m.status === "PENDING" ? (
+                    <>
+                      <button
+                        disabled={savingKey === m.id}
+                        onClick={() => void reviewManual(m.id, "APPROVE")}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-400/35 px-3 py-1.5 text-[11px] font-bold cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        اعتماد وإصدار مفتاح
+                      </button>
+                      <button
+                        disabled={savingKey === m.id}
+                        onClick={() => void reviewManual(m.id, "REJECT")}
+                        className="inline-flex items-center gap-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 text-rose-200 border border-rose-400/35 px-3 py-1.5 text-[11px] cursor-pointer"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        رفض
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-[11px] font-bold text-slate-400">{m.status}</span>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

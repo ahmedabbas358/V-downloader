@@ -57,8 +57,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -91,8 +93,10 @@ fun ProUpgradePage(
     entitlementRepository: EntitlementRepository = koinInject(),
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val entitlementState by entitlementRepository.entitlementStateFlow.collectAsStateWithLifecycle()
+    val remotePolicy by entitlementRepository.remotePolicyFlow.collectAsStateWithLifecycle()
     val products by entitlementRepository.productsFlow.collectAsStateWithLifecycle()
 
     var selectedProductId by remember { mutableStateOf(ProProductId.YEARLY) }
@@ -104,6 +108,7 @@ fun ProUpgradePage(
         products.firstOrNull { it.productId == selectedProductId } ?: products.firstOrNull()
     val isPro = entitlementState is EntitlementState.Pro
     val isPlayChannel = entitlementRepository.channel == BillingChannel.PLAY
+    val isPlayCheckoutClosed = isPlayChannel && !remotePolicy.googlePlayBillingEnabled
 
     val benefits = remember {
         listOf(
@@ -247,9 +252,24 @@ fun ProUpgradePage(
                             } else {
                                 stringResource(R.string.pro_title)
                             }
+                        if (isPlayCheckoutClosed) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.pro_billing_paused_notice),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
                         Button(
                             onClick = {
-                                if (isBusy) return@Button
+                                if (isBusy || isPlayCheckoutClosed) return@Button
                                 if (!isPlayChannel) {
                                     showLicenseDialog = true
                                     return@Button
@@ -273,7 +293,7 @@ fun ProUpgradePage(
                                     }
                                 }
                             },
-                            enabled = !isBusy,
+                            enabled = !isBusy && !isPlayCheckoutClosed,
                             modifier = Modifier.fillMaxWidth().height(54.dp),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -381,26 +401,50 @@ fun ProUpgradePage(
                     }
                 }
 
-                // Hardware Security & Transparency Footer
+                // Hardware Security & Support Device ID Footer
                 item {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Shield,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.pro_security_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Shield,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.pro_security_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        Surface(
+                            modifier =
+                                Modifier.clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        clipboardManager.setText(
+                                            AnnotatedString(entitlementRepository.supportDeviceId)
+                                        )
+                                        ToastUtil.makeToast(R.string.support_device_id_copied)
+                                    },
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                        ) {
+                            Text(
+                                text = "${stringResource(R.string.support_device_id)}: ${entitlementRepository.supportDeviceId}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
                     }
                 }
             }

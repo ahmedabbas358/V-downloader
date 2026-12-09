@@ -19,6 +19,7 @@ data class ReceiptVerificationRequest(
     val packageName: String,
     val signingCertSha256: String,
     val appVersionCode: Int,
+    val installIdHash: String = "",
 )
 
 @Serializable

@@ -48,6 +48,7 @@ enum class EntitlementSource {
     PLAY_BILLING_LOCAL,
     PLAY_BILLING_SERVER_VERIFIED,
     DIRECT_SIGNED_LICENSE,
+    ADMIN_VIP_GRANT,
 }
 
 @Serializable
@@ -62,6 +63,7 @@ data class EntitlementRecord(
     val expiresAtWallMs: Long?,
     val packageName: String,
     val signingCertSha256: String,
+    val allowedFeatures: List<String> = emptyList(),
 )
 
 sealed interface EntitlementState {
@@ -77,6 +79,7 @@ sealed interface EntitlementState {
         val expiresAtMs: Long?,
         val isInOfflineGrace: Boolean = false,
         val orderIdMasked: String = "",
+        val allowedFeatures: List<String> = emptyList(),
     ) : EntitlementState
 
     data class Revoked(val reason: String) : EntitlementState

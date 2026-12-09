@@ -57,4 +57,4 @@
 -keep class com.junkfood.seal.billing.BillingGatewayCallback { *; }
 -keep class com.junkfood.seal.billing.IntegrityBinding { *; }
 -keep class com.junkfood.seal.billing.ReceiptVerificationClient { *; }
--keep class com.android.billingclient.** { *; }
+-keep class com.android.billingclient.** { *; }

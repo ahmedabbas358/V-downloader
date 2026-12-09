@@ -15,27 +15,44 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * Pure policy evaluator separating feature gating logic from Android framework state.
+ * Pure policy evaluator combining remote kill-switches, global free mode,
+ * per-feature gates, and cryptographic Pro / Admin VIP entitlements.
  */
 object ProFeatureGate {
     fun hasAccess(
         feature: ProFeature,
         entitlementState: EntitlementState,
         enforcementEnabled: Boolean = BuildConfig.PRO_ENFORCEMENT_ENABLED,
+        policy: RemoteControlPolicy = RemoteControlPolicy.DEFAULT_CLOSED,
     ): Boolean {
-        if (entitlementState is EntitlementState.Pro) return true
-        return !enforcementEnabled
+        // 1. Admin Remote Global Free Mode or Default-Closed mode (safe for Play Store publishing)
+        if (policy.updatedAtMs > 0L && policy.globalFreeMode) return true
+        if (!enforcementEnabled && !policy.monetizationEnabled) return true
+
+        // 2. Active Pro or Admin VIP Free Grant
+        if (entitlementState is EntitlementState.Pro) {
+            if (entitlementState.allowedFeatures.isEmpty()) return true
+            return feature.name in entitlementState.allowedFeatures
+        }
+
+        // 3. Per-feature granular gate from Admin Control Panel (false = feature remains free)
+        val featureExplicitlyGated = policy.featureGates[feature.name]
+        if (featureExplicitlyGated == false) return true
+
+        return false
     }
 }
 
 /**
- * Single source of truth for V-Downloader Pro monetization, encrypted entitlement storage,
- * anti-tamper integrity verification, and channel-isolated billing gateways.
+ * Single source of truth for V-Downloader Pro monetization, hardware-encrypted entitlement &
+ * policy storage, signed remote control sync, anti-tamper integrity verification, and
+ * channel-isolated billing gateways.
  */
 class EntitlementRepository(
     private val context: Context,
@@ -61,12 +78,33 @@ class EntitlementRepository(
         }
     }
 
+    val installIdHash: String by lazy {
+        AppIntegrityVerifier.sha256Hex(installSalt.toByteArray(Charsets.UTF_8))
+    }
+
+    /**
+     * Human-copyable privacy-safe Support/Device ID (`VDL-XXXX-XXXX-XXXX`)
+     * for 1-click VIP Free Access grants from the Admin Control Panel.
+     */
+    val supportDeviceId: String by lazy {
+        RemotePolicyEnvelopeVerifier.formatSupportDeviceId(installIdHash)
+    }
+
     private val vaultAad: ByteArray by lazy { integrityBinding.buildVaultAad(installSalt) }
+
+    private val keystoreCipher: AndroidKeyStoreVaultCipher by lazy { AndroidKeyStoreVaultCipher() }
 
     private val vault: EncryptedEntitlementVault by lazy {
         EncryptedEntitlementVault(
             vaultFile = File(context.noBackupFilesDir, VAULT_FILE_NAME),
-            cipher = AndroidKeyStoreVaultCipher(),
+            cipher = keystoreCipher,
+        )
+    }
+
+    private val policyVault: EncryptedPolicyVault by lazy {
+        EncryptedPolicyVault(
+            policyFile = File(context.noBackupFilesDir, POLICY_FILE_NAME),
+            cipher = keystoreCipher,
         )
     }
 
@@ -74,7 +112,18 @@ class EntitlementRepository(
         ReceiptVerificationClient(endpointUrl = BuildConfig.ENTITLEMENT_VERIFY_ENDPOINT)
     }
 
+    private val remoteControlClient: RemoteControlClient by lazy {
+        RemoteControlClient(
+            verifyEndpointUrl = BuildConfig.ENTITLEMENT_VERIFY_ENDPOINT,
+            publicKeySpkiBase64 = BuildConfig.LICENSE_PUBLIC_KEY_SPKI_B64,
+        )
+    }
+
     private val gateway: BillingGateway by lazy { createChannelGateway() }
+
+    private val mutableRemotePolicy =
+        MutableStateFlow(RemoteControlPolicy.DEFAULT_CLOSED.sanitizeForChannel(channel))
+    val remotePolicyFlow: StateFlow<RemoteControlPolicy> = mutableRemotePolicy.asStateFlow()
 
     private val mutableEntitlementState = MutableStateFlow<EntitlementState>(EntitlementState.Free)
     val entitlementStateFlow: StateFlow<EntitlementState> = mutableEntitlementState.asStateFlow()
@@ -82,6 +131,20 @@ class EntitlementRepository(
     val isProActiveFlow: StateFlow<Boolean> =
         entitlementStateFlow
             .map { it is EntitlementState.Pro }
+            .stateIn(scope, SharingStarted.Eagerly, false)
+
+    /**
+     * Controls whether the Pro Upgrade banner/drawer item is visible to the user.
+     * Defaults to `false` until opened from the Admin Control Panel (safe Play Store submission).
+     */
+    val showProUpgradeUiFlow: StateFlow<Boolean> =
+        combine(remotePolicyFlow, entitlementStateFlow) { policy, state ->
+            policy.showProUpgradeUi || state is EntitlementState.Pro
+        }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    val isGooglePlayBillingOpenFlow: StateFlow<Boolean> =
+        remotePolicyFlow
+            .map { it.googlePlayBillingEnabled }
             .stateIn(scope, SharingStarted.Eagerly, false)
 
     val productsFlow: StateFlow<List<BillingProduct>>
@@ -92,8 +155,56 @@ class EntitlementRepository(
 
     fun initialize() {
         scope.launch {
+            restoreCachedPolicy()
             restoreFromEncryptedVault()
             gateway.startConnection()
+            syncRemoteControl()
+        }
+    }
+
+    suspend fun syncRemoteControl() {
+        val synced =
+            remoteControlClient.sync(
+                installIdHash = installIdHash,
+                channel = channel,
+                binding = integrityBinding,
+                appVersionCode = BuildConfig.VERSION_CODE,
+            ) ?: return
+
+        val sanitizedPolicy = synced.policy.sanitizeForChannel(channel)
+        mutableRemotePolicy.value = sanitizedPolicy
+        policyVault.write(sanitizedPolicy, vaultAad).onFailure { th ->
+            Log.w(TAG, "Failed writing encrypted policy vault", th)
+        }
+
+        // Admin immediate revocation overrides any cached local entitlement
+        if (synced.revoked?.isRevoked == true) {
+            handleRevoked(synced.revoked.reason.ifBlank { "Revoked by administrator" })
+            return
+        }
+
+        // Admin VIP Free Access grant activates Pro immediately with zero payment required
+        val vip = synced.vipGrant
+        if (vip != null && vip.active) {
+            val nowWall = System.currentTimeMillis()
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val vipRecord =
+                EntitlementRecord(
+                    productId =
+                        if (vip.isLifetime) ProProductId.LIFETIME else ProProductId.YEARLY,
+                    source = EntitlementSource.ADMIN_VIP_GRANT,
+                    isLifetime = vip.isLifetime,
+                    purchaseTokenHash =
+                        AppIntegrityVerifier.sha256Hex("vip:${vip.grantId}".toByteArray(Charsets.UTF_8)),
+                    orderIdMasked = vip.grantId.takeLast(8),
+                    verifiedAtWallMs = nowWall,
+                    verifiedAtElapsedMs = nowElapsed,
+                    expiresAtWallMs = vip.expiresAtMs,
+                    packageName = integrityBinding.packageName,
+                    signingCertSha256 = integrityBinding.signingCertSha256,
+                    allowedFeatures = vip.allowedFeatures,
+                )
+            persistAndActivate(vipRecord)
         }
     }
 
@@ -102,10 +213,18 @@ class EntitlementRepository(
             feature = feature,
             entitlementState = mutableEntitlementState.value,
             enforcementEnabled = enforcementEnabled,
+            policy = mutableRemotePolicy.value,
         )
 
-    suspend fun launchPurchase(activity: Activity, productId: String): PurchaseOutcome =
-        gateway.launchPurchase(activity, productId)
+    suspend fun launchPurchase(activity: Activity, productId: String): PurchaseOutcome {
+        val policy = mutableRemotePolicy.value
+        if (channel == BillingChannel.PLAY && !policy.googlePlayBillingEnabled) {
+            return PurchaseOutcome.Unavailable(
+                "Google Play Billing is currently closed in Admin Control Panel"
+            )
+        }
+        return gateway.launchPurchase(activity, productId)
+    }
 
     suspend fun activateSignedLicense(licenseKey: String): PurchaseOutcome {
         if (channel == BillingChannel.PLAY) {
@@ -115,6 +234,8 @@ class EntitlementRepository(
     }
 
     suspend fun restorePurchases(): Boolean {
+        syncRemoteControl()
+        if (mutableEntitlementState.value is EntitlementState.Pro) return true
         val synced = gateway.queryAndSyncPurchases().getOrNull()
         if (synced != null) {
             persistAndActivate(synced)
@@ -122,6 +243,11 @@ class EntitlementRepository(
         }
         restoreFromEncryptedVault()
         return mutableEntitlementState.value is EntitlementState.Pro
+    }
+
+    private fun restoreCachedPolicy() {
+        val cached = policyVault.read(vaultAad) ?: return
+        mutableRemotePolicy.value = cached.sanitizeForChannel(channel)
     }
 
     private fun restoreFromEncryptedVault() {
@@ -142,7 +268,8 @@ class EntitlementRepository(
 
         val nowWall = System.currentTimeMillis()
         val nowElapsed = SystemClock.elapsedRealtime()
-        when (val status = ClockGuard.evaluate(cached, nowWall, nowElapsed)) {
+        val graceMs = mutableRemotePolicy.value.offlineGraceMs
+        when (val status = ClockGuard.evaluate(cached, nowWall, nowElapsed, offlineGraceMs = graceMs)) {
             is ClockGuard.ValidationStatus.Valid -> {
                 mutableEntitlementState.value =
                     EntitlementState.Pro(
@@ -153,6 +280,7 @@ class EntitlementRepository(
                         expiresAtMs = cached.expiresAtWallMs,
                         isInOfflineGrace = status.inOfflineGrace,
                         orderIdMasked = cached.orderIdMasked,
+                        allowedFeatures = cached.allowedFeatures,
                     )
             }
             is ClockGuard.ValidationStatus.ClockTampered -> {
@@ -182,6 +310,7 @@ class EntitlementRepository(
                 expiresAtMs = record.expiresAtWallMs,
                 isInOfflineGrace = false,
                 orderIdMasked = record.orderIdMasked,
+                allowedFeatures = record.allowedFeatures,
             )
     }
 
@@ -192,7 +321,6 @@ class EntitlementRepository(
 
     private fun createChannelGateway(): BillingGateway {
         if (channel == BillingChannel.PLAY) {
-            val saltHash = AppIntegrityVerifier.sha256Hex(installSalt.toByteArray(Charsets.UTF_8))
             val playGateway =
                 runCatching {
                     val clazz = Class.forName("com.junkfood.seal.billing.PlayBillingGateway")
@@ -221,7 +349,7 @@ class EntitlementRepository(
                     ctor.newInstance(
                         context,
                         integrityBinding,
-                        saltHash,
+                        installIdHash,
                         verificationClient,
                         callback,
                     ) as BillingGateway
@@ -242,5 +370,6 @@ class EntitlementRepository(
         private const val TAG = "EntitlementRepository"
         private const val KEY_INSTALL_SALT = "entitlement_install_salt_v1"
         private const val VAULT_FILE_NAME = "vdl_entitlement_v1.bin"
+        private const val POLICY_FILE_NAME = "vdl_remote_policy_v1.bin"
     }
 }

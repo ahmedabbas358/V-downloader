@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.junkfood.seal.App
 import com.junkfood.seal.App.Companion.packageInfo
 import com.junkfood.seal.R
+import com.junkfood.seal.billing.EntitlementRepository
 import com.junkfood.seal.ui.component.BackButton
 import com.junkfood.seal.ui.component.ConfirmButton
 import com.junkfood.seal.ui.component.PreferenceItem
@@ -86,6 +87,12 @@ fun AboutPage(
 
     val info = App.getVersionReport()
     val versionName = packageInfo.versionName
+    val supportDeviceId = remember {
+        org.koin.core.context.GlobalContext.getOrNull()
+            ?.getOrNull<EntitlementRepository>()
+            ?.supportDeviceId
+            .orEmpty()
+    }
 
     //        infoBuilder.append("App version: $versionName ($versionCode)\n")
     //            .append("Device information: Android $release (API ${Build.VERSION.SDK_INT})\n")
@@ -174,6 +181,17 @@ fun AboutPage(
                     ) {
                         clipboardManager.setText(AnnotatedString(context.packageName))
                         ToastUtil.makeToast(R.string.info_copied)
+                    }
+                }
+                if (supportDeviceId.isNotBlank()) {
+                    item {
+                        PreferenceItem(
+                            title = stringResource(R.string.support_device_id),
+                            description = supportDeviceId,
+                        ) {
+                            clipboardManager.setText(AnnotatedString(supportDeviceId))
+                            ToastUtil.makeToast(R.string.support_device_id_copied)
+                        }
                     }
                 }
 

@@ -980,4 +980,7 @@
     <string name="pro_license_activated">V-Downloader Pro activated securely</string>
     <string name="pro_security_badge">Hardware Keystore AES-256-GCM · Zero Ads · Cancel Anytime</string>
     <string name="pro_settings_banner_desc">4K Ultra HD, Smart Sync, Cinema Themes &amp; Pro Tools</string>
+    <string name="support_device_id">Support ID</string>
+    <string name="support_device_id_copied">Support ID copied</string>
+    <string name="pro_billing_paused_notice">All features are currently unlocked in open-access mode while Play Billing is paused.</string>
 </resources>

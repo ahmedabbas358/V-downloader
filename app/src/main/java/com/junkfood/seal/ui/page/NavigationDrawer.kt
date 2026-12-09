@@ -39,6 +39,8 @@ import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.SettingsApplications
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.junkfood.seal.billing.EntitlementRepository
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Badge
 import androidx.compose.material3.DrawerState
@@ -456,21 +458,33 @@ fun NavigationDrawerSheetContent(
                 )
             )
 
-            NavigationDrawerItem(
-                label = { Text(stringResource(R.string.pro_title), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) },
-                icon = { Icon(Icons.Rounded.WorkspacePremium, null) },
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                onClick = { navigateFromDrawer(Route.PRO_UPGRADE) },
-                selected = currentRoute == Route.PRO_UPGRADE,
-                colors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
-                    unselectedTextColor = MaterialTheme.colorScheme.primary,
-                    unselectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
+            val drawerEntitlementRepo = remember {
+                org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<EntitlementRepository>()
+            }
+            val showProInDrawer =
+                if (drawerEntitlementRepo != null) {
+                    drawerEntitlementRepo.showProUpgradeUiFlow.collectAsStateWithLifecycle().value
+                } else {
+                    false
+                }
+
+            if (showProInDrawer) {
+                NavigationDrawerItem(
+                    label = { Text(stringResource(R.string.pro_title), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) },
+                    icon = { Icon(Icons.Rounded.WorkspacePremium, null) },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                    onClick = { navigateFromDrawer(Route.PRO_UPGRADE) },
+                    selected = currentRoute == Route.PRO_UPGRADE,
+                    colors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
+                        unselectedTextColor = MaterialTheme.colorScheme.primary,
+                        unselectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
+                    )
                 )
-            )
-            Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(4.dp))
+            }
 
             if (showQuickSettings) {
                 Spacer(Modifier.height(8.dp))

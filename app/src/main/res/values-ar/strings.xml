@@ -994,4 +994,7 @@
     <string name="pro_license_activated">تم تفعيل V-Downloader Pro بأمان</string>
     <string name="pro_security_badge">تشفير عتادي AES-256-GCM · بلا إعلانات · إلغاء في أي وقت</string>
     <string name="pro_settings_banner_desc">دقة 4K، المزامنة الذكية، الثيمات السينمائية وأدوات الاستوديو</string>
+    <string name="support_device_id">معرّف الدعم</string>
+    <string name="support_device_id_copied">تم نسخ معرّف الدعم</string>
+    <string name="pro_billing_paused_notice">جميع الميزات مفتوحة حالياً؛ بوابة دفع Google Play مغلقة مؤقتاً من لوحة التحكم لحين اكتمال النشر.</string>
 </resources>
