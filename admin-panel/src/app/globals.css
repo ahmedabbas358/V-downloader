@@ -1,6 +1,10 @@
 @import "tailwindcss";
 
 @layer base {
+  :root {
+    color-scheme: dark;
+  }
+
   body {
     font-family: var(--font-arabic), "Segoe UI", Tahoma, "Noto Sans Arabic", system-ui, -apple-system, sans-serif;
     background-image:
@@ -8,6 +12,15 @@
       radial-gradient(circle at 88% 12%, rgba(16, 185, 129, 0.12), transparent 40%),
       radial-gradient(circle at 50% 92%, rgba(14, 165, 233, 0.1), transparent 48%);
   }
+}
+
+.glass-input:-webkit-autofill,
+.glass-input:-webkit-autofill:hover,
+.glass-input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #0a101e inset !important;
+  -webkit-text-fill-color: #f8fafc !important;
+  caret-color: #f8fafc;
+  transition: background-color 5000s ease-in-out 0s;
 }
 
 .tabular-nums {

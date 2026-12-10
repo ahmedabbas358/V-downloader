@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -6,6 +7,7 @@ import {
   BlobNotFoundError,
   BlobPreconditionFailedError,
   get as getBlob,
+  head as headBlob,
   put as putBlob,
 } from "@vercel/blob";
 import { neon } from "@neondatabase/serverless";
@@ -100,25 +102,39 @@ async function ensurePostgresSchema(): Promise<void> {
   schemaBootstrapped = true;
 }
 
+interface SnapshotReadResult {
+  snapshot: VaultSnapshot;
+  etag: string | null;
+  exists: boolean;
+}
+
+interface MutationScope {
+  meta: { etag: string | null; exists: boolean } | null;
+}
+
+const mutationStorage = new AsyncLocalStorage<MutationScope>();
 let fileQueue: Promise<unknown> = Promise.resolve();
+
+function normalizeHeaderEtag(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^W\//i, "").replace(/^"+|"+$/g, "");
+  return cleaned || null;
+}
 
 function enqueueExclusive<T>(fn: () => Promise<T>): Promise<T> {
   const runWithCasRetry = async (): Promise<T> => {
     const maxAttempts = getSql() || hasVercelBlob() ? 5 : 1;
     let lastErr: unknown = null;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      activeMutationMeta = null;
       try {
-        return await fn();
+        return await mutationStorage.run({ meta: null }, fn);
       } catch (err) {
         if (attempt + 1 < maxAttempts && isPreconditionError(err)) {
           lastErr = err;
-          await new Promise((r) => setTimeout(r, 30 + Math.floor(Math.random() * 90)));
+          await new Promise((r) => setTimeout(r, 40 + Math.floor(Math.random() * 100)));
           continue;
         }
         throw err;
-      } finally {
-        activeMutationMeta = null;
       }
     }
     throw lastErr ?? new Error("Concurrent vault write conflict");
@@ -129,12 +145,6 @@ function enqueueExclusive<T>(fn: () => Promise<T>): Promise<T> {
     () => undefined
   );
   return next;
-}
-
-interface SnapshotReadResult {
-  snapshot: VaultSnapshot;
-  etag: string | null;
-  exists: boolean;
 }
 
 export class ManualPaymentConflictError extends Error {
@@ -182,7 +192,7 @@ function isPreconditionError(err: unknown): boolean {
   return false;
 }
 
-async function readSnapshotWithMeta(): Promise<SnapshotReadResult> {
+async function readSnapshotWithMeta(forMutation = false): Promise<SnapshotReadResult> {
   const sql = getSql();
   if (sql) {
     await ensurePostgresSchema();
@@ -235,9 +245,23 @@ async function readSnapshotWithMeta(): Promise<SnapshotReadResult> {
         throw new Error("Vercel Blob vault payload is empty; refusing to reset vault.");
       }
       const jsonText = decryptSecret(sealed, "vdl-admin-vault-v1");
+      // get() returns CDN HTTP header ETag (often quoted W/"..." and rejected by x-if-match),
+      // whereas head(blob.url) returns the canonical store API ETag required for put({ ifMatch }).
+      let canonicalEtag = normalizeHeaderEtag(result.blob?.etag);
+      if (forMutation && result.blob?.url) {
+        try {
+          const headResult = await headBlob(result.blob.url);
+          canonicalEtag = headResult.etag || canonicalEtag;
+        } catch (headErr) {
+          if (isNotFoundError(headErr)) {
+            return { snapshot: createEmptySnapshot(), etag: null, exists: false };
+          }
+          // Fall through with normalized header ETag if head fails transiently
+        }
+      }
       return {
         snapshot: mergeDefaults(JSON.parse(jsonText) as Partial<VaultSnapshot>),
-        etag: result.blob?.etag ?? null,
+        etag: canonicalEtag,
         exists: true,
       };
     } catch (err) {
@@ -264,19 +288,21 @@ async function readSnapshotWithMeta(): Promise<SnapshotReadResult> {
   };
 }
 
-let activeMutationMeta: { etag: string | null; exists: boolean } | null = null;
-
 async function readSnapshot(): Promise<VaultSnapshot> {
-  const meta = await readSnapshotWithMeta();
-  activeMutationMeta = { etag: meta.etag, exists: meta.exists };
+  const scope = mutationStorage.getStore();
+  const meta = await readSnapshotWithMeta(Boolean(scope));
+  if (scope) {
+    scope.meta = { etag: meta.etag, exists: meta.exists };
+  }
   return meta.snapshot;
 }
 
 async function writeSnapshot(snapshot: VaultSnapshot): Promise<void> {
   const sql = getSql();
+  const scope = mutationStorage.getStore();
+  const meta = scope?.meta ?? null;
   if (sql) {
     await ensurePostgresSchema();
-    const meta = activeMutationMeta;
     if (meta?.exists && meta.etag) {
       const updated = (await sql`
         UPDATE vdl_kv_state
@@ -302,7 +328,6 @@ async function writeSnapshot(snapshot: VaultSnapshot): Promise<void> {
   const sealed = encryptSecret(JSON.stringify(snapshot), "vdl-admin-vault-v1");
 
   if (hasVercelBlob()) {
-    const meta = activeMutationMeta;
     if (meta && meta.exists && meta.etag) {
       await putBlob(BLOB_VAULT_PATHNAME, sealed, {
         access: "private",

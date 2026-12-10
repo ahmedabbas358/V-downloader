@@ -435,6 +435,13 @@ export function AdminShell({
             onRefresh={() => void loadAll()}
           />
         )}
+
+        <footer className="mt-8 pt-5 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span>V-Media Pro Control Plane · أمان AES-256-GCM &amp; ECDSA P-256</span>
+          <span className="font-mono tabular-nums">
+            {liveStorageMode} · Policy v{policy?.policyVersion ?? 1}
+          </span>
+        </footer>
       </main>
 
       {confirmRevokeAll && (

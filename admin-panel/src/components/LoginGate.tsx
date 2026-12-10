@@ -30,14 +30,22 @@ export function LoginGate({ onSuccess }: LoginGateProps) {
           totpCode: needsTotp ? totpCode : undefined,
         }),
       });
-      const data = (await res.json()) as { error?: string; requiresTotp?: boolean };
+      const raw = await res.text();
+      let data: { error?: string; requiresTotp?: boolean } = {};
+      if (raw) {
+        try {
+          data = JSON.parse(raw) as { error?: string; requiresTotp?: boolean };
+        } catch {
+          // Handle non-JSON responses gracefully without masking server status
+        }
+      }
       if (!res.ok) {
         if (data.requiresTotp && !needsTotp) {
           setNeedsTotp(true);
           return;
         }
         if (data.requiresTotp) setNeedsTotp(true);
-        setError(data.error || "تعذر تسجيل الدخول");
+        setError(data.error || `تعذر تسجيل الدخول (رمز الحالة ${res.status})`);
         return;
       }
       onSuccess();
