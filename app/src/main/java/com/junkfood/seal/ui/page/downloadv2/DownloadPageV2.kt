@@ -425,7 +425,7 @@ private operator fun PaddingValues.plus(other: PaddingValues): PaddingValues {
     )
 }
 
-private const val HeaderSpacingDp = 28
+private const val HeaderSpacingDp = 4
 
 sealed interface QueueUiItem {
     data class SingleTask(val item: Pair<Task, Task.State>) : QueueUiItem
@@ -841,7 +841,7 @@ fun DownloadPageImplV2(
                 }
             } else {
                 FABs(
-                    modifier = Modifier.padding(bottom = bottomNavPadding + 8.dp),
+                    modifier = Modifier.padding(bottom = bottomNavPadding + 14.dp),
                     downloadCallback = downloadCallback,
                 )
             }
@@ -920,7 +920,7 @@ fun DownloadPageImplV2(
                         SelectionGroupRow(
                             modifier =
                                 Modifier.horizontalScroll(rememberScrollState())
-                                    .padding(horizontal = 16.dp)
+                                    .padding(horizontal = 16.dp, vertical = 2.dp)
                         ) {
                             listOf(Filter.All, Filter.Downloading, Filter.Finished, Filter.Canceled).forEach { filter ->
                                 SelectionGroupItem(
@@ -931,6 +931,7 @@ fun DownloadPageImplV2(
                                             activeContentColor =
                                                 LocalFixedColorRoles.current.onTertiaryFixed,
                                         ),
+                                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
                                     selected = activeFilter == filter,
                                     onClick = {
                                         if (activeFilter == filter) {
@@ -1216,18 +1217,19 @@ fun DownloadPageImplV2(
                     }
                 }
 
+                val layoutDirection = LocalLayoutDirection.current
                 LazyVerticalGrid(
                     modifier = Modifier,
                     state = lazyListState,
                     columns = GridCells.Adaptive(240.dp),
                     contentPadding =
-                        windowInsetsPadding +
-                            PaddingValues(
-                                start = 20.dp,
-                                end = 20.dp,
-                                bottom = 128.dp + bottomNavPadding,
-                            ),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        PaddingValues(
+                            start = 16.dp + windowInsetsPadding.calculateStartPadding(layoutDirection),
+                            end = 16.dp + windowInsetsPadding.calculateEndPadding(layoutDirection),
+                            top = 2.dp,
+                            bottom = 136.dp + bottomNavPadding + windowInsetsPadding.calculateBottomPadding(),
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     if (taskDownloadStateMap.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -1942,7 +1944,7 @@ private fun HeaderCompact(
     onSyncClick: () -> Unit = {},
     onShowMenu: () -> Unit = {},
 ) {
-    Row(modifier = modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = modifier.height(54.dp), verticalAlignment = Alignment.CenterVertically) {
         if (isSearching) {
             IconButton(onClick = { onToggleSearch(false); onSearchQueryChange("") }) {
                 Icon(
@@ -1978,17 +1980,22 @@ private fun HeaderCompact(
                 }
             }
         } else {
-            IconButton(
+            Surface(
                 onClick = onMenuOpen,
-                modifier = Modifier.size(40.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                modifier = Modifier.size(38.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Menu,
-                    contentDescription = stringResource(R.string.show_navigation_drawer),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Menu,
+                        contentDescription = stringResource(R.string.show_navigation_drawer),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
-            Spacer(modifier = Modifier.width(2.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Text(
                 stringResource(R.string.download_queue),
                 color = MaterialTheme.colorScheme.onSurface,
@@ -2051,7 +2058,7 @@ private fun HeaderExpanded(
     onSyncClick: () -> Unit = {},
     onShowMenu: () -> Unit = {},
 ) {
-    Row(modifier = modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = modifier.height(54.dp), verticalAlignment = Alignment.CenterVertically) {
         Spacer(modifier = Modifier.width(4.dp))
         Text(
             stringResource(R.string.download_queue),
@@ -2121,14 +2128,14 @@ fun FABs(
 ) {
     val expanded = LocalWindowWidthState.current != WindowWidthSizeClass.Compact
     Column(
-        modifier = modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+        modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.End
     ) {
         FloatingActionButton(
             onClick = downloadCallback,
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
             content = {
                 if (expanded) {
                     Row(
@@ -2146,7 +2153,7 @@ fun FABs(
                     )
                 }
             },
-            modifier = Modifier.padding(vertical = 4.dp),
+            modifier = Modifier,
         )
     }
 }
@@ -2241,22 +2248,24 @@ private fun FilterBadgeChip(
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(14.dp),
                 tint = contentColor
             )
             Text(
                 text = "$count $label",
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = 12.5.sp
+                    fontSize = 11.5.sp
                 ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 color = contentColor
             )
         }
@@ -2283,7 +2292,7 @@ fun SubHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 8.dp),
+            .padding(top = 4.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // High-contrast interactive type statistics chips
@@ -2291,7 +2300,7 @@ fun SubHeader(
             modifier = Modifier
                 .weight(1f)
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (videoCount > 0) {

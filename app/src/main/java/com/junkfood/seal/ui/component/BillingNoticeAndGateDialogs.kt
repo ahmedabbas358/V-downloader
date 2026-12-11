@@ -44,7 +44,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.junkfood.seal.R
+import com.junkfood.seal.billing.BillingErrorSanitizer
 import com.junkfood.seal.billing.BillingNoticeEvent
+import com.junkfood.seal.billing.ProProductId
 import com.junkfood.seal.billing.RemoteControlPolicy
 import com.junkfood.seal.ui.common.cinematicGlass
 import com.tencent.mmkv.MMKV
@@ -131,7 +133,15 @@ fun BillingStatusNoticeDialog(
             icon = Icons.Outlined.CheckCircle
             iconTint = MaterialTheme.colorScheme.primary
             title = stringResource(R.string.billing_notice_activated_title)
-            val sourceLabel = if (notice.viaVipGrant) "VIP" else notice.productId
+            val sourceLabel =
+                when {
+                    notice.viaVipGrant -> stringResource(R.string.pro_source_vip)
+                    notice.productId == ProProductId.PRO_YEARLY -> stringResource(R.string.pro_plan_yearly)
+                    notice.productId == ProProductId.PRO_MONTHLY -> stringResource(R.string.pro_plan_monthly)
+                    notice.productId == ProProductId.PLUS_YEARLY -> stringResource(R.string.pro_plan_plus_yearly)
+                    notice.productId == ProProductId.PLUS_MONTHLY -> stringResource(R.string.pro_plan_plus_monthly)
+                    else -> stringResource(R.string.pro_title)
+                }
             message = stringResource(R.string.billing_notice_activated_body, notice.tier.name, sourceLabel)
             showSupportId = false
         }
@@ -153,21 +163,33 @@ fun BillingStatusNoticeDialog(
             icon = Icons.Outlined.Info
             iconTint = MaterialTheme.colorScheme.secondary
             title = stringResource(R.string.billing_notice_unavailable_title)
-            message = notice.reason
+            message =
+                BillingErrorSanitizer.sanitizeUserMessage(
+                    notice.reason,
+                    stringResource(R.string.pro_checkout_unavailable_toast),
+                )
             showSupportId = false
         }
         is BillingNoticeEvent.PurchaseFailed -> {
             icon = Icons.Outlined.ErrorOutline
             iconTint = MaterialTheme.colorScheme.error
             title = stringResource(R.string.billing_notice_failed_title)
-            message = notice.reason
+            message =
+                BillingErrorSanitizer.sanitizeUserMessage(
+                    notice.reason,
+                    stringResource(R.string.pro_verification_failed_safe),
+                )
             showSupportId = true
         }
         is BillingNoticeEvent.EntitlementRevoked -> {
             icon = Icons.Outlined.ErrorOutline
             iconTint = MaterialTheme.colorScheme.error
             title = stringResource(R.string.billing_notice_revoked_title)
-            message = notice.reason
+            message =
+                BillingErrorSanitizer.sanitizeUserMessage(
+                    notice.reason,
+                    stringResource(R.string.pro_subscription_inactive_safe),
+                )
             showSupportId = true
         }
     }

@@ -27,16 +27,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -105,29 +105,29 @@ fun GlassBottomNavigationBar(
                     route = Route.HOME,
                     labelRes = R.string.nav_queue,
                     a11yLabelRes = R.string.download_queue,
-                    selectedIcon = Icons.Filled.Download,
-                    unselectedIcon = Icons.Outlined.Download,
+                    selectedIcon = Icons.Rounded.DownloadForOffline,
+                    unselectedIcon = Icons.Outlined.DownloadForOffline,
                     badgeCount = activeDownloadCount,
                 ),
                 BottomNavDestination(
                     route = Route.SOCIAL_HUB,
                     labelRes = R.string.nav_hub,
                     a11yLabelRes = R.string.social_hub_nav,
-                    selectedIcon = Icons.Filled.Explore,
+                    selectedIcon = Icons.Rounded.Explore,
                     unselectedIcon = Icons.Outlined.Explore,
                 ),
                 BottomNavDestination(
                     route = Route.DOWNLOADS,
                     labelRes = R.string.nav_library,
                     a11yLabelRes = R.string.downloads_history,
-                    selectedIcon = Icons.Filled.VideoLibrary,
+                    selectedIcon = Icons.Rounded.VideoLibrary,
                     unselectedIcon = Icons.Outlined.VideoLibrary,
                 ),
                 BottomNavDestination(
                     route = Route.TASK_LIST,
                     labelRes = R.string.nav_tasks,
                     a11yLabelRes = R.string.running_tasks,
-                    selectedIcon = Icons.Filled.Terminal,
+                    selectedIcon = Icons.Rounded.Terminal,
                     unselectedIcon = Icons.Outlined.Terminal,
                     badgeCount = runningTaskCount,
                     isProLocked = isTasksLocked,
@@ -136,7 +136,7 @@ fun GlassBottomNavigationBar(
                     route = Route.SETTINGS_PAGE,
                     labelRes = R.string.nav_settings,
                     a11yLabelRes = R.string.settings,
-                    selectedIcon = Icons.Filled.Settings,
+                    selectedIcon = Icons.Rounded.Settings,
                     unselectedIcon = Icons.Outlined.Settings,
                 ),
             )
@@ -155,18 +155,18 @@ fun GlassBottomNavigationBar(
                 Modifier
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
-                    .height(68.dp)
+                    .height(64.dp)
                     .shadow(
                         elevation = if (glassEnabled) 18.dp else 8.dp,
-                        shape = RoundedCornerShape(30.dp),
-                        ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.28f else 0.16f),
+                        shape = pillShape,
+                        ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.30f else 0.18f),
                         spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.20f),
                     )
                     .cinematicGlass(
-                        cornerRadius = 30.dp,
+                        cornerRadius = 28.dp,
                         tier = GlassTier.Overlay,
-                        accentGlowAlpha = 0.20f,
-                        borderWidth = 0.95.dp,
+                        accentGlowAlpha = 0.24f,
+                        borderWidth = 1.0.dp,
                     )
                     .padding(horizontal = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -257,9 +257,24 @@ private fun GlassBottomNavItem(
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            if (isSelected) {
+                Box(
+                    modifier =
+                        Modifier.width(22.dp)
+                            .height(2.5.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                )
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        Box(
             modifier =
-                Modifier.height(34.dp)
-                    .width(58.dp)
+                Modifier.height(30.dp)
+                    .width(54.dp)
                     .drawBehind {
                         if (isSelected && glassEnabled) {
                             drawCircle(
@@ -267,7 +282,7 @@ private fun GlassBottomNavItem(
                                     Brush.radialGradient(
                                         colors =
                                             listOf(
-                                                glowColor.copy(alpha = 0.34f),
+                                                glowColor.copy(alpha = 0.36f),
                                                 Color.Transparent,
                                             ),
                                         center = Offset(size.width / 2f, size.height / 2f),
@@ -283,14 +298,14 @@ private fun GlassBottomNavItem(
                     modifier =
                         Modifier
                             .width(indicatorWidth)
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(15.dp))
                             .background(
                                 Brush.horizontalGradient(
                                     colors =
                                         listOf(
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.96f),
-                                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.76f),
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
+                                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f),
                                         )
                                 )
                             )
@@ -302,12 +317,12 @@ private fun GlassBottomNavItem(
                                             Brush.verticalGradient(
                                                 colors =
                                                     listOf(
-                                                        if (isDark) Color.White.copy(alpha = 0.32f)
-                                                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
-                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                                        if (isDark) Color.White.copy(alpha = 0.34f)
+                                                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.32f),
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
                                                     )
                                             ),
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = RoundedCornerShape(15.dp),
                                     )
                                 } else {
                                     Modifier
@@ -318,7 +333,7 @@ private fun GlassBottomNavItem(
             val iconVector =
                 if (isSelected) destination.selectedIcon else destination.unselectedIcon
             val iconModifier =
-                Modifier.size(21.dp).graphicsLayer {
+                Modifier.size(20.dp).graphicsLayer {
                     scaleX = iconScale
                     scaleY = iconScale
                 }

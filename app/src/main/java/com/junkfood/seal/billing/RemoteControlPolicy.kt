@@ -75,6 +75,15 @@ data class RemoteApiEndpointsConfig(
     val mirrorUrls: List<String> = emptyList(),
 )
 
+@Serializable
+data class RemotePricingDisplay(
+    val plusMonthlyUsd: String = "$1.49",
+    val plusYearlyUsd: String = "$9.99",
+    val proMonthlyUsd: String = "$2.99",
+    val proYearlyUsd: String = "$19.99",
+    val trialDays: Int = 7,
+)
+
 /**
  * Remote control policy delivered by V-Downloader Admin Control Panel.
  *
@@ -103,6 +112,7 @@ data class RemoteControlPolicy(
     val noticeMessageEn: String = "",
     val featureGates: Map<String, Boolean> = emptyMap(),
     val tierLimits: RemoteTierLimitsConfig = RemoteTierLimitsConfig(),
+    val pricingDisplay: RemotePricingDisplay = RemotePricingDisplay(),
     val apiEndpoints: RemoteApiEndpointsConfig = RemoteApiEndpointsConfig(),
 ) {
     /**

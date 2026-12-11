@@ -38,6 +38,11 @@
   background: rgba(15, 23, 42, 0.78);
   backdrop-filter: blur(14px);
   border: 1px solid rgba(148, 163, 184, 0.14);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.glass-card:hover {
+  border-color: rgba(148, 163, 184, 0.24);
 }
 
 .glass-input {
@@ -46,8 +51,32 @@
   color: #f8fafc;
 }
 
+.glass-input option,
+select option {
+  background-color: #0f172a;
+  color: #f8fafc;
+}
+
 .glass-input:focus {
   outline: none;
   border-color: rgba(99, 102, 241, 0.8);
   box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.5);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.45);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.65);
 }

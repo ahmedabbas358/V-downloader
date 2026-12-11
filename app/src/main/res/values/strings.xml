@@ -1025,4 +1025,17 @@
     <string name="pro_update_required_title">Update Recommended</string>
     <string name="pro_update_required_body">A newer version of V-Media Pro is available with important improvements.</string>
     <string name="pro_sync_refresh">Refresh Status</string>
+    <string name="pro_manage_subscription">Manage Subscription</string>
+    <string name="pro_cycle_annual">Annual · Best Value</string>
+    <string name="pro_cycle_monthly">Monthly</string>
+    <string name="pro_active_plan_badge">Current Plan</string>
+    <string name="pro_expires_on">Active until: %1$s</string>
+    <string name="pro_offline_grace_badge">Offline Grace</string>
+    <string name="pro_source_play">Google Play Billing</string>
+    <string name="pro_source_server">Verified Cloud Subscription</string>
+    <string name="pro_source_license">Signed Pro License</string>
+    <string name="pro_source_vip">VIP Access Pass</string>
+    <string name="pro_synced_toast">Subscription status synced cleanly.</string>
+    <string name="pro_verification_failed_safe">Could not confirm your purchase at the moment. Please try again shortly.</string>
+    <string name="pro_subscription_inactive_safe">Your subscription is no longer active.</string>
 </resources>

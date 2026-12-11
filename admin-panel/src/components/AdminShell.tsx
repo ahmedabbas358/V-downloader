@@ -371,7 +371,52 @@ export function AdminShell({
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-5">
+      <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-5 min-w-0">
+        {/* Desktop Context Top Bar */}
+        <div className="hidden lg:flex items-center justify-between gap-4 glass-card rounded-2xl px-5 py-3.5">
+          <div className="flex items-center gap-3 min-w-0">
+            {activeNav && <activeNav.icon className="w-5 h-5 text-indigo-400 shrink-0" />}
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-white truncate">{activeNav?.label}</div>
+              <div className="text-[11px] text-slate-400">
+                سياسة التحكم <span className="font-mono">v{policy?.policyVersion ?? 1}</span> ·{" "}
+                {liveStorageMode === "neon-postgres" ? "Neon Postgres" : "Vercel Blob المشفّر"}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            {pendingManualCount > 0 && (
+              <button
+                type="button"
+                onClick={() => selectTab("payments")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-200 px-3 py-1.5 text-[11px] font-bold cursor-pointer"
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                {pendingManualCount} تحويل يدوي بانتظار المراجعة
+              </button>
+            )}
+            <span
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1.5 ${
+                isLocked
+                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"
+                  : "bg-amber-500/15 text-amber-300 border-amber-400/35"
+              }`}
+            >
+              {isLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+              {isLocked ? "وضع Play الآمن مُفعّل" : "الاشتراكات مفتوحة"}
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              disabled={refreshing}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700/80 text-slate-200 px-3 py-1.5 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              تحديث
+            </button>
+          </div>
+        </div>
+
         {loadError && (
           <div className="rounded-xl bg-rose-500/15 border border-rose-400/35 px-4 py-3 text-xs text-rose-200 flex items-center justify-between gap-2">
             <span className="flex items-center gap-2">

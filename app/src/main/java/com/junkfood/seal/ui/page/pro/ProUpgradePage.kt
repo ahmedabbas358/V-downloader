@@ -26,9 +26,13 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.HighQuality
+import androidx.compose.material.icons.outlined.HourglassTop
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Payment
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Subtitles
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -50,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,12 +75,17 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.junkfood.seal.R
 import com.junkfood.seal.billing.BillingChannel
+import com.junkfood.seal.billing.BillingErrorSanitizer
 import com.junkfood.seal.billing.BillingProduct
 import com.junkfood.seal.billing.DirectCheckoutOutcome
 import com.junkfood.seal.billing.EntitlementRepository
+import com.junkfood.seal.billing.EntitlementSource
 import com.junkfood.seal.billing.EntitlementState
 import com.junkfood.seal.billing.PlanTier
 import com.junkfood.seal.billing.ProProductId
@@ -85,6 +96,9 @@ import com.junkfood.seal.ui.common.cinematicGlassChip
 import com.junkfood.seal.ui.component.BackButton
 import com.junkfood.seal.ui.theme.CinematicAmbientBackdrop
 import com.junkfood.seal.util.ToastUtil
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -103,15 +117,81 @@ fun ProUpgradePage(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val entitlementState by entitlementRepository.entitlementStateFlow.collectAsStateWithLifecycle()
     val remotePolicy by entitlementRepository.remotePolicyFlow.collectAsStateWithLifecycle()
     val quotaSnapshot by entitlementRepository.quotaSnapshotFlow.collectAsStateWithLifecycle()
     val currentTier by entitlementRepository.currentTierFlow.collectAsStateWithLifecycle()
-    val products by entitlementRepository.productsFlow.collectAsStateWithLifecycle()
+    val rawProducts by entitlementRepository.productsFlow.collectAsStateWithLifecycle()
     val directMethods by entitlementRepository.directPaymentMethodsFlow.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { entitlementRepository.refreshQuotaSnapshot() }
+
+    // Automatically sync subscription state with server whenever user returns from checkout browser / Play Store
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                scope.launch { entitlementRepository.syncRemoteControl() }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val effectiveProducts =
+        remember(rawProducts, remotePolicy.pricingDisplay) {
+            val pricing = remotePolicy.pricingDisplay
+            val byId = rawProducts.associateBy { it.productId }.toMutableMap()
+            fun fallbackProduct(
+                id: String,
+                price: String,
+                period: String,
+                trial: Boolean,
+                best: Boolean,
+                tier: PlanTier,
+            ) =
+                BillingProduct(
+                    productId = id,
+                    isSubscription = true,
+                    formattedPrice = price,
+                    billingPeriodLabel = period,
+                    hasFreeTrial = trial && pricing.trialDays > 0,
+                    trialLabel = if (pricing.trialDays > 0) "${pricing.trialDays}d" else "",
+                    isBestValue = best,
+                    isStoreBacked = false,
+                    tier = tier,
+                )
+
+            listOf(
+                byId[ProProductId.PRO_YEARLY]?.let {
+                    if (it.isStoreBacked) it
+                    else it.copy(formattedPrice = pricing.proYearlyUsd.ifBlank { it.formattedPrice }, hasFreeTrial = pricing.trialDays > 0)
+                } ?: fallbackProduct(ProProductId.PRO_YEARLY, pricing.proYearlyUsd, "/yr", trial = true, best = true, tier = PlanTier.PRO),
+                byId[ProProductId.PLUS_YEARLY]?.let {
+                    if (it.isStoreBacked) it
+                    else it.copy(formattedPrice = pricing.plusYearlyUsd.ifBlank { it.formattedPrice })
+                } ?: fallbackProduct(ProProductId.PLUS_YEARLY, pricing.plusYearlyUsd, "/yr", trial = false, best = false, tier = PlanTier.PLUS),
+                byId[ProProductId.PRO_MONTHLY]?.let {
+                    if (it.isStoreBacked) it
+                    else it.copy(formattedPrice = pricing.proMonthlyUsd.ifBlank { it.formattedPrice })
+                } ?: fallbackProduct(ProProductId.PRO_MONTHLY, pricing.proMonthlyUsd, "/mo", trial = false, best = false, tier = PlanTier.PRO),
+                byId[ProProductId.PLUS_MONTHLY]?.let {
+                    if (it.isStoreBacked) it
+                    else it.copy(formattedPrice = pricing.plusMonthlyUsd.ifBlank { it.formattedPrice })
+                } ?: fallbackProduct(ProProductId.PLUS_MONTHLY, pricing.plusMonthlyUsd, "/mo", trial = false, best = false, tier = PlanTier.PLUS),
+            )
+        }
+
+    var isAnnualCycle by remember { mutableStateOf(true) }
+    val cycleFilteredProducts =
+        remember(effectiveProducts, isAnnualCycle) {
+            effectiveProducts.filter { p ->
+                val isYearly =
+                    p.productId == ProProductId.PRO_YEARLY || p.productId == ProProductId.PLUS_YEARLY
+                if (isAnnualCycle) isYearly else !isYearly
+            }
+        }
 
     var selectedProductId by remember { mutableStateOf(ProProductId.PRO_YEARLY) }
     var showLicenseDialog by remember { mutableStateOf(false) }
@@ -122,9 +202,11 @@ fun ProUpgradePage(
     var transferMethod by remember { mutableStateOf("") }
     var transferRef by remember { mutableStateOf("") }
     var isBusy by remember { mutableStateOf(false) }
+    var isSyncing by remember { mutableStateOf(false) }
 
     val selectedProduct =
-        products.firstOrNull { it.productId == selectedProductId } ?: products.firstOrNull()
+        cycleFilteredProducts.firstOrNull { it.productId == selectedProductId }
+            ?: cycleFilteredProducts.firstOrNull()
     val isPro = entitlementState is EntitlementState.Pro
     val isPlayChannel = entitlementRepository.channel == BillingChannel.PLAY
     val isPlayCheckoutClosed = isPlayChannel && !remotePolicy.googlePlayBillingEnabled
@@ -246,6 +328,34 @@ fun ProUpgradePage(
                     }
                 }
 
+                // Active Subscription / Verification Management Card
+                if (entitlementState !is EntitlementState.Free) {
+                    item {
+                        SubscriptionManagementCard(
+                            state = entitlementState,
+                            isPlayChannel = isPlayChannel,
+                            isSyncing = isSyncing,
+                            onSyncClick = {
+                                if (isSyncing) return@SubscriptionManagementCard
+                                isSyncing = true
+                                scope.launch {
+                                    entitlementRepository.syncRemoteControl()
+                                    isSyncing = false
+                                    ToastUtil.makeToast(R.string.pro_synced_toast)
+                                }
+                            },
+                            onManagePlayClick = {
+                                val pkg = context.packageName
+                                runCatching {
+                                    uriHandler.openUri(
+                                        "https://play.google.com/store/account/subscriptions?package=$pkg"
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+
                 // Live Tier Limits & Daily Usage Card
                 item {
                     Column(
@@ -299,13 +409,65 @@ fun ProUpgradePage(
                     }
                 }
 
-                // 3-Tier Plus & Pro Plan Selector (NO Lifetime)
+                // Billing Cycle Switcher & Server-Synced Plan Selector (NO Lifetime)
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        products.forEach { product ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(true to R.string.pro_cycle_annual, false to R.string.pro_cycle_monthly)
+                                    .forEach { (annualOption, labelRes) ->
+                                        val active = isAnnualCycle == annualOption
+                                        Surface(
+                                            onClick = {
+                                                isAnnualCycle = annualOption
+                                                val wantPro =
+                                                    selectedProductId == ProProductId.PRO_YEARLY ||
+                                                        selectedProductId == ProProductId.PRO_MONTHLY
+                                                selectedProductId =
+                                                    when {
+                                                        annualOption && wantPro -> ProProductId.PRO_YEARLY
+                                                        annualOption && !wantPro -> ProProductId.PLUS_YEARLY
+                                                        !annualOption && wantPro -> ProProductId.PRO_MONTHLY
+                                                        else -> ProProductId.PLUS_MONTHLY
+                                                    }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(11.dp),
+                                            color =
+                                                if (active) MaterialTheme.colorScheme.primaryContainer
+                                                else Color.Transparent,
+                                        ) {
+                                            Text(
+                                                text = stringResource(labelRes),
+                                                style =
+                                                    MaterialTheme.typography.labelMedium.copy(
+                                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                                    ),
+                                                color =
+                                                    if (active) MaterialTheme.colorScheme.onPrimaryContainer
+                                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp),
+                                            )
+                                        }
+                                    }
+                            }
+                        }
+
+                        cycleFilteredProducts.forEach { product ->
+                            val isCurrentActivePlan =
+                                (entitlementState as? EntitlementState.Pro)?.productId == product.productId
                             PlanOptionCard(
                                 product = product,
-                                selected = selectedProductId == product.productId,
+                                selected = selectedProduct?.productId == product.productId,
+                                isCurrentPlan = isCurrentActivePlan,
                                 onClick = { selectedProductId = product.productId },
                             )
                         }
@@ -363,7 +525,12 @@ fun ProUpgradePage(
                                                         }
                                                 }
                                                 is DirectCheckoutOutcome.Unavailable -> {
-                                                    ToastUtil.makeToast(res.reason)
+                                                    ToastUtil.makeToast(
+                                                        BillingErrorSanitizer.sanitizeUserMessage(
+                                                            res.reason,
+                                                            context.getString(R.string.pro_checkout_unavailable_toast),
+                                                        )
+                                                    )
                                                 }
                                                 is DirectCheckoutOutcome.ManualSubmitted -> Unit
                                             }
@@ -410,7 +577,7 @@ fun ProUpgradePage(
                                     if (!isPlayChannel && isDirectCheckoutOpen && directMethods?.hasInstantGateway == true)
                                         stringResource(
                                             R.string.pro_cta_instant_pay,
-                                            selectedProduct?.formattedPrice.orEmpty(),
+                                            "${selectedProduct?.formattedPrice.orEmpty()}${selectedProduct?.billingPeriodLabel.orEmpty()}",
                                         )
                                     else ctaLabel,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -742,9 +909,198 @@ private fun QuotaProgressRow(label: String, used: Int, limit: Int) {
 }
 
 @Composable
+private fun SubscriptionManagementCard(
+    state: EntitlementState,
+    isPlayChannel: Boolean,
+    isSyncing: Boolean,
+    onSyncClick: () -> Unit,
+    onManagePlayClick: () -> Unit,
+) {
+    Column(
+        modifier =
+            Modifier.fillMaxWidth()
+                .cinematicGlass(cornerRadius = 20.dp, accentGlowAlpha = 0.14f)
+                .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        when (state) {
+            is EntitlementState.Pro -> {
+                val sourceRes =
+                    when (state.source) {
+                        EntitlementSource.PLAY_BILLING_LOCAL,
+                        EntitlementSource.PLAY_BILLING_SERVER_VERIFIED -> R.string.pro_source_play
+                        EntitlementSource.SERVER_SUBSCRIPTION_SYNC -> R.string.pro_source_server
+                        EntitlementSource.DIRECT_SIGNED_LICENSE -> R.string.pro_source_license
+                        EntitlementSource.ADMIN_VIP_GRANT -> R.string.pro_source_vip
+                        EntitlementSource.NONE -> R.string.pro_status_free
+                    }
+                val expiryFormatted =
+                    remember(state.expiresAtMs) {
+                        state.expiresAtMs?.let {
+                            DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault())
+                                .format(Date(it))
+                        }
+                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = stringResource(sourceRes),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    if (state.isInOfflineGrace) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.pro_offline_grace_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    } else if (state.orderIdMasked.isNotBlank()) {
+                        Text(
+                            text = "#${state.orderIdMasked}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (expiryFormatted != null) {
+                    Text(
+                        text = stringResource(R.string.pro_expires_on, expiryFormatted),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onSyncClick,
+                        enabled = !isSyncing,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        if (isSyncing) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.pro_sync_refresh), maxLines = 1)
+                    }
+                    if (isPlayChannel) {
+                        OutlinedButton(
+                            onClick = onManagePlayClick,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(Icons.Outlined.OpenInNew, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.pro_manage_subscription), maxLines = 1)
+                        }
+                    }
+                }
+            }
+            EntitlementState.VerificationPending -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.HourglassTop,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.billing_notice_pending_title),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(
+                    text = stringResource(R.string.billing_notice_pending_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = onSyncClick,
+                    enabled = !isSyncing,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.pro_sync_refresh))
+                }
+            }
+            is EntitlementState.Revoked -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.billing_notice_revoked_title),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Text(
+                    text =
+                        BillingErrorSanitizer.sanitizeUserMessage(
+                            state.reason,
+                            stringResource(R.string.pro_subscription_inactive_safe),
+                        ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = onSyncClick,
+                    enabled = !isSyncing,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.pro_sync_refresh))
+                }
+            }
+            EntitlementState.Free -> Unit
+        }
+    }
+}
+
+@Composable
 private fun PlanOptionCard(
     product: BillingProduct,
     selected: Boolean,
+    isCurrentPlan: Boolean = false,
     onClick: () -> Unit,
 ) {
     val titleRes =
@@ -795,7 +1151,19 @@ private fun PlanOptionCard(
                             if (selected) MaterialTheme.colorScheme.onPrimaryContainer
                             else MaterialTheme.colorScheme.onSurface,
                     )
-                    if (product.hasFreeTrial) {
+                    if (isCurrentPlan) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primary,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.pro_active_plan_badge),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    } else if (product.hasFreeTrial) {
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = MaterialTheme.colorScheme.tertiaryContainer,

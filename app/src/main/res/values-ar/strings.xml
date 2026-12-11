@@ -1038,4 +1038,17 @@
     <string name="pro_update_required_title">يتوفر تحديث جديد</string>
     <string name="pro_update_required_body">يرجى التحديث إلى أحدث إصدار من V-Media Pro للحصول على أفضل أداء وأمان.</string>
     <string name="pro_sync_refresh">تحديث الحالة</string>
+    <string name="pro_manage_subscription">إدارة الاشتراك</string>
+    <string name="pro_cycle_annual">سنوي · أفضل توفير</string>
+    <string name="pro_cycle_monthly">شهري</string>
+    <string name="pro_active_plan_badge">باقتك الحالية</string>
+    <string name="pro_expires_on">صالحة حتى: %1$s</string>
+    <string name="pro_offline_grace_badge">وضع دون إنترنت</string>
+    <string name="pro_source_play">دفع Google Play</string>
+    <string name="pro_source_server">اشتراك موثق من الخادم</string>
+    <string name="pro_source_license">ترخيص موقّع</string>
+    <string name="pro_source_vip">بطاقة VIP</string>
+    <string name="pro_synced_toast">تمت مزامنة حالة الاشتراك بأمان.</string>
+    <string name="pro_verification_failed_safe">تعذر تأكيد عملية الدفع حالياً، يرجى المحاولة بعد قليل.</string>
+    <string name="pro_subscription_inactive_safe">انتهت صلاحية الاشتراك أو لم يعد نشطاً.</string>
 </resources>

@@ -223,6 +223,42 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
       )}
 
       {/* Search & Filter Bar */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+        {[
+          { key: "ALL", label: "الإجمالي", count: subscriptions.length, cls: "bg-slate-900/70 border-slate-800 text-slate-200" },
+          {
+            key: "ACTIVE",
+            label: "النشطة",
+            count: subscriptions.filter((s) => s.status === "ACTIVE" || s.status === "TRIALING").length,
+            cls: "bg-emerald-500/10 border-emerald-400/25 text-emerald-200",
+          },
+          {
+            key: "CANCELED",
+            label: "ملغي التجديد",
+            count: subscriptions.filter((s) => s.status === "CANCELED").length,
+            cls: "bg-amber-500/10 border-amber-400/25 text-amber-200",
+          },
+          {
+            key: "REVOKED",
+            label: "الموقوفة / المستردة",
+            count: subscriptions.filter((s) => s.status === "REVOKED" || s.status === "REFUNDED").length,
+            cls: "bg-rose-500/10 border-rose-400/25 text-rose-200",
+          },
+        ].map((pill) => (
+          <button
+            key={pill.key}
+            type="button"
+            onClick={() => setStatusFilter(pill.key)}
+            className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between transition cursor-pointer ${
+              statusFilter === pill.key ? "ring-1 ring-indigo-400/60 " + pill.cls : pill.cls
+            }`}
+          >
+            <span>{pill.label}</span>
+            <span className="font-mono font-bold tabular-nums">{pill.count}</span>
+          </button>
+        ))}
+      </div>
+
       <div className="flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-[220px]">
           <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />

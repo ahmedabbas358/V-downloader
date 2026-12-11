@@ -321,7 +321,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
     ) {
         CinematicAmbientBackdrop(modifier = Modifier.fillMaxSize()) {
             CompositionLocalProvider(
-                LocalBottomNavBarPadding provides if (hasBottomNavSpace) 88.dp else 0.dp
+                LocalBottomNavBarPadding provides if (hasBottomNavSpace) 84.dp else 0.dp
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     BackHandler(enabled = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open) {

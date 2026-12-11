@@ -43,7 +43,7 @@ fun SelectionGroupRow(
     modifier: Modifier = Modifier,
     content: @Composable SelectionGroupScope.() -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.selectableGroup()) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier.selectableGroup()) {
         val scope = remember { SelectionGroupScope(this) }
         content.invoke(scope)
     }
@@ -60,7 +60,7 @@ fun SelectionGroupScope.SelectionGroupItem(
     shape: Shape = SelectionGroupDefaults.shape(selected),
     colors: SelectionGroupItemColors = SelectionGroupDefaults.colors(),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
-    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
     val containerColor by animateColorAsState(colors.containerColor(enabled, selected))
@@ -77,7 +77,7 @@ fun SelectionGroupScope.SelectionGroupItem(
         interactionSource = interactionSource,
     ) {
         Row(
-            modifier = Modifier.heightIn(min = 32.dp).widthIn(min = 56.dp).padding(contentPadding),
+            modifier = Modifier.heightIn(min = 30.dp).widthIn(min = 48.dp).padding(contentPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
