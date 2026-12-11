@@ -69,6 +69,12 @@ data class RemoteTierLimitsConfig(
         }
 }
 
+@Serializable
+data class RemoteApiEndpointsConfig(
+    val primaryUrl: String = "",
+    val mirrorUrls: List<String> = emptyList(),
+)
+
 /**
  * Remote control policy delivered by V-Downloader Admin Control Panel.
  *
@@ -89,10 +95,15 @@ data class RemoteControlPolicy(
     val directPaymentsEnabled: Boolean = false,
     val globalFreeMode: Boolean = true,
     val offlineGraceHours: Int = 72,
+    val maintenanceMode: Boolean = false,
+    val maintenanceMessageAr: String = "",
+    val maintenanceMessageEn: String = "",
+    val minRequiredVersionCode: Int = 0,
     val noticeMessageAr: String = "",
     val noticeMessageEn: String = "",
     val featureGates: Map<String, Boolean> = emptyMap(),
     val tierLimits: RemoteTierLimitsConfig = RemoteTierLimitsConfig(),
+    val apiEndpoints: RemoteApiEndpointsConfig = RemoteApiEndpointsConfig(),
 ) {
     /**
      * Hard Google Play Payments Policy invariant:
@@ -128,11 +139,24 @@ data class RemoteRevocationPayload(
 )
 
 @Serializable
+data class RemoteSubscriptionGrantPayload(
+    val subscriptionId: String = "",
+    val productId: String = "",
+    val provider: String = "",
+    val status: String = "",
+    val expiresAtMs: Long? = null,
+    val signedLicenseKey: String = "",
+    val updatedAtMs: Long = 0L,
+)
+
+@Serializable
 data class ClientSyncPayload(
     val policy: RemoteControlPolicy = RemoteControlPolicy.DEFAULT_CLOSED,
     val serverTimeMs: Long = 0L,
     val vipGrant: RemoteVipGrantPayload? = null,
+    val subscriptionGrant: RemoteSubscriptionGrantPayload? = null,
     val revoked: RemoteRevocationPayload? = null,
+    val apiEndpoints: RemoteApiEndpointsConfig? = null,
 )
 
 @Serializable
@@ -149,7 +173,9 @@ internal data class ClientSyncWireResponse(
     val policy: RemoteControlPolicy = RemoteControlPolicy.DEFAULT_CLOSED,
     val serverTimeMs: Long = 0L,
     val vipGrant: RemoteVipGrantPayload? = null,
+    val subscriptionGrant: RemoteSubscriptionGrantPayload? = null,
     val revoked: RemoteRevocationPayload? = null,
+    val apiEndpoints: RemoteApiEndpointsConfig? = null,
     val signedEnvelope: String = "",
 )
 
@@ -238,20 +264,73 @@ class EncryptedPolicyVault(
 }
 
 /**
- * HTTPS client synchronizing signed Remote Control Policy, VIP Free Grants, and Revocations
- * from the V-Downloader Admin Control Panel.
+ * Resolves ordered HTTPS failover endpoints across live signed policy mirrors, sticky healthy nodes,
+ * and build-time primary/backup defaults so host migrations are invisible to end users.
+ */
+object EndpointFailoverResolver {
+    fun toBaseOrigin(endpointOrUrl: String): String {
+        val clean = endpointOrUrl.trim().trimEnd('/')
+        if (!clean.startsWith("https://", ignoreCase = true)) return ""
+        return when {
+            clean.endsWith("/api/v1/client/verify") -> clean.removeSuffix("/api/v1/client/verify")
+            clean.endsWith("/api/v1/client/sync") -> clean.removeSuffix("/api/v1/client/sync")
+            clean.endsWith("/api/v1/client/checkout") -> clean.removeSuffix("/api/v1/client/checkout")
+            else -> clean
+        }
+    }
+
+    fun toVerifyEndpoint(endpointOrOrigin: String): String {
+        val origin = toBaseOrigin(endpointOrOrigin)
+        return if (origin.isBlank()) "" else "$origin/api/v1/client/verify"
+    }
+
+    fun toSyncEndpoint(endpointOrOrigin: String): String {
+        val origin = toBaseOrigin(endpointOrOrigin)
+        return if (origin.isBlank()) "" else "$origin/api/v1/client/sync"
+    }
+
+    fun toCheckoutEndpoint(endpointOrOrigin: String): String {
+        val origin = toBaseOrigin(endpointOrOrigin)
+        return if (origin.isBlank()) "" else "$origin/api/v1/client/checkout"
+    }
+
+    fun resolveOrderedVerifyEndpoints(
+        primaryVerifyEndpoint: String,
+        backupEndpointsCsv: String = "",
+        remoteApiEndpoints: RemoteApiEndpointsConfig? = null,
+        stickyHealthyBaseUrl: String? = null,
+    ): List<String> {
+        val ordered = LinkedHashSet<String>()
+        stickyHealthyBaseUrl?.let { toVerifyEndpoint(it) }?.takeIf { it.isNotBlank() }?.let(ordered::add)
+        remoteApiEndpoints?.primaryUrl?.let { toVerifyEndpoint(it) }?.takeIf { it.isNotBlank() }?.let(ordered::add)
+        remoteApiEndpoints?.mirrorUrls?.forEach { url ->
+            toVerifyEndpoint(url).takeIf { it.isNotBlank() }?.let(ordered::add)
+        }
+        toVerifyEndpoint(primaryVerifyEndpoint).takeIf { it.isNotBlank() }?.let(ordered::add)
+        backupEndpointsCsv
+            .split(',', ';', '\n')
+            .map { toVerifyEndpoint(it) }
+            .filter { it.isNotBlank() }
+            .forEach(ordered::add)
+        return ordered.toList()
+    }
+}
+
+/**
+ * HTTPS client synchronizing signed Remote Control Policy, VIP/Paid Grants, and Revocations
+ * with automatic silent failover across configured host mirrors.
  */
 class RemoteControlClient(
-    verifyEndpointUrl: String,
+    private val verifyEndpointUrl: String,
     private val publicKeySpkiBase64: String,
     private val httpClient: OkHttpClient = defaultHttpClient,
+    private val endpointsProvider: () -> List<String> = { listOf(verifyEndpointUrl) },
+    private val onHealthyBaseUrlSelected: (String) -> Unit = {},
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
-
-    private val syncUrl: String = deriveSyncEndpoint(verifyEndpointUrl)
 
     suspend fun sync(
         installIdHash: String,
@@ -259,62 +338,70 @@ class RemoteControlClient(
         binding: IntegrityBinding,
         appVersionCode: Int,
     ): ClientSyncPayload? = withContext(Dispatchers.IO) {
-        if (syncUrl.isBlank()) return@withContext null
-        runCatching {
-            val reqPayload =
-                ClientSyncRequest(
-                    installIdHash = installIdHash,
-                    channel = channel.name,
-                    packageName = binding.packageName,
-                    signingCertSha256 = binding.signingCertSha256,
-                    appVersionCode = appVersionCode,
-                )
-            val body =
-                json.encodeToString(reqPayload)
-                    .toRequestBody("application/json; charset=utf-8".toMediaType())
-            val request =
-                Request.Builder()
-                    .url(syncUrl)
-                    .post(body)
-                    .header("Accept", "application/json")
-                    .build()
+        val candidateVerifyUrls = endpointsProvider().ifEmpty { listOf(verifyEndpointUrl) }
+        val reqPayload =
+            ClientSyncRequest(
+                installIdHash = installIdHash,
+                channel = channel.name,
+                packageName = binding.packageName,
+                signingCertSha256 = binding.signingCertSha256,
+                appVersionCode = appVersionCode,
+            )
+        val encodedBody = json.encodeToString(reqPayload)
 
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
-                val raw = response.body?.string().orEmpty()
-                if (raw.isBlank()) return@withContext null
-                val wire = json.decodeFromString<ClientSyncWireResponse>(raw)
+        for (candidate in candidateVerifyUrls) {
+            val syncUrl = deriveSyncEndpoint(candidate)
+            if (syncUrl.isBlank()) continue
+            val result =
+                runCatching {
+                    val body =
+                        encodedBody.toRequestBody("application/json; charset=utf-8".toMediaType())
+                    val request =
+                        Request.Builder()
+                            .url(syncUrl)
+                            .post(body)
+                            .header("Accept", "application/json")
+                            .build()
 
-                if (publicKeySpkiBase64.isNotBlank()) {
-                    val verified =
-                        RemotePolicyEnvelopeVerifier.verifyEnvelope(
-                            envelope = wire.signedEnvelope,
-                            publicKeySpkiBase64 = publicKeySpkiBase64,
-                        ) ?: return@withContext null
-                    verified.copy(policy = verified.policy.sanitizeForChannel(channel))
-                } else {
-                    ClientSyncPayload(
-                        policy = wire.policy.sanitizeForChannel(channel),
-                        serverTimeMs = wire.serverTimeMs,
-                        vipGrant = wire.vipGrant,
-                        revoked = wire.revoked,
-                    )
-                }
+                    httpClient.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) return@use null
+                        val raw = response.body?.string().orEmpty()
+                        if (raw.isBlank()) return@use null
+                        val wire = json.decodeFromString<ClientSyncWireResponse>(raw)
+
+                        if (publicKeySpkiBase64.isNotBlank()) {
+                            val verified =
+                                RemotePolicyEnvelopeVerifier.verifyEnvelope(
+                                    envelope = wire.signedEnvelope,
+                                    publicKeySpkiBase64 = publicKeySpkiBase64,
+                                ) ?: return@use null
+                            if (verified.serverTimeMs <= 0L) return@use null
+                            verified.copy(policy = verified.policy.sanitizeForChannel(channel))
+                        } else {
+                            ClientSyncPayload(
+                                policy = wire.policy.sanitizeForChannel(channel),
+                                serverTimeMs = wire.serverTimeMs,
+                                vipGrant = wire.vipGrant,
+                                subscriptionGrant = wire.subscriptionGrant,
+                                revoked = wire.revoked,
+                                apiEndpoints = wire.apiEndpoints,
+                            )
+                        }
+                    }
+                }.getOrNull()
+
+            if (result != null) {
+                val healthyBase = EndpointFailoverResolver.toBaseOrigin(syncUrl)
+                if (healthyBase.isNotBlank()) onHealthyBaseUrlSelected(healthyBase)
+                return@withContext result
             }
-        }.getOrNull()
+        }
+        null
     }
 
     companion object {
-        internal fun deriveSyncEndpoint(verifyEndpointUrl: String): String {
-            val clean = verifyEndpointUrl.trim().trimEnd('/')
-            if (clean.isBlank() || !clean.startsWith("https://", ignoreCase = true)) return ""
-            return when {
-                clean.endsWith("/api/v1/client/verify") ->
-                    clean.removeSuffix("/verify") + "/sync"
-                clean.endsWith("/api/v1/client/sync") -> clean
-                else -> "$clean/api/v1/client/sync"
-            }
-        }
+        internal fun deriveSyncEndpoint(verifyEndpointUrl: String): String =
+            EndpointFailoverResolver.toSyncEndpoint(verifyEndpointUrl)
 
         private val defaultHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()

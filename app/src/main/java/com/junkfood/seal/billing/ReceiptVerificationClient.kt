@@ -46,13 +46,14 @@ sealed interface ReceiptVerificationOutcome {
 }
 
 /**
- * Pluggable HTTPS server-side receipt verification client.
- * Connects to a serverless verifier (Cloudflare Worker / Vercel / Cloud Run)
- * backed by Google Play Developer API (`subscriptionsv2.get` / `products.get`) & RTDN.
+ * Pluggable HTTPS server-side receipt verification client with seamless mirror failover
+ * and zero-leak error sanitization.
  */
 class ReceiptVerificationClient(
     private val endpointUrl: String,
     private val httpClient: OkHttpClient = defaultHttpClient,
+    private val endpointsProvider: () -> List<String> = { listOf(endpointUrl) },
+    private val onHealthyBaseUrlSelected: (String) -> Unit = {},
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -61,48 +62,80 @@ class ReceiptVerificationClient(
 
     suspend fun verifyPurchase(payload: ReceiptVerificationRequest): ReceiptVerificationOutcome =
         withContext(Dispatchers.IO) {
-            if (endpointUrl.isBlank() || !endpointUrl.startsWith("https://", ignoreCase = true)) {
+            val candidates =
+                endpointsProvider()
+                    .map { EndpointFailoverResolver.toVerifyEndpoint(it) }
+                    .filter { it.isNotBlank() }
+                    .ifEmpty {
+                        listOf(EndpointFailoverResolver.toVerifyEndpoint(endpointUrl)).filter {
+                            it.isNotBlank()
+                        }
+                    }
+            if (candidates.isEmpty()) {
                 return@withContext ReceiptVerificationOutcome.EndpointNotConfigured
             }
-            runCatching {
-                val body =
-                    json.encodeToString(payload)
-                        .toRequestBody("application/json; charset=utf-8".toMediaType())
-                val request =
-                    Request.Builder()
-                        .url(endpointUrl)
-                        .post(body)
-                        .header("Accept", "application/json")
-                        .build()
 
-                httpClient.newCall(request).execute().use { response ->
-                    val raw = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        if (response.code in listOf(401, 403, 410)) {
-                            return@withContext ReceiptVerificationOutcome.RejectedByServer(
-                                "Server rejected purchase (HTTP ${response.code})"
+            val encodedBody = json.encodeToString(payload)
+            var lastNetworkError: ReceiptVerificationOutcome.NetworkUnavailable? = null
+
+            for (targetUrl in candidates) {
+                val outcome =
+                    runCatching {
+                        val body =
+                            encodedBody.toRequestBody(
+                                "application/json; charset=utf-8".toMediaType()
                             )
+                        val request =
+                            Request.Builder()
+                                .url(targetUrl)
+                                .post(body)
+                                .header("Accept", "application/json")
+                                .build()
+
+                        httpClient.newCall(request).execute().use { response ->
+                            val raw = response.body?.string().orEmpty()
+                            if (!response.isSuccessful) {
+                                if (response.code in listOf(401, 403, 410)) {
+                                    return@use ReceiptVerificationOutcome.RejectedByServer(
+                                        "Purchase could not be confirmed"
+                                    )
+                                }
+                                return@use ReceiptVerificationOutcome.NetworkUnavailable(
+                                    "Verification service is temporarily unavailable"
+                                )
+                            }
+                            val parsed = json.decodeFromString<ReceiptVerificationResponse>(raw)
+                            val healthyBase = EndpointFailoverResolver.toBaseOrigin(targetUrl)
+                            if (healthyBase.isNotBlank()) onHealthyBaseUrlSelected(healthyBase)
+                            if (parsed.verified) {
+                                ReceiptVerificationOutcome.VerifiedByServer(
+                                    productId = parsed.productId.ifBlank { payload.productId },
+                                    isLifetime = parsed.isLifetime,
+                                    expiresAtMs = parsed.expiresAtMs,
+                                )
+                            } else {
+                                ReceiptVerificationOutcome.RejectedByServer(
+                                    BillingErrorSanitizer.sanitizeRevokedReason(parsed.revokedReason)
+                                )
+                            }
                         }
-                        return@withContext ReceiptVerificationOutcome.NetworkUnavailable(
-                            "Verification server HTTP ${response.code}"
+                    }.getOrElse {
+                        ReceiptVerificationOutcome.NetworkUnavailable(
+                            "Unable to reach verification service right now"
                         )
                     }
-                    val parsed = json.decodeFromString<ReceiptVerificationResponse>(raw)
-                    if (parsed.verified) {
-                        ReceiptVerificationOutcome.VerifiedByServer(
-                            productId = parsed.productId.ifBlank { payload.productId },
-                            isLifetime = parsed.isLifetime,
-                            expiresAtMs = parsed.expiresAtMs,
-                        )
-                    } else {
-                        ReceiptVerificationOutcome.RejectedByServer(
-                            parsed.revokedReason ?: "Purchase not valid on server"
-                        )
-                    }
+
+                when (outcome) {
+                    is ReceiptVerificationOutcome.VerifiedByServer,
+                    is ReceiptVerificationOutcome.RejectedByServer -> return@withContext outcome
+                    is ReceiptVerificationOutcome.NetworkUnavailable -> lastNetworkError = outcome
+                    ReceiptVerificationOutcome.EndpointNotConfigured -> Unit
                 }
-            }.getOrElse { err ->
-                ReceiptVerificationOutcome.NetworkUnavailable(err.message ?: "Network error")
             }
+            lastNetworkError
+                ?: ReceiptVerificationOutcome.NetworkUnavailable(
+                    "Unable to reach verification service right now"
+                )
         }
 
     companion object {

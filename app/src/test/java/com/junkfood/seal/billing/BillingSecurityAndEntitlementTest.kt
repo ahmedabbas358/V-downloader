@@ -570,4 +570,114 @@ class BillingSecurityAndEntitlementTest {
         assertTrue("Next UTC day legitimately resets Free daily quota", day2Decision is DailyQuotaEngine.QuotaDecision.Allowed)
         assertEquals(1, day2Snap.downloadsUsed)
     }
+
+    @Test
+    fun billingErrorSanitizer_stripsUrlsHostnamesHttpCodesAndInternalSecrets() {
+        val leaked =
+            "HTTP 503 failed at https://v-downloader-admin.vercel.app/api/v1/client/verify due to Google Service Account JSON Blob ETag timeout (10.0.0.5)"
+        val cleaned =
+            BillingErrorSanitizer.sanitizeUserMessage(
+                leaked,
+                "Service temporarily unavailable",
+            )
+        assertFalse("URL must be scrubbed", cleaned.contains("https://"))
+        assertFalse("Domain must be scrubbed", cleaned.contains("vercel.app"))
+        assertFalse("HTTP status code must be scrubbed", cleaned.contains("503"))
+        assertFalse("Internal IP must be scrubbed", cleaned.contains("10.0.0.5"))
+        assertFalse(
+            "Internal infra keywords must be scrubbed",
+            Regex("service account|blob|etag|timeout", RegexOption.IGNORE_CASE).containsMatchIn(cleaned),
+        )
+
+        val fallback =
+            BillingErrorSanitizer.sanitizeUserMessage(
+                "https://secret.railway.app HTTP 500",
+                "Verification unavailable",
+            )
+        assertEquals("Verification unavailable", fallback)
+        assertFalse(BillingErrorSanitizer.mapPlayBillingError(3).contains("debug", ignoreCase = true))
+    }
+
+    @Test
+    fun endpointFailoverResolver_ordersStickyRemoteMirrorsAndDeduplicatesCleanly() {
+        val endpoints =
+            EndpointFailoverResolver.resolveOrderedVerifyEndpoints(
+                primaryVerifyEndpoint = "https://primary.vercel.app/api/v1/client/verify",
+                backupEndpointsCsv = "http://insecure.example.com, https://backup-static.fly.dev",
+                remoteApiEndpoints =
+                    RemoteApiEndpointsConfig(
+                        primaryUrl = "https://migrated.up.railway.app",
+                        mirrorUrls =
+                            listOf(
+                                "https://standby.onrender.com",
+                                "http://127.0.0.1:3000",
+                            ),
+                    ),
+                stickyHealthyBaseUrl = "https://standby.onrender.com",
+            )
+
+        assertEquals(
+            listOf(
+                "https://standby.onrender.com/api/v1/client/verify",
+                "https://migrated.up.railway.app/api/v1/client/verify",
+                "https://primary.vercel.app/api/v1/client/verify",
+                "https://backup-static.fly.dev/api/v1/client/verify",
+            ),
+            endpoints,
+        )
+    }
+
+    @Test
+    fun remotePolicyEnvelope_verifiesSignedSubscriptionGrantAndMirrorsAcrossRestart() {
+        val kp = generateEcP256KeyPair()
+        val spkiB64 = OfflineLicenseVerifier.encodeBase64Url(kp.public.encoded)
+        val payload =
+            ClientSyncPayload(
+                policy =
+                    RemoteControlPolicy(
+                        policyVersion = 42L,
+                        updatedAtMs = 1_796_900_000_000L,
+                        monetizationEnabled = true,
+                        directPaymentsEnabled = true,
+                        maintenanceMode = true,
+                        minRequiredVersionCode = 30680,
+                        apiEndpoints =
+                            RemoteApiEndpointsConfig(
+                                primaryUrl = "https://v2.example.com",
+                                mirrorUrls = listOf("https://mirror.example.com"),
+                            ),
+                    ),
+                serverTimeMs = 1_796_900_000_500L,
+                subscriptionGrant =
+                    RemoteSubscriptionGrantPayload(
+                        subscriptionId = "sub_ls_001",
+                        productId = ProProductId.PRO_YEARLY,
+                        provider = "LEMON_SQUEEZY",
+                        status = "ACTIVE",
+                        expiresAtMs = 1_830_000_000_000L,
+                    ),
+            )
+
+        val payloadB64 =
+            OfflineLicenseVerifier.encodeBase64Url(json.encodeToString(payload).toByteArray(Charsets.UTF_8))
+        val signingInput = "VDLP1.$payloadB64"
+        val signer = Signature.getInstance("SHA256withECDSA")
+        signer.initSign(kp.private)
+        signer.update(signingInput.toByteArray(Charsets.UTF_8))
+        val sigB64 = OfflineLicenseVerifier.encodeBase64Url(signer.sign())
+        val envelope = "$signingInput.$sigB64"
+
+        val verified = RemotePolicyEnvelopeVerifier.verifyEnvelope(envelope, spkiB64)
+        assertNotNull("Valid VDLP1 envelope must verify cleanly", verified)
+        assertEquals(42L, verified!!.policy.policyVersion)
+        assertEquals("sub_ls_001", verified.subscriptionGrant?.subscriptionId)
+        assertEquals("https://v2.example.com", verified.policy.apiEndpoints.primaryUrl)
+        assertFalse(
+            "PLAY channel invariant must strip directPaymentsEnabled even if signed true",
+            verified.policy.sanitizeForChannel(BillingChannel.PLAY).directPaymentsEnabled,
+        )
+
+        val tampered = envelope.replaceRange(10, 12, if (envelope.substring(10, 12) == "AA") "BB" else "AA")
+        assertNull("Tampered VDLP1 envelope must be rejected", RemotePolicyEnvelopeVerifier.verifyEnvelope(tampered, spkiB64))
+    }
 }

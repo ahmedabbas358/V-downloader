@@ -109,6 +109,21 @@ export interface TierLimitsConfig {
   proMaxConcurrency: number;
 }
 
+export interface ApiEndpointsConfig {
+  primaryUrl: string;
+  mirrorUrls: string[];
+}
+
+export interface RemoteSubscriptionGrantPayload {
+  subscriptionId: string;
+  productId: ProProductId;
+  provider: PaymentProviderId;
+  status: SubscriptionStatus;
+  expiresAtMs: number | null;
+  signedLicenseKey: string;
+  updatedAtMs: number;
+}
+
 /**
  * Master remote control policy synchronized to V-Downloader Android clients.
  * DEFAULT = CLOSED & FREE to guarantee smooth, zero-friction Google Play review & publishing!
@@ -129,6 +144,13 @@ export interface RemoteControlPolicy {
   globalFreeMode: boolean;
   /** Offline verification grace window in hours (default 72h) */
   offlineGraceHours: number;
+  /** Optional emergency/planned maintenance switch controlled from server */
+  maintenanceMode: boolean;
+  /** Bilingual maintenance message shown when maintenanceMode is enabled */
+  maintenanceMessageAr: string;
+  maintenanceMessageEn: string;
+  /** Minimum recommended/required Android versionCode (0 = no restriction) */
+  minRequiredVersionCode: number;
   /** Optional banner message shown to users when non-empty */
   noticeMessageAr: string;
   noticeMessageEn: string;
@@ -136,6 +158,8 @@ export interface RemoteControlPolicy {
   featureGates: Record<ProFeature, boolean>;
   tierLimits: TierLimitsConfig;
   pricingDisplay: PricingDisplayConfig;
+  /** Signed primary & standby endpoints pushed to Android clients for zero-downtime host migration */
+  apiEndpoints: ApiEndpointsConfig;
 }
 
 export const DEFAULT_TIER_LIMITS_CONFIG: TierLimitsConfig = {
@@ -167,6 +191,10 @@ export const DEFAULT_REMOTE_CONTROL_POLICY: RemoteControlPolicy = {
   directPaymentsEnabled: false,
   globalFreeMode: true,
   offlineGraceHours: 72,
+  maintenanceMode: false,
+  maintenanceMessageAr: "",
+  maintenanceMessageEn: "",
+  minRequiredVersionCode: 0,
   noticeMessageAr: "",
   noticeMessageEn: "",
   featureGates: {
@@ -186,6 +214,10 @@ export const DEFAULT_REMOTE_CONTROL_POLICY: RemoteControlPolicy = {
     proMonthlyUsd: "$2.99",
     proYearlyUsd: "$19.99",
     trialDays: 7,
+  },
+  apiEndpoints: {
+    primaryUrl: "",
+    mirrorUrls: [],
   },
 };
 
@@ -252,6 +284,8 @@ export interface StripeProviderConfig {
   publishableKey: string;
   secretKeyEnc: string;
   webhookSecretEnc: string;
+  plusMonthlyPriceId?: string;
+  plusYearlyPriceId?: string;
   monthlyPriceId: string;
   yearlyPriceId: string;
   lifetimePriceId: string;
@@ -264,6 +298,8 @@ export interface LemonSqueezyProviderConfig {
   storeId: string;
   apiKeyEnc: string;
   webhookSecretEnc: string;
+  plusMonthlyVariantId?: string;
+  plusYearlyVariantId?: string;
   monthlyVariantId: string;
   yearlyVariantId: string;
   lifetimeVariantId: string;
@@ -276,6 +312,11 @@ export interface PaddleProviderConfig {
   vendorId: string;
   apiKeyEnc: string;
   webhookSecretEnc: string;
+  checkoutBaseUrl?: string;
+  plusMonthlyPriceId?: string;
+  plusYearlyPriceId?: string;
+  monthlyPriceId?: string;
+  yearlyPriceId?: string;
   updatedAtMs: number;
 }
 
@@ -419,11 +460,24 @@ export interface ClientSyncResponsePayload {
     allowedFeatures: ProFeature[];
     label: string;
   } | null;
+  subscriptionGrant?: RemoteSubscriptionGrantPayload | null;
   revoked: {
     isRevoked: boolean;
     reason: string;
     revokedAtMs: number;
   } | null;
+  apiEndpoints?: ApiEndpointsConfig;
+}
+
+export interface VaultSnapshot {
+  policy: RemoteControlPolicy;
+  providers: PaymentProvidersVault;
+  platformHosting: PlatformHostingConfig;
+  security: AdminSecurityState;
+  subscriptions: SubscriptionRecord[];
+  comps: FreeCompGrant[];
+  manualPayments: ManualPaymentRequest[];
+  auditLogs: AuditLogEntry[];
 }
 
 export type HostingProviderId =

@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { clientOpaqueJsonError, sanitizeClientErrorText } from "@/lib/clientErrors";
 import { signRemoteEnvelope } from "@/lib/crypto";
 import { checkRateLimit, extractClientIp } from "@/lib/rateLimit";
-import { getClientSyncBundle } from "@/lib/store";
+import { getClientSyncBundle, recordAuditEvent } from "@/lib/store";
 import type { ClientSyncResponsePayload } from "@/lib/types";
 
 const ClientSyncSchema = z.object({
@@ -28,20 +29,36 @@ export async function POST(request: Request) {
   const ip = extractClientIp(request.headers);
   const rl = checkRateLimit(`client-sync:${ip}`, 120, 60_000);
   if (!rl.allowed) {
-    return NextResponse.json({ error: "Too many sync requests" }, { status: 429 });
+    return clientOpaqueJsonError(429, "RATE_LIMITED");
   }
 
   const parsed = ClientSyncSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid sync payload" }, { status: 400 });
+    return clientOpaqueJsonError(400, "BAD_REQUEST");
   }
 
   const expectedPkg = process.env.VDL_PACKAGE_NAME || "com.vdownloader.app";
   if (parsed.data.packageName !== expectedPkg) {
-    return NextResponse.json({ error: "Package mismatch" }, { status: 403 });
+    await recordAuditEvent({
+      actor: "client-sync",
+      ipAddress: ip,
+      action: "SYNC_PACKAGE_REJECTED",
+      targetType: "client",
+      targetId: parsed.data.installIdHash?.slice(0, 12) || "unknown",
+      summary: `رفض مزامنة بسبب اختلاف الحزمة (${parsed.data.packageName})`,
+    });
+    return clientOpaqueJsonError(403, "CLIENT_REJECTED");
   }
   if (!isAllowedSigningCert(parsed.data.signingCertSha256)) {
-    return NextResponse.json({ error: "APK signing certificate rejected" }, { status: 403 });
+    await recordAuditEvent({
+      actor: "client-sync",
+      ipAddress: ip,
+      action: "SYNC_CERT_REJECTED",
+      targetType: "client",
+      targetId: parsed.data.installIdHash?.slice(0, 12) || "unknown",
+      summary: "رفض مزامنة بسبب عدم تطابق شهادة التوقيع",
+    });
+    return clientOpaqueJsonError(403, "CLIENT_REJECTED");
   }
 
   const { policy: rawPolicy, entitlement } = await getClientSyncBundle(
@@ -68,13 +85,18 @@ export async function POST(request: Request) {
           label: entitlement.vipGrant.recipientName,
         }
       : null,
+    subscriptionGrant: entitlement.subscriptionGrant ?? null,
     revoked: entitlement.revokedRecord
       ? {
           isRevoked: true,
-          reason: entitlement.revokedRecord.reason,
+          reason: sanitizeClientErrorText(
+            entitlement.revokedRecord.reason,
+            "Subscription is no longer active"
+          ),
           revokedAtMs: entitlement.revokedRecord.revokedAtMs,
         }
       : null,
+    apiEndpoints: effectivePolicy.apiEndpoints,
   };
 
   const signed = signRemoteEnvelope(payload);

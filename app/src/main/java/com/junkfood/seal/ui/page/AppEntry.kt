@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -607,6 +610,56 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                     com.junkfood.seal.util.ToastUtil.makeToast(R.string.support_device_id_copied)
                 },
                 onRetry = openProUpgrade,
+            )
+        }
+
+        val isArabicUi = java.util.Locale.getDefault().language.startsWith("ar", ignoreCase = true)
+        if (remotePolicy.maintenanceMode) {
+            val maintMsg =
+                (if (isArabicUi) remotePolicy.maintenanceMessageAr.ifBlank { remotePolicy.maintenanceMessageEn }
+                else remotePolicy.maintenanceMessageEn.ifBlank { remotePolicy.maintenanceMessageAr })
+                    .ifBlank { stringResource(R.string.pro_maintenance_banner_default) }
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = {},
+                icon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                title = { Text(stringResource(R.string.pro_maintenance_title)) },
+                text = { Text(maintMsg) },
+                confirmButton = {
+                    androidx.compose.material3.Button(
+                        onClick = { scope.launch { entitlementRepo?.syncRemoteControl() } }
+                    ) {
+                        Text(stringResource(R.string.billing_notice_retry))
+                    }
+                },
+            )
+        } else if (
+            remotePolicy.minRequiredVersionCode > 0 &&
+                com.junkfood.seal.BuildConfig.VERSION_CODE < remotePolicy.minRequiredVersionCode
+        ) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = {},
+                icon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                    )
+                },
+                title = { Text(stringResource(R.string.pro_update_required_title)) },
+                text = { Text(stringResource(R.string.pro_update_required_body)) },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { scope.launch { entitlementRepo?.syncRemoteControl() } }
+                    ) {
+                        Text(stringResource(R.string.pro_sync_refresh))
+                    }
+                },
             )
         }
     }

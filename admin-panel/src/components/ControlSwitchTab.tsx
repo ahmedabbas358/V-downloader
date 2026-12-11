@@ -52,6 +52,10 @@ export function ControlSwitchTab({
   }>(null);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [graceInput, setGraceInput] = useState(String(policy?.offlineGraceHours ?? 72));
+  const [maintenanceMode, setMaintenanceMode] = useState(policy?.maintenanceMode ?? false);
+  const [maintenanceAr, setMaintenanceAr] = useState(policy?.maintenanceMessageAr ?? "");
+  const [maintenanceEn, setMaintenanceEn] = useState(policy?.maintenanceMessageEn ?? "");
+  const [minVersionCode, setMinVersionCode] = useState(String(policy?.minRequiredVersionCode ?? 0));
   const [noticeAr, setNoticeAr] = useState(policy?.noticeMessageAr ?? "");
   const [noticeEn, setNoticeEn] = useState(policy?.noticeMessageEn ?? "");
   const [plusMonthlyUsd, setPlusMonthlyUsd] = useState(policy?.pricingDisplay.plusMonthlyUsd ?? "$1.49");
@@ -63,6 +67,10 @@ export function ControlSwitchTab({
   useEffect(() => {
     if (!policy) return;
     setGraceInput(String(policy.offlineGraceHours));
+    setMaintenanceMode(Boolean(policy.maintenanceMode));
+    setMaintenanceAr(policy.maintenanceMessageAr ?? "");
+    setMaintenanceEn(policy.maintenanceMessageEn ?? "");
+    setMinVersionCode(String(policy.minRequiredVersionCode ?? 0));
     setNoticeAr(policy.noticeMessageAr ?? "");
     setNoticeEn(policy.noticeMessageEn ?? "");
     setPlusMonthlyUsd(policy.pricingDisplay.plusMonthlyUsd);
@@ -656,6 +664,78 @@ export function ControlSwitchTab({
             نشر / تحديث الرسالة داخل التطبيق
           </button>
         </div>
+      </div>
+
+      {/* App Lifecycle & Emergency Remote Control */}
+      <div className="glass-card rounded-2xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-amber-400" />
+              التحكم الشامل بالتطبيق وإصدار التحديث الإلزامي (App Lifecycle &amp; Maintenance)
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              إدارة وضع الصيانة الطارئة أو فرض حد أدنى لرقم الإصدار عن بُعد وتظهر للعملاء عبر حزم VDLP1 الموقّعة
+            </p>
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-200 cursor-pointer bg-slate-900/70 px-3 py-2 rounded-xl border border-slate-700">
+            <input
+              type="checkbox"
+              checked={maintenanceMode}
+              onChange={(e) => setMaintenanceMode(e.target.checked)}
+              className="rounded border-slate-600"
+            />
+            تفعيل وضع الصيانة
+          </label>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label className="block text-[11px] text-slate-400 mb-1">الحد الأدنى لرقم الإصدار (versionCode · 0 = مفتوح)</label>
+            <input
+              type="number"
+              min={0}
+              value={minVersionCode}
+              onChange={(e) => setMinVersionCode(e.target.value)}
+              className="w-full glass-input rounded-xl px-3 py-2 font-mono text-xs"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-400 mb-1">رسالة الصيانة (العربية)</label>
+            <input
+              maxLength={400}
+              value={maintenanceAr}
+              onChange={(e) => setMaintenanceAr(e.target.value)}
+              placeholder="مثال: جارٍ تحديث الخوادم لتحسين السرعة..."
+              className="w-full glass-input rounded-xl px-3 py-2 text-xs"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-400 mb-1">Maintenance Message (English)</label>
+            <input
+              dir="ltr"
+              maxLength={400}
+              value={maintenanceEn}
+              onChange={(e) => setMaintenanceEn(e.target.value)}
+              placeholder="e.g. Scheduled server upgrade in progress..."
+              className="w-full glass-input rounded-xl px-3 py-2 text-xs"
+            />
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() =>
+            void applyPatch({
+              maintenanceMode,
+              maintenanceMessageAr: maintenanceAr.trim(),
+              maintenanceMessageEn: maintenanceEn.trim(),
+              minRequiredVersionCode: Math.max(0, Math.round(Number(minVersionCode) || 0)),
+            })
+          }
+          className="rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white px-4 py-2 text-xs font-bold cursor-pointer"
+        >
+          حفظ إعدادات دورة حياة التطبيق
+        </button>
       </div>
 
       {/* Per-Feature Granular Gates */}

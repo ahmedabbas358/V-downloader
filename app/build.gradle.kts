@@ -98,6 +98,11 @@ android {
         )
         buildConfigField(
             "String",
+            "ENTITLEMENT_BACKUP_ENDPOINTS",
+            "\"\""
+        )
+        buildConfigField(
+            "String",
             "LICENSE_PUBLIC_KEY_SPKI_B64",
             "\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKtCiflagFiEdfI6XjO/88Yr+nXUs7l59NKcZ5fI2hRRrFWr5x70T9W6anlHSo+qD72I+Dlc48dtQ68aXrHF1rQ==\""
         )

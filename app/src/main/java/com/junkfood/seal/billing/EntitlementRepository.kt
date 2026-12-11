@@ -165,16 +165,54 @@ class EntitlementRepository(
         )
     }
 
+    private val mmkv by lazy { MMKV.defaultMMKV() }
+
+    @Volatile
+    private var stickyHealthyBaseUrl: String = ""
+
+    private fun orderedVerifyEndpoints(): List<String> =
+        EndpointFailoverResolver.resolveOrderedVerifyEndpoints(
+            primaryVerifyEndpoint = BuildConfig.ENTITLEMENT_VERIFY_ENDPOINT,
+            backupEndpointsCsv = BuildConfig.ENTITLEMENT_BACKUP_ENDPOINTS,
+            remoteApiEndpoints = mutableRemotePolicy.value.apiEndpoints,
+            stickyHealthyBaseUrl = stickyHealthyBaseUrl.ifBlank { null },
+        )
+
+    private fun rememberHealthyBaseUrl(baseOrigin: String) {
+        val clean = EndpointFailoverResolver.toBaseOrigin(baseOrigin)
+        if (clean.isBlank() || clean == stickyHealthyBaseUrl) return
+        stickyHealthyBaseUrl = clean
+        runCatching { mmkv.encode(KEY_STICKY_ENDPOINT, clean) }
+    }
+
     private val verificationClient: ReceiptVerificationClient by lazy {
-        ReceiptVerificationClient(endpointUrl = BuildConfig.ENTITLEMENT_VERIFY_ENDPOINT)
+        ReceiptVerificationClient(
+            endpointUrl = BuildConfig.ENTITLEMENT_VERIFY_ENDPOINT,
+            endpointsProvider = ::orderedVerifyEndpoints,
+            onHealthyBaseUrlSelected = ::rememberHealthyBaseUrl,
+        )
     }
 
     private val remoteControlClient: RemoteControlClient by lazy {
         RemoteControlClient(
             verifyEndpointUrl = BuildConfig.ENTITLEMENT_VERIFY_ENDPOINT,
             publicKeySpkiBase64 = BuildConfig.LICENSE_PUBLIC_KEY_SPKI_B64,
+            endpointsProvider = ::orderedVerifyEndpoints,
+            onHealthyBaseUrlSelected = ::rememberHealthyBaseUrl,
         )
     }
+
+    private val directCheckoutClient: DirectCheckoutClient by lazy {
+        DirectCheckoutClient(
+            defaultVerifyEndpointUrl = BuildConfig.ENTITLEMENT_VERIFY_ENDPOINT,
+            endpointsProvider = ::orderedVerifyEndpoints,
+            onHealthyBaseUrlSelected = ::rememberHealthyBaseUrl,
+        )
+    }
+
+    private val mutableDirectMethods = MutableStateFlow<DirectPaymentMethodsInfo?>(null)
+    val directPaymentMethodsFlow: StateFlow<DirectPaymentMethodsInfo?> =
+        mutableDirectMethods.asStateFlow()
 
     private val gateway: BillingGateway by lazy { createChannelGateway() }
 
@@ -222,6 +260,8 @@ class EntitlementRepository(
 
     fun initialize() {
         scope.launch {
+            stickyHealthyBaseUrl =
+                runCatching { mmkv.decodeString(KEY_STICKY_ENDPOINT).orEmpty() }.getOrDefault("")
             restoreCachedPolicy()
             restoreFromEncryptedVault()
             refreshQuotaSnapshot()
@@ -296,21 +336,108 @@ class EntitlementRepository(
                 appVersionCode = BuildConfig.VERSION_CODE,
             ) ?: return
 
-        val sanitizedPolicy = synced.policy.sanitizeForChannel(channel)
+        val incomingMerged =
+            synced.apiEndpoints?.let { ep ->
+                synced.policy.copy(apiEndpoints = ep)
+            } ?: synced.policy
+        val sanitizedPolicy = incomingMerged.sanitizeForChannel(channel)
+
+        val currentCached = mutableRemotePolicy.value
+        if (
+            currentCached.updatedAtMs > 0L &&
+                sanitizedPolicy.policyVersion < currentCached.policyVersion &&
+                sanitizedPolicy.updatedAtMs <= currentCached.updatedAtMs
+        ) {
+            Log.w(
+                TAG,
+                "Ignored stale policy rollback attempt v${sanitizedPolicy.policyVersion} < v${currentCached.policyVersion}",
+            )
+            return
+        }
+
         mutableRemotePolicy.value = sanitizedPolicy
         policyVault.write(sanitizedPolicy, vaultAad).onFailure { th ->
             Log.w(TAG, "Failed writing encrypted policy vault", th)
         }
 
+        if (channel != BillingChannel.PLAY && sanitizedPolicy.directPaymentsEnabled) {
+            mutableDirectMethods.value =
+                directCheckoutClient.fetchOptions(
+                    channel = channel,
+                    packageName = integrityBinding.packageName,
+                    installIdHash = installIdHash,
+                )
+        } else {
+            mutableDirectMethods.value = null
+        }
+
         if (synced.revoked?.isRevoked == true) {
-            handleRevoked(synced.revoked.reason.ifBlank { "Revoked by administrator" })
+            handleRevoked(BillingErrorSanitizer.sanitizeRevokedReason(synced.revoked.reason))
             return
         }
 
+        val nowWall = System.currentTimeMillis()
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val effectiveClockNow = maxOf(nowWall, synced.serverTimeMs)
+
+        // 1. Authoritative paid/trialing subscription synced from server ledger (Stripe / LemonSqueezy / Paddle / Manual / Play)
+        val subGrant = synced.subscriptionGrant
+        if (
+            subGrant != null &&
+                subGrant.subscriptionId.isNotBlank() &&
+                (subGrant.status.equals("ACTIVE", ignoreCase = true) ||
+                    subGrant.status.equals("TRIALING", ignoreCase = true)) &&
+                (subGrant.expiresAtMs == null || subGrant.expiresAtMs > effectiveClockNow)
+        ) {
+            val signedOk =
+                if (
+                    channel != BillingChannel.PLAY &&
+                        subGrant.signedLicenseKey.isNotBlank() &&
+                        BuildConfig.LICENSE_PUBLIC_KEY_SPKI_B64.isNotBlank()
+                ) {
+                    OfflineLicenseVerifier.verify(
+                        licenseToken = subGrant.signedLicenseKey,
+                        publicKeySpkiBase64 = BuildConfig.LICENSE_PUBLIC_KEY_SPKI_B64,
+                        expectedPackageName = integrityBinding.packageName,
+                        nowWallMs = effectiveClockNow,
+                    ) is LicenseVerificationResult.Valid
+                } else {
+                    true
+                }
+
+            if (signedOk) {
+                val targetProduct = subGrant.productId.ifBlank { ProProductId.PRO_YEARLY }
+                val tokenHash =
+                    AppIntegrityVerifier.sha256Hex(
+                        "sub:${subGrant.subscriptionId}".toByteArray(Charsets.UTF_8)
+                    )
+                val prevState = mutableEntitlementState.value
+                val isNewSync =
+                    prevState !is EntitlementState.Pro ||
+                        prevState.productId != targetProduct ||
+                        (prevState.source != EntitlementSource.SERVER_SUBSCRIPTION_SYNC &&
+                            prevState.source != EntitlementSource.PLAY_BILLING_SERVER_VERIFIED)
+                val subRecord =
+                    EntitlementRecord(
+                        productId = targetProduct,
+                        source = EntitlementSource.SERVER_SUBSCRIPTION_SYNC,
+                        isLifetime = subGrant.expiresAtMs == null,
+                        purchaseTokenHash = tokenHash,
+                        orderIdMasked = subGrant.subscriptionId.takeLast(8),
+                        verifiedAtWallMs = nowWall,
+                        verifiedAtElapsedMs = nowElapsed,
+                        expiresAtWallMs = subGrant.expiresAtMs,
+                        packageName = integrityBinding.packageName,
+                        signingCertSha256 = integrityBinding.signingCertSha256,
+                    )
+                persistAndActivate(subRecord, emitNotice = isNewSync)
+                return
+            }
+        }
+
+        // 2. Manual VIP Free Comp Grant
         val vip = synced.vipGrant
-        if (vip != null && vip.active) {
-            val nowWall = System.currentTimeMillis()
-            val nowElapsed = SystemClock.elapsedRealtime()
+        if (vip != null && vip.active && (vip.expiresAtMs == null || vip.expiresAtMs > effectiveClockNow)) {
             val targetProduct =
                 if (vip.tier.equals("PLUS", ignoreCase = true)) ProProductId.PLUS_YEARLY
                 else ProProductId.PRO_YEARLY
@@ -336,16 +463,64 @@ class EntitlementRepository(
                     allowedFeatures = vip.allowedFeatures,
                 )
             persistAndActivate(vipRecord, emitNotice = isNewGrant)
-        } else {
-            val currentState = mutableEntitlementState.value
-            if (
-                currentState is EntitlementState.Pro &&
-                    currentState.source == EntitlementSource.ADMIN_VIP_GRANT
-            ) {
-                vault.clear()
-                mutableEntitlementState.value = EntitlementState.Free
-            }
+            return
         }
+
+        // 3. Fail closed when server has neither active subscription nor active VIP grant
+        val currentState = mutableEntitlementState.value
+        if (
+            currentState is EntitlementState.Pro &&
+                (currentState.source == EntitlementSource.ADMIN_VIP_GRANT ||
+                    currentState.source == EntitlementSource.SERVER_SUBSCRIPTION_SYNC)
+        ) {
+            vault.clear()
+            mutableEntitlementState.value = EntitlementState.Free
+        }
+    }
+
+    suspend fun startDirectInstantCheckout(
+        productId: String,
+        preferredProvider: String = "AUTO",
+    ): DirectCheckoutOutcome {
+        if (channel == BillingChannel.PLAY) {
+            return DirectCheckoutOutcome.Unavailable("Direct checkout is unavailable on Play builds")
+        }
+        val policy = mutableRemotePolicy.value
+        if (!policy.directPaymentsEnabled) {
+            return DirectCheckoutOutcome.Unavailable("Online checkout is currently unavailable")
+        }
+        return directCheckoutClient.createInstantSession(
+            channel = channel,
+            packageName = integrityBinding.packageName,
+            installIdHash = installIdHash,
+            productId = productId,
+            preferredProvider = preferredProvider,
+        )
+    }
+
+    suspend fun submitDirectManualTransfer(
+        productId: String,
+        payerName: String,
+        payerContact: String,
+        methodLabel: String,
+        referenceCode: String,
+    ): DirectCheckoutOutcome {
+        if (channel == BillingChannel.PLAY) {
+            return DirectCheckoutOutcome.Unavailable("Manual checkout is unavailable on Play builds")
+        }
+        if (!mutableRemotePolicy.value.directPaymentsEnabled) {
+            return DirectCheckoutOutcome.Unavailable("Local transfers are currently unavailable")
+        }
+        return directCheckoutClient.submitManualTransfer(
+            channel = channel,
+            packageName = integrityBinding.packageName,
+            installIdHash = installIdHash,
+            productId = productId,
+            payerName = payerName,
+            payerContact = payerContact,
+            methodLabel = methodLabel,
+            referenceCode = referenceCode,
+        )
     }
 
     fun hasAccess(feature: ProFeature): Boolean =
@@ -361,7 +536,7 @@ class EntitlementRepository(
         if (channel == BillingChannel.PLAY && !policy.googlePlayBillingEnabled) {
             val outcome =
                 PurchaseOutcome.Unavailable(
-                    "Google Play Billing is currently closed in Admin Control Panel"
+                    "In-app billing is temporarily unavailable"
                 )
             mutableBillingNotice.value = BillingNoticeEvent.PurchaseUnavailable(outcome.message)
             return outcome
@@ -400,10 +575,22 @@ class EntitlementRepository(
                 mutableBillingNotice.value = BillingNoticeEvent.PurchaseCanceled
             }
             is PurchaseOutcome.Unavailable -> {
-                mutableBillingNotice.value = BillingNoticeEvent.PurchaseUnavailable(outcome.message)
+                mutableBillingNotice.value =
+                    BillingNoticeEvent.PurchaseUnavailable(
+                        BillingErrorSanitizer.sanitizeUserMessage(
+                            outcome.message,
+                            "Payment option is currently unavailable",
+                        )
+                    )
             }
             is PurchaseOutcome.Failed -> {
-                mutableBillingNotice.value = BillingNoticeEvent.PurchaseFailed(outcome.message)
+                mutableBillingNotice.value =
+                    BillingNoticeEvent.PurchaseFailed(
+                        BillingErrorSanitizer.sanitizeUserMessage(
+                            outcome.message,
+                            "Unable to verify purchase",
+                        )
+                    )
             }
         }
     }
@@ -437,7 +624,8 @@ class EntitlementRepository(
         ) {
             Log.w(TAG, "Vault integrity binding mismatch; purging entitlement")
             vault.clear()
-            mutableEntitlementState.value = EntitlementState.Revoked("Integrity binding mismatch")
+            mutableEntitlementState.value =
+                EntitlementState.Revoked("Access verification could not be confirmed on this device")
             return
         }
 
@@ -567,6 +755,7 @@ class EntitlementRepository(
     companion object {
         private const val TAG = "EntitlementRepository"
         private const val KEY_INSTALL_SALT = "entitlement_install_salt_v1"
+        private const val KEY_STICKY_ENDPOINT = "entitlement_sticky_base_v1"
         private const val VAULT_FILE_NAME = "vdl_entitlement_v1.bin"
         private const val POLICY_FILE_NAME = "vdl_remote_policy_v1.bin"
         private const val QUOTA_FILE_NAME = "vdl_daily_quota_v1.bin"

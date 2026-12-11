@@ -77,11 +77,13 @@ class PlayBillingGateway(
                 scope.launch { queryAndSyncPurchases() }
             }
             else -> {
-                val msg = billingResult.debugMessage.ifBlank {
-                    "Google Play Billing error (${billingResult.responseCode})"
-                }
-                Log.w(TAG, "Play Billing update error ${billingResult.responseCode}: $msg")
-                callback.onPurchaseFailed(msg)
+                Log.w(
+                    TAG,
+                    "Play Billing update error ${billingResult.responseCode}: ${billingResult.debugMessage}",
+                )
+                callback.onPurchaseFailed(
+                    BillingErrorSanitizer.mapPlayBillingError(billingResult.responseCode)
+                )
             }
         }
     }
@@ -263,7 +265,10 @@ class PlayBillingGateway(
         return when (result.responseCode) {
             BillingClient.BillingResponseCode.OK -> PurchaseOutcome.Launched
             BillingClient.BillingResponseCode.USER_CANCELED -> PurchaseOutcome.Canceled
-            else -> PurchaseOutcome.Failed(result.debugMessage.ifBlank { "Billing error ${result.responseCode}" })
+            else -> {
+                Log.w(TAG, "Launch billing error ${result.responseCode}: ${result.debugMessage}")
+                PurchaseOutcome.Failed(BillingErrorSanitizer.mapPlayBillingError(result.responseCode))
+            }
         }
     }
 
@@ -297,7 +302,9 @@ class PlayBillingGateway(
 
         when (serverOutcome) {
             is ReceiptVerificationOutcome.RejectedByServer -> {
-                callback.onEntitlementRevoked(serverOutcome.reason)
+                callback.onEntitlementRevoked(
+                    BillingErrorSanitizer.sanitizeRevokedReason(serverOutcome.reason)
+                )
                 return null
             }
             is ReceiptVerificationOutcome.VerifiedByServer -> {
@@ -322,11 +329,10 @@ class PlayBillingGateway(
                     .build()
             val ackResult = billingClient.acknowledgePurchase(ackParams)
             if (ackResult.responseCode != BillingClient.BillingResponseCode.OK) {
-                val errMsg = ackResult.debugMessage.ifBlank {
-                    "Purchase acknowledge failed (${ackResult.responseCode})"
-                }
-                Log.w(TAG, "Acknowledge failed (${ackResult.responseCode}): $errMsg")
-                callback.onPurchaseFailed(errMsg)
+                Log.w(TAG, "Acknowledge failed (${ackResult.responseCode}): ${ackResult.debugMessage}")
+                callback.onPurchaseFailed(
+                    BillingErrorSanitizer.mapPlayBillingError(ackResult.responseCode)
+                )
                 return null
             }
         }

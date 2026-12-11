@@ -1012,4 +1012,17 @@
     <string name="billing_notice_copy_support">Copy Support ID</string>
     <string name="remote_notice_label">Admin Announcement</string>
     <string name="remote_notice_dismiss">Dismiss</string>
+    <string name="pro_cta_instant_pay">Instant Checkout · %1$s</string>
+    <string name="pro_pay_local_transfer">Pay via Local Transfer</string>
+    <string name="pro_local_payer_name">Your full name</string>
+    <string name="pro_local_payer_contact">WhatsApp or Email</string>
+    <string name="pro_local_method">Payment method (e.g. Wallet / Bank)</string>
+    <string name="pro_local_ref_code">Transfer receipt / reference</string>
+    <string name="pro_local_submitted">Transfer submitted. Access unlocks automatically once approved.</string>
+    <string name="pro_checkout_unavailable_toast">Unable to open payment checkout right now.</string>
+    <string name="pro_maintenance_title">Service Maintenance</string>
+    <string name="pro_maintenance_banner_default">Our service is currently undergoing maintenance. Please check back shortly.</string>
+    <string name="pro_update_required_title">Update Recommended</string>
+    <string name="pro_update_required_body">A newer version of V-Media Pro is available with important improvements.</string>
+    <string name="pro_sync_refresh">Refresh Status</string>
 </resources>

@@ -10,8 +10,18 @@ const PolicyPatchSchema = z.object({
   directPaymentsEnabled: z.boolean().optional(),
   globalFreeMode: z.boolean().optional(),
   offlineGraceHours: z.number().int().min(1).max(720).optional(),
+  maintenanceMode: z.boolean().optional(),
+  maintenanceMessageAr: z.string().max(400).optional(),
+  maintenanceMessageEn: z.string().max(400).optional(),
+  minRequiredVersionCode: z.number().int().min(0).max(9999999).optional(),
   noticeMessageAr: z.string().max(400).optional(),
   noticeMessageEn: z.string().max(400).optional(),
+  apiEndpoints: z
+    .object({
+      primaryUrl: z.string().max(300).optional(),
+      mirrorUrls: z.array(z.string().max(300)).max(8).optional(),
+    })
+    .optional(),
   featureGates: z
     .object({
       FULL_HD_1080: z.boolean().optional(),

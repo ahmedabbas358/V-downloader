@@ -24,8 +24,11 @@ export async function GET(request: Request) {
       verifyReceipt: `${origin}/api/v1/client/verify`,
       remotePolicy: `${origin}/api/v1/client/policy`,
       deviceSync: `${origin}/api/v1/client/sync`,
+      directCheckout: `${origin}/api/v1/client/checkout`,
       googlePlayRtdn: `${origin}/api/v1/webhooks/google-play-rtdn`,
       stripeWebhook: `${origin}/api/v1/webhooks/stripe`,
+      lemonSqueezyWebhook: `${origin}/api/v1/webhooks/lemonsqueezy`,
+      paddleWebhook: `${origin}/api/v1/webhooks/paddle`,
     },
     gradleSnippet: [
       `buildConfigField("String", "ENTITLEMENT_VERIFY_ENDPOINT", "\\"${origin}/api/v1/client/verify\\"")`,

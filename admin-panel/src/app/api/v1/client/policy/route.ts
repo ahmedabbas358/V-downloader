@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { clientOpaqueJsonError } from "@/lib/clientErrors";
 import { signRemoteEnvelope } from "@/lib/crypto";
 import { checkRateLimit, extractClientIp } from "@/lib/rateLimit";
 import { getRemoteControlPolicy } from "@/lib/store";
@@ -7,7 +8,7 @@ export async function GET(request: Request) {
   const ip = extractClientIp(request.headers);
   const rl = checkRateLimit(`client-policy:${ip}`, 120, 60_000);
   if (!rl.allowed) {
-    return NextResponse.json({ error: "Rate limited" }, { status: 429 });
+    return clientOpaqueJsonError(429, "RATE_LIMITED");
   }
 
   const url = new URL(request.url);

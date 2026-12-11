@@ -109,7 +109,13 @@ class DirectLicenseBillingGateway(
                 onRecordVerified(record)
                 PurchaseOutcome.Activated(payload.productId)
             }
-            is LicenseVerificationResult.Invalid -> PurchaseOutcome.Failed(verification.reason)
+            is LicenseVerificationResult.Invalid ->
+                PurchaseOutcome.Failed(
+                    BillingErrorSanitizer.sanitizeUserMessage(
+                        verification.reason,
+                        "License key could not be verified",
+                    )
+                )
         }
     }
 

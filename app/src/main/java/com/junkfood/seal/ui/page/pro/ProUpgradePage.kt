@@ -25,8 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.HighQuality
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Payment
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Subtitles
@@ -61,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +73,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.junkfood.seal.R
 import com.junkfood.seal.billing.BillingChannel
 import com.junkfood.seal.billing.BillingProduct
+import com.junkfood.seal.billing.DirectCheckoutOutcome
 import com.junkfood.seal.billing.EntitlementRepository
 import com.junkfood.seal.billing.EntitlementState
 import com.junkfood.seal.billing.PlanTier
@@ -98,18 +102,25 @@ fun ProUpgradePage(
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val entitlementState by entitlementRepository.entitlementStateFlow.collectAsStateWithLifecycle()
     val remotePolicy by entitlementRepository.remotePolicyFlow.collectAsStateWithLifecycle()
     val quotaSnapshot by entitlementRepository.quotaSnapshotFlow.collectAsStateWithLifecycle()
     val currentTier by entitlementRepository.currentTierFlow.collectAsStateWithLifecycle()
     val products by entitlementRepository.productsFlow.collectAsStateWithLifecycle()
+    val directMethods by entitlementRepository.directPaymentMethodsFlow.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { entitlementRepository.refreshQuotaSnapshot() }
 
     var selectedProductId by remember { mutableStateOf(ProProductId.PRO_YEARLY) }
     var showLicenseDialog by remember { mutableStateOf(false) }
     var licenseInput by remember { mutableStateOf("") }
+    var showManualDialog by remember { mutableStateOf(false) }
+    var payerName by remember { mutableStateOf("") }
+    var payerContact by remember { mutableStateOf("") }
+    var transferMethod by remember { mutableStateOf("") }
+    var transferRef by remember { mutableStateOf("") }
     var isBusy by remember { mutableStateOf(false) }
 
     val selectedProduct =
@@ -117,6 +128,7 @@ fun ProUpgradePage(
     val isPro = entitlementState is EntitlementState.Pro
     val isPlayChannel = entitlementRepository.channel == BillingChannel.PLAY
     val isPlayCheckoutClosed = isPlayChannel && !remotePolicy.googlePlayBillingEnabled
+    val isDirectCheckoutOpen = !isPlayChannel && remotePolicy.directPaymentsEnabled
     val displayLimits: TierLimits = remotePolicy.tierLimits.limitsForTier(currentTier)
 
     val benefits = remember {
@@ -333,12 +345,43 @@ fun ProUpgradePage(
                         Button(
                             onClick = {
                                 if (isBusy || isPlayCheckoutClosed) return@Button
+                                val targetId = selectedProduct?.productId ?: ProProductId.PRO_YEARLY
                                 if (!isPlayChannel) {
-                                    showLicenseDialog = true
+                                    if (isDirectCheckoutOpen && directMethods?.hasInstantGateway == true) {
+                                        isBusy = true
+                                        scope.launch {
+                                            when (
+                                                val res =
+                                                    entitlementRepository.startDirectInstantCheckout(
+                                                        productId = targetId
+                                                    )
+                                            ) {
+                                                is DirectCheckoutOutcome.RedirectReady -> {
+                                                    runCatching { uriHandler.openUri(res.checkoutUrl) }
+                                                        .onFailure {
+                                                            ToastUtil.makeToast(R.string.pro_checkout_unavailable_toast)
+                                                        }
+                                                }
+                                                is DirectCheckoutOutcome.Unavailable -> {
+                                                    ToastUtil.makeToast(res.reason)
+                                                }
+                                                is DirectCheckoutOutcome.ManualSubmitted -> Unit
+                                            }
+                                            isBusy = false
+                                        }
+                                    } else if (isDirectCheckoutOpen && directMethods?.manualEnabled == true) {
+                                        if (transferMethod.isBlank()) {
+                                            transferMethod =
+                                                directMethods?.manualMethodsLabel?.takeIf { it.isNotBlank() }
+                                                    ?: "Bank / Wallet"
+                                        }
+                                        showManualDialog = true
+                                    } else {
+                                        showLicenseDialog = true
+                                    }
                                     return@Button
                                 }
                                 val activity = findActivity() ?: return@Button
-                                val targetId = selectedProduct?.productId ?: ProProductId.PRO_YEARLY
                                 isBusy = true
                                 scope.launch {
                                     entitlementRepository.launchPurchase(activity, targetId)
@@ -354,15 +397,43 @@ fun ProUpgradePage(
                             ),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.WorkspacePremium,
+                                imageVector =
+                                    if (!isPlayChannel && isDirectCheckoutOpen && directMethods?.hasInstantGateway == true)
+                                        Icons.Outlined.CreditCard
+                                    else Icons.Rounded.WorkspacePremium,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp),
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = ctaLabel,
+                                text =
+                                    if (!isPlayChannel && isDirectCheckoutOpen && directMethods?.hasInstantGateway == true)
+                                        stringResource(
+                                            R.string.pro_cta_instant_pay,
+                                            selectedProduct?.formattedPrice.orEmpty(),
+                                        )
+                                    else ctaLabel,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             )
+                        }
+
+                        if (!isPlayChannel && isDirectCheckoutOpen && directMethods?.manualEnabled == true) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (transferMethod.isBlank()) {
+                                        transferMethod =
+                                            directMethods?.manualMethodsLabel?.takeIf { it.isNotBlank() }
+                                                ?: "Bank / Wallet"
+                                    }
+                                    showManualDialog = true
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(Icons.Outlined.Payment, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.pro_pay_local_transfer), maxLines = 1)
+                            }
                         }
 
                         Row(
@@ -538,6 +609,102 @@ fun ProUpgradePage(
             },
             dismissButton = {
                 TextButton(onClick = { showLicenseDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (showManualDialog && !isPlayChannel) {
+        val isAr = java.util.Locale.getDefault().language.startsWith("ar", ignoreCase = true)
+        val instructions =
+            if (isAr) directMethods?.manualInstructionsAr?.ifBlank { directMethods?.manualInstructionsEn.orEmpty() }
+            else directMethods?.manualInstructionsEn?.ifBlank { directMethods?.manualInstructionsAr.orEmpty() }
+        AlertDialog(
+            onDismissRequest = { showManualDialog = false },
+            icon = { Icon(Icons.Outlined.Payment, null) },
+            title = { Text(stringResource(R.string.pro_pay_local_transfer)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!instructions.isNullOrBlank()) {
+                        Text(
+                            text = instructions,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedTextField(
+                        value = payerName,
+                        onValueChange = { payerName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.pro_local_payer_name)) },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = payerContact,
+                        onValueChange = { payerContact = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.pro_local_payer_contact)) },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = transferMethod,
+                        onValueChange = { transferMethod = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.pro_local_method)) },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = transferRef,
+                        onValueChange = { transferRef = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.pro_local_ref_code)) },
+                        singleLine = true,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled =
+                        !isBusy &&
+                            payerName.trim().length >= 2 &&
+                            payerContact.trim().length >= 3 &&
+                            transferRef.trim().length >= 2,
+                    onClick = {
+                        val targetId = selectedProduct?.productId ?: ProProductId.PRO_YEARLY
+                        isBusy = true
+                        scope.launch {
+                            when (
+                                val res =
+                                    entitlementRepository.submitDirectManualTransfer(
+                                        productId = targetId,
+                                        payerName = payerName,
+                                        payerContact = payerContact,
+                                        methodLabel = transferMethod.ifBlank { "Transfer" },
+                                        referenceCode = transferRef,
+                                    )
+                            ) {
+                                is DirectCheckoutOutcome.ManualSubmitted -> {
+                                    showManualDialog = false
+                                    payerName = ""
+                                    payerContact = ""
+                                    transferRef = ""
+                                    ToastUtil.makeToast(R.string.pro_local_submitted)
+                                }
+                                is DirectCheckoutOutcome.Unavailable -> {
+                                    ToastUtil.makeToast(res.reason)
+                                }
+                                is DirectCheckoutOutcome.RedirectReady -> Unit
+                            }
+                            isBusy = false
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showManualDialog = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             },

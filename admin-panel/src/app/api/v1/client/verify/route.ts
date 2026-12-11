@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { clientOpaqueJsonError, sanitizeClientErrorText } from "@/lib/clientErrors";
 import { sha256Hex } from "@/lib/crypto";
 import { verifyGooglePlayPurchase } from "@/lib/googlePlay";
 import { checkRateLimit, extractClientIp } from "@/lib/rateLimit";
 import {
   createOrUpsertSubscription,
   getClientVerifyBundle,
+  recordAuditEvent,
 } from "@/lib/store";
 import type { ProProductId } from "@/lib/types";
 
@@ -35,24 +37,26 @@ export async function POST(request: Request) {
   const ip = extractClientIp(request.headers);
   const rl = checkRateLimit(`client-verify:${ip}`, 60, 60_000);
   if (!rl.allowed) {
-    return NextResponse.json({ verified: false, revokedReason: "Rate limited" }, { status: 429 });
+    return clientOpaqueJsonError(429, "RATE_LIMITED", { verified: false });
   }
 
   const parsed = VerifySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json(
-      { verified: false, revokedReason: "Malformed receipt verification payload" },
-      { status: 400 }
-    );
+    return clientOpaqueJsonError(400, "BAD_REQUEST", { verified: false });
   }
 
   const data = parsed.data;
   const expectedPkg = process.env.VDL_PACKAGE_NAME || "com.vdownloader.app";
   if (data.packageName !== expectedPkg) {
-    return NextResponse.json(
-      { verified: false, revokedReason: "Application package mismatch" },
-      { status: 403 }
-    );
+    await recordAuditEvent({
+      actor: "client-verify",
+      ipAddress: ip,
+      action: "VERIFY_PACKAGE_REJECTED",
+      targetType: "client",
+      targetId: data.installIdHash?.slice(0, 12) || "unknown",
+      summary: `رفض تحقق بسبب اختلاف الحزمة (${data.packageName})`,
+    });
+    return clientOpaqueJsonError(403, "CLIENT_REJECTED", { verified: false });
   }
   const allowedCerts = (process.env.VDL_ALLOWED_SIGNING_CERTS || "")
     .split(",")
@@ -62,10 +66,15 @@ export async function POST(request: Request) {
     allowedCerts.length > 0 &&
     !allowedCerts.includes(data.signingCertSha256.trim().toLowerCase())
   ) {
-    return NextResponse.json(
-      { verified: false, revokedReason: "APK signing certificate rejected" },
-      { status: 403 }
-    );
+    await recordAuditEvent({
+      actor: "client-verify",
+      ipAddress: ip,
+      action: "VERIFY_CERT_REJECTED",
+      targetType: "client",
+      targetId: data.installIdHash?.slice(0, 12) || "unknown",
+      summary: "رفض تحقق بسبب عدم تطابق شهادة التوقيع",
+    });
+    return clientOpaqueJsonError(403, "CLIENT_REJECTED", { verified: false });
   }
 
   const tokenHash = sha256Hex(data.purchaseToken);
@@ -81,10 +90,14 @@ export async function POST(request: Request) {
   ) {
     return NextResponse.json({
       verified: false,
+      code: "SUBSCRIPTION_INACTIVE",
       productId: data.productId,
       isLifetime: false,
       expiresAtMs: existingSub.expiresAtMs,
-      revokedReason: existingSub.cancelReason || "Subscription canceled or revoked by administrator",
+      revokedReason: sanitizeClientErrorText(
+        existingSub.cancelReason,
+        "Subscription is no longer active"
+      ),
     });
   }
 
@@ -101,9 +114,13 @@ export async function POST(request: Request) {
     if (deviceEntitlement.revokedRecord) {
       return NextResponse.json({
         verified: false,
+        code: "SUBSCRIPTION_INACTIVE",
         productId: data.productId,
         isLifetime: false,
-        revokedReason: deviceEntitlement.revokedRecord.reason,
+        revokedReason: sanitizeClientErrorText(
+          deviceEntitlement.revokedRecord.reason,
+          "Access is no longer active"
+        ),
       });
     }
   }
@@ -111,9 +128,10 @@ export async function POST(request: Request) {
   if (!policy.googlePlayBillingEnabled || !vault.googlePlay.enabled) {
     return NextResponse.json({
       verified: false,
+      code: "BILLING_UNAVAILABLE",
       productId: data.productId,
       isLifetime: false,
-      revokedReason: "Google Play Billing verification is currently locked in Admin Control Panel",
+      revokedReason: "In-app billing is currently unavailable",
     });
   }
 
@@ -127,12 +145,21 @@ export async function POST(request: Request) {
 
   if (playRes.configured) {
     if (!playRes.verified) {
+      await recordAuditEvent({
+        actor: "google-play-verifier",
+        ipAddress: ip,
+        action: "VERIFY_PLAY_REJECTED",
+        targetType: "client",
+        targetId: tokenHash.slice(0, 12),
+        summary: `رفض إيصال Play: ${playRes.revokedReason || "invalid"}`,
+      });
       return NextResponse.json({
         verified: false,
+        code: "PURCHASE_REJECTED",
         productId: data.productId,
         isLifetime: false,
         expiresAtMs: playRes.expiresAtMs,
-        revokedReason: playRes.revokedReason || "Google Play verification rejected",
+        revokedReason: "Purchase could not be confirmed",
       });
     }
     await createOrUpsertSubscription(
@@ -163,13 +190,21 @@ export async function POST(request: Request) {
 
   // Fail closed when Google Service Account JSON is not uploaded, unless explicit testMode is enabled
   if (!vault.googlePlay.testMode) {
+    await recordAuditEvent({
+      actor: "client-verify",
+      ipAddress: ip,
+      action: "VERIFY_CONFIG_MISSING",
+      targetType: "payment_provider",
+      targetId: "googlePlay",
+      summary: "محاولة تحقق Play بدون ملف Service Account JSON وفي وضع غير تجريبي",
+    });
     return NextResponse.json(
       {
         verified: false,
+        code: "BILLING_UNAVAILABLE",
         productId: data.productId,
         isLifetime: false,
-        revokedReason:
-          "Google Play Service Account JSON is required for authoritative receipt verification",
+        revokedReason: "Billing verification is temporarily unavailable",
       },
       { status: 503 }
     );

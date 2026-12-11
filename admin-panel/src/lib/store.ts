@@ -12,18 +12,24 @@ import {
 } from "@vercel/blob";
 import { neon } from "@neondatabase/serverless";
 import {
+  decryptAndValidateVaultBackup,
+  exportEncryptedVaultBackup,
+} from "./backup.ts";
+import {
   decryptSecret,
   deviceIdentifiersMatch,
   encryptSecret,
   maskSecret,
   signVdl1License,
-} from "./crypto";
+} from "./crypto.ts";
+import { validatePublicMigrationUrl } from "./platform.ts";
 import {
   DEFAULT_ADMIN_SECURITY_STATE,
   DEFAULT_PAYMENT_PROVIDERS_VAULT,
   DEFAULT_PLATFORM_HOSTING_CONFIG,
   DEFAULT_REMOTE_CONTROL_POLICY,
   type AdminSecurityState,
+  type ApiEndpointsConfig,
   type AuditLogEntry,
   type BillingChannel,
   type CompGrantType,
@@ -36,20 +42,11 @@ import {
   type ProFeature,
   type ProProductId,
   type RemoteControlPolicy,
+  type RemoteSubscriptionGrantPayload,
   type SubscriptionRecord,
   type SubscriptionStatus,
-} from "./types";
-
-interface VaultSnapshot {
-  policy: RemoteControlPolicy;
-  providers: PaymentProvidersVault;
-  platformHosting: PlatformHostingConfig;
-  security: AdminSecurityState;
-  subscriptions: SubscriptionRecord[];
-  comps: FreeCompGrant[];
-  manualPayments: ManualPaymentRequest[];
-  auditLogs: AuditLogEntry[];
-}
+  type VaultSnapshot,
+} from "./types.ts";
 
 const DATA_DIR =
   process.env.VERCEL === "1"
@@ -380,6 +377,12 @@ function mergeDefaults(raw: Partial<VaultSnapshot>): VaultSnapshot {
         ...base.policy.pricingDisplay,
         ...(raw.policy?.pricingDisplay ?? {}),
       },
+      apiEndpoints: {
+        primaryUrl: raw.policy?.apiEndpoints?.primaryUrl ?? "",
+        mirrorUrls: Array.isArray(raw.policy?.apiEndpoints?.mirrorUrls)
+          ? raw.policy.apiEndpoints.mirrorUrls.filter((u): u is string => typeof u === "string")
+          : [],
+      },
     },
     providers: {
       googlePlay: { ...base.providers.googlePlay, ...(raw.providers?.googlePlay ?? {}) },
@@ -465,9 +468,41 @@ export async function listAuditLogs(limit = 120): Promise<AuditLogEntry[]> {
 // Master Remote Control Policy
 // ============================================================================
 
+function buildSafePolicyEndpoints(hosting: PlatformHostingConfig): ApiEndpointsConfig {
+  const candidates = [hosting.productionBaseUrl, hosting.standbyApiBaseUrl]
+    .map((u) => (u || "").trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+  const validUrls: string[] = [];
+  for (const rawUrl of candidates) {
+    if (validatePublicMigrationUrl(rawUrl).valid && !validUrls.includes(rawUrl)) {
+      validUrls.push(rawUrl);
+    }
+  }
+  const envProd = process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.replace(/\/+$/, "")}`
+    : "";
+  const primaryUrl = validUrls[0] || envProd || "";
+  const mirrorUrls = validUrls.slice(1);
+  return { primaryUrl, mirrorUrls };
+}
+
+function withResolvedEndpoints(snap: VaultSnapshot): RemoteControlPolicy {
+  const computed = buildSafePolicyEndpoints(snap.platformHosting);
+  const mergedMirrors = Array.from(
+    new Set([...(snap.policy.apiEndpoints?.mirrorUrls ?? []), ...computed.mirrorUrls])
+  ).filter((u) => u && u !== (snap.policy.apiEndpoints?.primaryUrl || computed.primaryUrl));
+  return {
+    ...snap.policy,
+    apiEndpoints: {
+      primaryUrl: snap.policy.apiEndpoints?.primaryUrl || computed.primaryUrl,
+      mirrorUrls: mergedMirrors,
+    },
+  };
+}
+
 export async function getRemoteControlPolicy(): Promise<RemoteControlPolicy> {
   const snap = await readSnapshot();
-  return snap.policy;
+  return withResolvedEndpoints(snap);
 }
 
 export async function updateRemoteControlPolicy(
@@ -493,6 +528,10 @@ export async function updateRemoteControlPolicy(
         ...prev.pricingDisplay,
         ...(patch.pricingDisplay ?? {}),
       },
+      apiEndpoints: {
+        primaryUrl: patch.apiEndpoints?.primaryUrl ?? prev.apiEndpoints?.primaryUrl ?? "",
+        mirrorUrls: patch.apiEndpoints?.mirrorUrls ?? prev.apiEndpoints?.mirrorUrls ?? [],
+      },
       policyVersion: prev.policyVersion + 1,
       updatedAtMs: Date.now(),
     };
@@ -514,16 +553,18 @@ export async function updateRemoteControlPolicy(
         next.googlePlayBillingEnabled ? "مفعل" : "مغلق"
       } · واجهة الترقية=${next.showProUpgradeUi ? "ظاهرة" : "مخفية"} · المجانية الشاملة=${
         next.globalFreeMode ? "مفعلة" : "مغلقة"
-      }`,
+      }${next.maintenanceMode ? " · وضع الصيانة=مفعل" : ""}`,
       metadata: {
         monetizationEnabled: next.monetizationEnabled,
         googlePlayBillingEnabled: next.googlePlayBillingEnabled,
         showProUpgradeUi: next.showProUpgradeUi,
         globalFreeMode: next.globalFreeMode,
+        maintenanceMode: next.maintenanceMode,
+        minRequiredVersionCode: next.minRequiredVersionCode,
       },
     });
     await writeSnapshot(snap);
-    return next;
+    return withResolvedEndpoints(snap);
   });
 }
 
@@ -564,21 +605,30 @@ export async function createOrUpsertSubscription(
   return enqueueExclusive(async () => {
     const snap = await readSnapshot();
     const now = Date.now();
-    const existingIndex = input.purchaseTokenHash
+    let existingIndex = input.purchaseTokenHash
       ? snap.subscriptions.findIndex((s) => s.purchaseTokenHash === input.purchaseTokenHash)
       : -1;
+    if (existingIndex < 0 && input.orderId?.trim()) {
+      const normalizedOrder = input.orderId.trim();
+      existingIndex = snap.subscriptions.findIndex(
+        (s) => s.orderId === normalizedOrder && s.provider === input.provider
+      );
+    }
 
     if (existingIndex >= 0) {
       const existing = snap.subscriptions[existingIndex];
+      const reactivated = input.status === "ACTIVE" || input.status === "TRIALING";
       const updated: SubscriptionRecord = {
         ...existing,
         userIdentifier: input.userIdentifier || existing.userIdentifier,
         installIdHash: input.installIdHash || existing.installIdHash,
         status: input.status,
         productId: input.productId,
-        amountUsdCents: input.amountUsdCents,
+        amountUsdCents: input.amountUsdCents || existing.amountUsdCents,
         autoRenew: input.autoRenew ?? existing.autoRenew,
         expiresAtMs: input.expiresAtMs !== undefined ? input.expiresAtMs : existing.expiresAtMs,
+        canceledAtMs: reactivated ? null : existing.canceledAtMs,
+        cancelReason: reactivated ? "" : existing.cancelReason,
         notes: input.notes ?? existing.notes,
         updatedAtMs: now,
       };
@@ -819,14 +869,34 @@ export async function revokeCompGrant(
   });
 }
 
+function buildSignedSubLicense(snap: VaultSnapshot, sub: SubscriptionRecord): string {
+  if (sub.channel !== "DIRECT") return "";
+  const existingManual = snap.manualPayments.find(
+    (m) => m.status === "APPROVED" && m.referenceCode === sub.orderId && m.issuedLicenseKey
+  );
+  if (existingManual?.issuedLicenseKey) return existingManual.issuedLicenseKey;
+  const packageName = snap.providers.googlePlay.packageName || "com.vdownloader.app";
+  return signVdl1License({
+    licenseId: `SUB-${sub.id.toUpperCase()}`,
+    productId: sub.productId,
+    packageName,
+    issuedAtMs: sub.startedAtMs,
+    expiresAtMs: sub.expiresAtMs,
+    isLifetime: false,
+  });
+}
+
 export function resolveDeviceEntitlementFromSnapshot(
   snap: VaultSnapshot,
   installIdHash: string
 ): {
   vipGrant: FreeCompGrant | null;
+  subscriptionGrant: RemoteSubscriptionGrantPayload | null;
   revokedRecord: { reason: string; revokedAtMs: number } | null;
 } {
-  if (!installIdHash) return { vipGrant: null, revokedRecord: null };
+  if (!installIdHash) {
+    return { vipGrant: null, subscriptionGrant: null, revokedRecord: null };
+  }
   const now = Date.now();
 
   const activeComp = snap.comps.find(
@@ -836,7 +906,7 @@ export function resolveDeviceEntitlementFromSnapshot(
       (c.expiresAtMs == null || c.expiresAtMs > now)
   );
   if (activeComp) {
-    return { vipGrant: activeComp, revokedRecord: null };
+    return { vipGrant: activeComp, subscriptionGrant: null, revokedRecord: null };
   }
 
   const activeDeviceSubs = snap.subscriptions
@@ -869,31 +939,47 @@ export function resolveDeviceEntitlementFromSnapshot(
         createdBy: "admin",
         createdAtMs: activeVipSub.startedAtMs,
       },
+      subscriptionGrant: null,
       revokedRecord: null,
     };
   }
 
-  if (latestActiveSub && latestActiveSub.channel === "DIRECT") {
+  if (latestActiveSub) {
+    const subscriptionGrant: RemoteSubscriptionGrantPayload = {
+      subscriptionId: latestActiveSub.id,
+      productId: latestActiveSub.productId,
+      provider: latestActiveSub.provider,
+      status: latestActiveSub.status,
+      expiresAtMs: latestActiveSub.expiresAtMs,
+      signedLicenseKey: buildSignedSubLicense(snap, latestActiveSub),
+      updatedAtMs: latestActiveSub.updatedAtMs,
+    };
+
     const isPlus =
       latestActiveSub.productId === "vdownloader_plus_monthly" ||
       latestActiveSub.productId === "vdownloader_plus_yearly";
+
     return {
-      vipGrant: {
-        id: latestActiveSub.id,
-        recipientName: latestActiveSub.userIdentifier,
-        recipientEmail: "",
-        installIdHash: latestActiveSub.installIdHash,
-        scope: "ALL_PRO_FEATURES",
-        allowedFeatures: [],
-        grantType: latestActiveSub.expiresAtMs == null ? "FOREVER_VIP" : "TIME_LIMITED",
-        expiresAtMs: latestActiveSub.expiresAtMs,
-        signedLicenseKey: "",
-        active: true,
-        revokedAtMs: null,
-        reason: isPlus ? "PLUS" : "PRO",
-        createdBy: "billing",
-        createdAtMs: latestActiveSub.startedAtMs,
-      },
+      vipGrant:
+        latestActiveSub.channel === "DIRECT"
+          ? {
+              id: latestActiveSub.id,
+              recipientName: latestActiveSub.userIdentifier,
+              recipientEmail: "",
+              installIdHash: latestActiveSub.installIdHash,
+              scope: "ALL_PRO_FEATURES",
+              allowedFeatures: [],
+              grantType: latestActiveSub.expiresAtMs == null ? "FOREVER_VIP" : "TIME_LIMITED",
+              expiresAtMs: latestActiveSub.expiresAtMs,
+              signedLicenseKey: subscriptionGrant.signedLicenseKey,
+              active: true,
+              revokedAtMs: null,
+              reason: isPlus ? "PLUS" : "PRO",
+              createdBy: "billing",
+              createdAtMs: latestActiveSub.startedAtMs,
+            }
+          : null,
+      subscriptionGrant,
       revokedRecord: null,
     };
   }
@@ -906,15 +992,12 @@ export function resolveDeviceEntitlementFromSnapshot(
     )
     .sort((a, b) => (b.canceledAtMs || b.updatedAtMs) - (a.canceledAtMs || a.updatedAtMs))[0];
 
-  if (
-    latestRevokedSub &&
-    (!latestActiveSub ||
-      (latestRevokedSub.canceledAtMs || latestRevokedSub.updatedAtMs) > latestActiveSub.updatedAtMs)
-  ) {
+  if (latestRevokedSub) {
     return {
       vipGrant: null,
+      subscriptionGrant: null,
       revokedRecord: {
-        reason: latestRevokedSub.cancelReason || "Subscription revoked by administrator",
+        reason: latestRevokedSub.cancelReason || "Subscription is no longer active",
         revokedAtMs: latestRevokedSub.canceledAtMs || latestRevokedSub.updatedAtMs,
       },
     };
@@ -928,27 +1011,28 @@ export function resolveDeviceEntitlementFromSnapshot(
         deviceIdentifiersMatch(c.installIdHash, installIdHash)
     )
     .sort((a, b) => (b.revokedAtMs ?? 0) - (a.revokedAtMs ?? 0))[0];
-  if (
-    revokedComp &&
-    (!latestActiveSub || (revokedComp.revokedAtMs ?? 0) > latestActiveSub.updatedAtMs)
-  ) {
+  if (revokedComp) {
     return {
       vipGrant: null,
+      subscriptionGrant: null,
       revokedRecord: {
-        reason: revokedComp.reason || "Free grant revoked by administrator",
+        reason: revokedComp.reason || "Access grant revoked",
         revokedAtMs: revokedComp.revokedAtMs || Date.now(),
       },
     };
   }
 
-  return { vipGrant: null, revokedRecord: null };
+  return { vipGrant: null, subscriptionGrant: null, revokedRecord: null };
 }
 
 export async function resolveClientDeviceEntitlement(installIdHash: string): Promise<{
   vipGrant: FreeCompGrant | null;
+  subscriptionGrant: RemoteSubscriptionGrantPayload | null;
   revokedRecord: { reason: string; revokedAtMs: number } | null;
 }> {
-  if (!installIdHash) return { vipGrant: null, revokedRecord: null };
+  if (!installIdHash) {
+    return { vipGrant: null, subscriptionGrant: null, revokedRecord: null };
+  }
   const snap = await readSnapshot();
   return resolveDeviceEntitlementFromSnapshot(snap, installIdHash);
 }
@@ -957,12 +1041,13 @@ export async function getClientSyncBundle(installIdHash: string): Promise<{
   policy: RemoteControlPolicy;
   entitlement: {
     vipGrant: FreeCompGrant | null;
+    subscriptionGrant: RemoteSubscriptionGrantPayload | null;
     revokedRecord: { reason: string; revokedAtMs: number } | null;
   };
 }> {
   const snap = await readSnapshot();
   return {
-    policy: snap.policy,
+    policy: withResolvedEndpoints(snap),
     entitlement: resolveDeviceEntitlementFromSnapshot(snap, installIdHash),
   };
 }
@@ -974,6 +1059,7 @@ export async function getClientVerifyBundle(
   existingSub: SubscriptionRecord | null;
   deviceEntitlement: {
     vipGrant: FreeCompGrant | null;
+    subscriptionGrant: RemoteSubscriptionGrantPayload | null;
     revokedRecord: { reason: string; revokedAtMs: number } | null;
   };
   policy: RemoteControlPolicy;
@@ -986,8 +1072,8 @@ export async function getClientVerifyBundle(
       : null,
     deviceEntitlement: installIdHash
       ? resolveDeviceEntitlementFromSnapshot(snap, installIdHash)
-      : { vipGrant: null, revokedRecord: null },
-    policy: snap.policy,
+      : { vipGrant: null, subscriptionGrant: null, revokedRecord: null },
+    policy: withResolvedEndpoints(snap),
     providers: snap.providers,
   };
 }
@@ -1036,6 +1122,8 @@ export async function getMaskedPaymentProviders() {
       publishableKey: v.stripe.publishableKey,
       secretKey: maskSecret(v.stripe.secretKeyEnc),
       webhookSecret: maskSecret(v.stripe.webhookSecretEnc),
+      plusMonthlyPriceId: v.stripe.plusMonthlyPriceId ?? "",
+      plusYearlyPriceId: v.stripe.plusYearlyPriceId ?? "",
       monthlyPriceId: v.stripe.monthlyPriceId,
       yearlyPriceId: v.stripe.yearlyPriceId,
       lifetimePriceId: v.stripe.lifetimePriceId,
@@ -1047,6 +1135,8 @@ export async function getMaskedPaymentProviders() {
       storeId: v.lemonSqueezy.storeId,
       apiKey: maskSecret(v.lemonSqueezy.apiKeyEnc),
       webhookSecret: maskSecret(v.lemonSqueezy.webhookSecretEnc),
+      plusMonthlyVariantId: v.lemonSqueezy.plusMonthlyVariantId ?? "",
+      plusYearlyVariantId: v.lemonSqueezy.plusYearlyVariantId ?? "",
       monthlyVariantId: v.lemonSqueezy.monthlyVariantId,
       yearlyVariantId: v.lemonSqueezy.yearlyVariantId,
       lifetimeVariantId: v.lemonSqueezy.lifetimeVariantId,
@@ -1058,6 +1148,11 @@ export async function getMaskedPaymentProviders() {
       vendorId: v.paddle.vendorId,
       apiKey: maskSecret(v.paddle.apiKeyEnc),
       webhookSecret: maskSecret(v.paddle.webhookSecretEnc),
+      checkoutBaseUrl: v.paddle.checkoutBaseUrl ?? "",
+      plusMonthlyPriceId: v.paddle.plusMonthlyPriceId ?? "",
+      plusYearlyPriceId: v.paddle.plusYearlyPriceId ?? "",
+      monthlyPriceId: v.paddle.monthlyPriceId ?? "",
+      yearlyPriceId: v.paddle.yearlyPriceId ?? "",
       updatedAtMs: v.paddle.updatedAtMs,
     },
     manualLocal: {
@@ -1132,6 +1227,14 @@ export async function updatePaymentProviderConfig(
           typeof patch.monthlyPriceId === "string" ? patch.monthlyPriceId.trim() : cur.monthlyPriceId,
         yearlyPriceId:
           typeof patch.yearlyPriceId === "string" ? patch.yearlyPriceId.trim() : cur.yearlyPriceId,
+        plusMonthlyPriceId:
+          typeof patch.plusMonthlyPriceId === "string"
+            ? patch.plusMonthlyPriceId.trim()
+            : cur.plusMonthlyPriceId ?? "",
+        plusYearlyPriceId:
+          typeof patch.plusYearlyPriceId === "string"
+            ? patch.plusYearlyPriceId.trim()
+            : cur.plusYearlyPriceId ?? "",
         lifetimePriceId:
           typeof patch.lifetimePriceId === "string" ? patch.lifetimePriceId.trim() : cur.lifetimePriceId,
         updatedAtMs: now,
@@ -1150,6 +1253,14 @@ export async function updatePaymentProviderConfig(
           typeof patch.webhookSecret === "string" && patch.webhookSecret.trim()
             ? encryptSecret(patch.webhookSecret.trim())
             : cur.webhookSecretEnc,
+        plusMonthlyVariantId:
+          typeof patch.plusMonthlyVariantId === "string"
+            ? patch.plusMonthlyVariantId.trim()
+            : cur.plusMonthlyVariantId ?? "",
+        plusYearlyVariantId:
+          typeof patch.plusYearlyVariantId === "string"
+            ? patch.plusYearlyVariantId.trim()
+            : cur.plusYearlyVariantId ?? "",
         monthlyVariantId:
           typeof patch.monthlyVariantId === "string"
             ? patch.monthlyVariantId.trim()
@@ -1178,6 +1289,26 @@ export async function updatePaymentProviderConfig(
           typeof patch.webhookSecret === "string" && patch.webhookSecret.trim()
             ? encryptSecret(patch.webhookSecret.trim())
             : cur.webhookSecretEnc,
+        checkoutBaseUrl:
+          typeof patch.checkoutBaseUrl === "string"
+            ? patch.checkoutBaseUrl.trim()
+            : cur.checkoutBaseUrl ?? "",
+        plusMonthlyPriceId:
+          typeof patch.plusMonthlyPriceId === "string"
+            ? patch.plusMonthlyPriceId.trim()
+            : cur.plusMonthlyPriceId ?? "",
+        plusYearlyPriceId:
+          typeof patch.plusYearlyPriceId === "string"
+            ? patch.plusYearlyPriceId.trim()
+            : cur.plusYearlyPriceId ?? "",
+        monthlyPriceId:
+          typeof patch.monthlyPriceId === "string"
+            ? patch.monthlyPriceId.trim()
+            : cur.monthlyPriceId ?? "",
+        yearlyPriceId:
+          typeof patch.yearlyPriceId === "string"
+            ? patch.yearlyPriceId.trim()
+            : cur.yearlyPriceId ?? "",
         updatedAtMs: now,
       };
     } else if (provider === "manualLocal") {
@@ -1534,5 +1665,159 @@ export async function recordPlatformDeploymentAudit(
       metadata,
     });
     await writeSnapshot(snap);
+  });
+}
+
+// ============================================================================
+// Encrypted Portable Backup Export & Restore (Host Migration + Failover Sync)
+// ============================================================================
+
+export async function exportVaultBackupBundle(
+  passphrase: string | undefined,
+  sourceHost: string,
+  actor: string,
+  ipAddress: string
+): Promise<{
+  bundle: string;
+  exportedAtMs: number;
+  storageDriver: string;
+  counts: {
+    subscriptions: number;
+    comps: number;
+    manualPayments: number;
+    auditLogs: number;
+    policyVersion: number;
+  };
+}> {
+  return enqueueExclusive(async () => {
+    const snap = await readSnapshot();
+    const storageDriver = getStorageMode();
+    const bundle = exportEncryptedVaultBackup(snap, {
+      passphrase,
+      sourceDriver: storageDriver,
+      sourceHost,
+    });
+    appendAuditInPlace(snap, {
+      actor,
+      ipAddress,
+      action: "VAULT_BACKUP_EXPORTED",
+      targetType: "platform_hosting",
+      targetId: storageDriver,
+      summary: `تصدير نسخة احتياطية مشفرة AES-256-GCM (${snap.subscriptions.length} اشتراك · السياسة v${snap.policy.policyVersion})`,
+    });
+    await writeSnapshot(snap);
+    return {
+      bundle,
+      exportedAtMs: Date.now(),
+      storageDriver,
+      counts: {
+        subscriptions: snap.subscriptions.length,
+        comps: snap.comps.length,
+        manualPayments: snap.manualPayments.length,
+        auditLogs: snap.auditLogs.length,
+        policyVersion: snap.policy.policyVersion,
+      },
+    };
+  });
+}
+
+function mergeById<T extends { id: string }>(incoming: T[], existing: T[]): T[] {
+  const map = new Map<string, T>();
+  for (const item of existing) map.set(item.id, item);
+  for (const item of incoming) map.set(item.id, item);
+  return Array.from(map.values());
+}
+
+export async function restoreVaultBackupBundle(
+  bundle: string,
+  passphrase: string | undefined,
+  mode: "replace" | "merge",
+  actor: string,
+  ipAddress: string
+): Promise<{
+  restoredAtMs: number;
+  sourceDriver: string;
+  sourceHost: string;
+  mode: "replace" | "merge";
+  counts: {
+    subscriptions: number;
+    comps: number;
+    manualPayments: number;
+    policyVersion: number;
+  };
+}> {
+  const decoded = decryptAndValidateVaultBackup(bundle, passphrase);
+  const incoming = mergeDefaults(decoded.snapshot);
+
+  return enqueueExclusive(async () => {
+    const current = await readSnapshot();
+    const now = Date.now();
+    const nextSnapshot: VaultSnapshot =
+      mode === "replace"
+        ? {
+            ...incoming,
+            policy: {
+              ...incoming.policy,
+              policyVersion: Math.max(current.policy.policyVersion, incoming.policy.policyVersion) + 1,
+              updatedAtMs: now,
+            },
+          }
+        : {
+            policy:
+              incoming.policy.updatedAtMs > current.policy.updatedAtMs
+                ? {
+                    ...incoming.policy,
+                    policyVersion:
+                      Math.max(current.policy.policyVersion, incoming.policy.policyVersion) + 1,
+                    updatedAtMs: now,
+                  }
+                : {
+                    ...current.policy,
+                    policyVersion: current.policy.policyVersion + 1,
+                    updatedAtMs: now,
+                  },
+            providers: incoming.providers,
+            platformHosting: {
+              ...current.platformHosting,
+              ...incoming.platformHosting,
+              updatedAtMs: now,
+            },
+            security: current.security,
+            subscriptions: mergeById(incoming.subscriptions, current.subscriptions).sort(
+              (a, b) => b.updatedAtMs - a.updatedAtMs
+            ),
+            comps: mergeById(incoming.comps, current.comps).sort(
+              (a, b) => b.createdAtMs - a.createdAtMs
+            ),
+            manualPayments: mergeById(incoming.manualPayments, current.manualPayments).sort(
+              (a, b) => b.createdAtMs - a.createdAtMs
+            ),
+            auditLogs: mergeById(incoming.auditLogs, current.auditLogs)
+              .sort((a, b) => b.timestampMs - a.timestampMs)
+              .slice(0, 500),
+          };
+
+    appendAuditInPlace(nextSnapshot, {
+      actor,
+      ipAddress,
+      action: "VAULT_BACKUP_RESTORED",
+      targetType: "platform_hosting",
+      targetId: mode,
+      summary: `استعادة نسخة احتياطية مشفرة (${mode}) من ${decoded.sourceHost || decoded.sourceDriver} (${nextSnapshot.subscriptions.length} اشتراك)`,
+    });
+    await writeSnapshot(nextSnapshot);
+
+    return {
+      restoredAtMs: now,
+      sourceDriver: decoded.sourceDriver,
+      sourceHost: decoded.sourceHost,
+      mode,
+      counts: {
+        subscriptions: nextSnapshot.subscriptions.length,
+        comps: nextSnapshot.comps.length,
+        manualPayments: nextSnapshot.manualPayments.length,
+        policyVersion: nextSnapshot.policy.policyVersion,
+      },
+    };
   });
 }

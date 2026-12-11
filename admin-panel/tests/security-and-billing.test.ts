@@ -19,9 +19,11 @@ import {
   verifyTotpCode,
 } from "../src/lib/authCore.ts";
 import {
+  DEFAULT_ADMIN_SECURITY_STATE,
   DEFAULT_PAYMENT_PROVIDERS_VAULT,
   DEFAULT_PLATFORM_HOSTING_CONFIG,
   DEFAULT_REMOTE_CONTROL_POLICY,
+  type VaultSnapshot,
 } from "../src/lib/types.ts";
 import { buildReportsOverview, exportSubscriptionsToCsv } from "../src/lib/reports.ts";
 import {
@@ -30,6 +32,16 @@ import {
   validatePublicMigrationUrl,
   validateVercelDeployHookUrl,
 } from "../src/lib/platform.ts";
+import {
+  decryptAndValidateVaultBackup,
+  exportEncryptedVaultBackup,
+} from "../src/lib/backup.ts";
+import { sanitizeClientErrorText } from "../src/lib/clientErrors.ts";
+import { resolveDeviceEntitlementFromSnapshot } from "../src/lib/store.ts";
+import {
+  verifyLemonSqueezySignature,
+  verifyPaddleWebhookSignature,
+} from "../src/lib/webhookVerify.ts";
 
 test("Default control policy & Google Play billing MUST be closed for safe Play Store publishing & Free tier = 720p", () => {
   assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.monetizationEnabled, false);
@@ -183,4 +195,126 @@ test("Platform hosting defaults & SSRF-safe Vercel Deploy Hook and migration URL
   assert.equal(validatePublicMigrationUrl("https://169.254.169.254/latest/meta-data").valid, false);
   assert.equal(validatePublicMigrationUrl("https://[::1]/admin").valid, false);
   assert.equal(validatePublicMigrationUrl("https://0.0.0.0/api").valid, false);
+});
+
+test("VDLB1 encrypted portable vault backup round-trips, rejects wrong passphrase/tamper, and sanitizes client errors", () => {
+  const providers = structuredClone(DEFAULT_PAYMENT_PROVIDERS_VAULT);
+  providers.stripe.enabled = true;
+  providers.stripe.secretKeyEnc = encryptSecret("sk_live_mock_987654321");
+  providers.googlePlay.rtdnBearerTokenEnc = encryptSecret("rtdn_secret_token_abc");
+
+  const snap: VaultSnapshot = {
+    policy: structuredClone(DEFAULT_REMOTE_CONTROL_POLICY),
+    providers,
+    platformHosting: structuredClone(DEFAULT_PLATFORM_HOSTING_CONFIG),
+    security: structuredClone(DEFAULT_ADMIN_SECURITY_STATE),
+    subscriptions: [],
+    comps: [],
+    manualPayments: [],
+    auditLogs: [],
+  };
+
+  const bundle = exportEncryptedVaultBackup(snap, {
+    passphrase: "StrongMigrationPass#2026",
+    sourceDriver: "vercel-blob",
+    sourceHost: "v-downloader-admin.vercel.app",
+  });
+  assert.ok(bundle.startsWith("VDLB1.passphrase."));
+
+  const restored = decryptAndValidateVaultBackup(bundle, "StrongMigrationPass#2026");
+  assert.equal(restored.sourceDriver, "vercel-blob");
+  assert.equal(decryptSecret(restored.snapshot.providers.stripe.secretKeyEnc), "sk_live_mock_987654321");
+  assert.equal(
+    decryptSecret(restored.snapshot.providers.googlePlay.rtdnBearerTokenEnc),
+    "rtdn_secret_token_abc"
+  );
+
+  // Wrong passphrase MUST fail decryption
+  assert.throws(() => decryptAndValidateVaultBackup(bundle, "WrongPassphrase#2026"));
+
+  // Single-character tamper in bundle ciphertext/tag MUST fail AEAD
+  const badBundle = `${bundle.slice(0, -4)}AAAA`;
+  assert.throws(() => decryptAndValidateVaultBackup(badBundle, "StrongMigrationPass#2026"));
+
+  // Client error sanitization MUST strip internal URLs, hostnames, and infrastructure nouns
+  const scrubbed = sanitizeClientErrorText(
+    "Google Play Service Account JSON failed at https://v-downloader-admin.vercel.app/api/internal due to Neon Blob ETag stack exception"
+  );
+  assert.equal(scrubbed.includes("vercel.app"), false);
+  assert.equal(scrubbed.includes("https://"), false);
+  assert.equal(/neon|blob|etag|service account/i.test(scrubbed), false);
+});
+
+test("resolveDeviceEntitlementFromSnapshot syncs paid Stripe/Play subscriptions and honors revocations", () => {
+  const fullHash = "f0e1d2c3b4a5968778695a4b3c2d1e0f00112233445566778899aabbccddeeff";
+  const now = Date.now();
+  const baseSnap: VaultSnapshot = {
+    policy: structuredClone(DEFAULT_REMOTE_CONTROL_POLICY),
+    providers: structuredClone(DEFAULT_PAYMENT_PROVIDERS_VAULT),
+    platformHosting: structuredClone(DEFAULT_PLATFORM_HOSTING_CONFIG),
+    security: structuredClone(DEFAULT_ADMIN_SECURITY_STATE),
+    subscriptions: [
+      {
+        id: "sub_stripe_live",
+        userIdentifier: "pro@example.com",
+        installIdHash: fullHash,
+        channel: "DIRECT",
+        provider: "STRIPE",
+        productId: "vdownloader_pro_yearly",
+        status: "ACTIVE",
+        amountUsdCents: 1999,
+        currency: "USD",
+        orderId: "sub_123",
+        purchaseTokenHash: "hash_sub_123",
+        autoRenew: true,
+        startedAtMs: now - 1000,
+        expiresAtMs: now + 30 * 86_400_000,
+        canceledAtMs: null,
+        cancelReason: "",
+        notes: "",
+        updatedAtMs: now,
+      },
+    ],
+    comps: [],
+    manualPayments: [],
+    auditLogs: [],
+  };
+
+  const activeRes = resolveDeviceEntitlementFromSnapshot(baseSnap, fullHash);
+  assert.ok(activeRes.subscriptionGrant);
+  assert.equal(activeRes.subscriptionGrant?.subscriptionId, "sub_stripe_live");
+  assert.equal(activeRes.subscriptionGrant?.provider, "STRIPE");
+  assert.ok(activeRes.subscriptionGrant?.signedLicenseKey.startsWith("VDL1."));
+  assert.equal(activeRes.revokedRecord, null);
+
+  // Revoked subscription must revoke access & clear subscriptionGrant
+  baseSnap.subscriptions[0].status = "REVOKED";
+  baseSnap.subscriptions[0].cancelReason = "Chargeback";
+  baseSnap.subscriptions[0].canceledAtMs = now + 500;
+  const revokedRes = resolveDeviceEntitlementFromSnapshot(baseSnap, fullHash);
+  assert.equal(revokedRes.subscriptionGrant, null);
+  assert.equal(revokedRes.vipGrant, null);
+  assert.ok(revokedRes.revokedRecord);
+  assert.equal(revokedRes.revokedRecord?.reason, "Chargeback");
+});
+
+test("Lemon Squeezy & Paddle HMAC webhook signature verification accepts authentic events and blocks tampering", () => {
+  const secretEnc = encryptSecret("whsec_super_secret_key");
+  const rawBody = JSON.stringify({ event_type: "subscription.activated", data: { id: "sub_99" } });
+
+  // Lemon Squeezy X-Signature
+  const lsSig = crypto.createHmac("sha256", "whsec_super_secret_key").update(rawBody, "utf8").digest("hex");
+  assert.equal(verifyLemonSqueezySignature(rawBody, lsSig, secretEnc), true);
+  assert.equal(verifyLemonSqueezySignature(rawBody + " ", lsSig, secretEnc), false);
+  assert.equal(verifyLemonSqueezySignature(rawBody, "deadbeef", secretEnc), false);
+
+  // Paddle Paddle-Signature (ts=<unix>;h1=<hex>)
+  const ts = Math.floor(Date.now() / 1000);
+  const paddleH1 = crypto
+    .createHmac("sha256", "whsec_super_secret_key")
+    .update(`${ts}:${rawBody}`, "utf8")
+    .digest("hex");
+  assert.equal(verifyPaddleWebhookSignature(rawBody, `ts=${ts};h1=${paddleH1}`, secretEnc), true);
+  assert.equal(verifyPaddleWebhookSignature(rawBody, `ts=${ts - 900};h1=${paddleH1}`, secretEnc), false);
+  assert.equal(verifyPaddleWebhookSignature(rawBody + "x", `ts=${ts};h1=${paddleH1}`, secretEnc), false);
 });

@@ -1025,4 +1025,17 @@
     <string name="billing_notice_copy_support">نسخ معرّف الدعم</string>
     <string name="remote_notice_label">تنبيه من الإدارة</string>
     <string name="remote_notice_dismiss">إخفاء</string>
+    <string name="pro_cta_instant_pay">الدفع الفوري الآمن · %1$s</string>
+    <string name="pro_pay_local_transfer">الدفع عبر تحويل محلي</string>
+    <string name="pro_local_payer_name">الاسم الكامل</string>
+    <string name="pro_local_payer_contact">رقم واتساب أو البريد الإلكتروني</string>
+    <string name="pro_local_method">وسيلة التحويل (محفظة / بنك)</string>
+    <string name="pro_local_ref_code">رقم المرجع / الإيصال</string>
+    <string name="pro_local_submitted">تم إرسال طلب التحويل، وسيتم تفعيل باقتك تلقائياً فور الاعتماد.</string>
+    <string name="pro_checkout_unavailable_toast">تعذر فتح صفحة الدفع حالياً، حاول مرة أخرى لاحقاً.</string>
+    <string name="pro_maintenance_title">صيانة مجدولة للخدمة</string>
+    <string name="pro_maintenance_banner_default">يجري حالياً تحديث وتحسين الخدمة، يرجى المحاولة بعد قليل.</string>
+    <string name="pro_update_required_title">يتوفر تحديث جديد</string>
+    <string name="pro_update_required_body">يرجى التحديث إلى أحدث إصدار من V-Media Pro للحصول على أفضل أداء وأمان.</string>
+    <string name="pro_sync_refresh">تحديث الحالة</string>
 </resources>

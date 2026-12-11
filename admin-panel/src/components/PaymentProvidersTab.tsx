@@ -38,6 +38,8 @@ export interface MaskedProvidersPayload {
     publishableKey: string;
     secretKey: MaskedSecret;
     webhookSecret: MaskedSecret;
+    plusMonthlyPriceId?: string;
+    plusYearlyPriceId?: string;
     monthlyPriceId: string;
     yearlyPriceId: string;
     lifetimePriceId: string;
@@ -47,6 +49,8 @@ export interface MaskedProvidersPayload {
     storeId: string;
     apiKey: MaskedSecret;
     webhookSecret: MaskedSecret;
+    plusMonthlyVariantId?: string;
+    plusYearlyVariantId?: string;
     monthlyVariantId: string;
     yearlyVariantId: string;
     lifetimeVariantId: string;
@@ -56,6 +60,11 @@ export interface MaskedProvidersPayload {
     vendorId: string;
     apiKey: MaskedSecret;
     webhookSecret: MaskedSecret;
+    checkoutBaseUrl?: string;
+    plusMonthlyPriceId?: string;
+    plusYearlyPriceId?: string;
+    monthlyPriceId?: string;
+    yearlyPriceId?: string;
   };
   manualLocal: {
     enabled: boolean;
@@ -71,6 +80,9 @@ interface PaymentProvidersTabProps {
   endpoints?: {
     googlePlayRtdn: string;
     stripeWebhook: string;
+    lemonSqueezyWebhook?: string;
+    paddleWebhook?: string;
+    directCheckout?: string;
   };
   onChanged: () => void;
 }
@@ -99,11 +111,32 @@ export function PaymentProvidersTab({
   const [stripePub, setStripePub] = useState(providers?.stripe.publishableKey || "");
   const [stripeSec, setStripeSec] = useState("");
   const [stripeWh, setStripeWh] = useState("");
+  const [stripePlusMonthly, setStripePlusMonthly] = useState(providers?.stripe.plusMonthlyPriceId || "");
+  const [stripePlusYearly, setStripePlusYearly] = useState(providers?.stripe.plusYearlyPriceId || "");
+  const [stripeMonthly, setStripeMonthly] = useState(providers?.stripe.monthlyPriceId || "");
+  const [stripeYearly, setStripeYearly] = useState(providers?.stripe.yearlyPriceId || "");
 
   // Lemon Squeezy fields
   const [lsStore, setLsStore] = useState(providers?.lemonSqueezy.storeId || "");
   const [lsKey, setLsKey] = useState("");
   const [lsWh, setLsWh] = useState("");
+  const [lsPlusMonthly, setLsPlusMonthly] = useState(providers?.lemonSqueezy.plusMonthlyVariantId || "");
+  const [lsPlusYearly, setLsPlusYearly] = useState(providers?.lemonSqueezy.plusYearlyVariantId || "");
+  const [lsMonthly, setLsMonthly] = useState(providers?.lemonSqueezy.monthlyVariantId || "");
+  const [lsYearly, setLsYearly] = useState(providers?.lemonSqueezy.yearlyVariantId || "");
+
+  // Paddle fields
+  const [paddleVendor, setPaddleVendor] = useState(providers?.paddle.vendorId || "");
+  const [paddleKey, setPaddleKey] = useState("");
+  const [paddleWh, setPaddleWh] = useState("");
+  const [paddleCheckoutBase, setPaddleCheckoutBase] = useState(providers?.paddle.checkoutBaseUrl || "");
+  const [paddleMonthly, setPaddleMonthly] = useState(providers?.paddle.monthlyPriceId || "");
+  const [paddleYearly, setPaddleYearly] = useState(providers?.paddle.yearlyPriceId || "");
+
+  // Manual Local Instructions fields
+  const [manualMethodsLabel, setManualMethodsLabel] = useState(providers?.manualLocal.methodsLabel || "");
+  const [manualInstAr, setManualInstAr] = useState(providers?.manualLocal.instructionsAr || "");
+  const [manualInstEn, setManualInstEn] = useState(providers?.manualLocal.instructionsEn || "");
 
   useEffect(() => {
     if (!providers) return;
@@ -113,7 +146,22 @@ export function PaymentProvidersTab({
     setGpMonthly(providers.googlePlay.monthlySku || "vdownloader_pro_monthly");
     setGpYearly(providers.googlePlay.yearlySku || "vdownloader_pro_yearly");
     setStripePub(providers.stripe.publishableKey || "");
+    setStripePlusMonthly(providers.stripe.plusMonthlyPriceId || "");
+    setStripePlusYearly(providers.stripe.plusYearlyPriceId || "");
+    setStripeMonthly(providers.stripe.monthlyPriceId || "");
+    setStripeYearly(providers.stripe.yearlyPriceId || "");
     setLsStore(providers.lemonSqueezy.storeId || "");
+    setLsPlusMonthly(providers.lemonSqueezy.plusMonthlyVariantId || "");
+    setLsPlusYearly(providers.lemonSqueezy.plusYearlyVariantId || "");
+    setLsMonthly(providers.lemonSqueezy.monthlyVariantId || "");
+    setLsYearly(providers.lemonSqueezy.yearlyVariantId || "");
+    setPaddleVendor(providers.paddle.vendorId || "");
+    setPaddleCheckoutBase(providers.paddle.checkoutBaseUrl || "");
+    setPaddleMonthly(providers.paddle.monthlyPriceId || "");
+    setPaddleYearly(providers.paddle.yearlyPriceId || "");
+    setManualMethodsLabel(providers.manualLocal.methodsLabel || "");
+    setManualInstAr(providers.manualLocal.instructionsAr || "");
+    setManualInstEn(providers.manualLocal.instructionsEn || "");
   }, [providers]);
 
   function copyValue(id: string, value: string) {
@@ -164,6 +212,8 @@ export function PaymentProvidersTab({
         setStripeWh("");
         setLsKey("");
         setLsWh("");
+        setPaddleKey("");
+        setPaddleWh("");
         onChanged();
       }
     } catch {
@@ -459,6 +509,44 @@ export function PaymentProvidersTab({
             placeholder={`Webhook Secret (${providers.stripe.webhookSecret.configured ? providers.stripe.webhookSecret.preview : "whsec_..."})`}
             className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
           />
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              dir="ltr"
+              value={stripePlusMonthly}
+              onChange={(e) => setStripePlusMonthly(e.target.value)}
+              placeholder="Plus Monthly price_..."
+              className="w-full glass-input rounded-xl px-3 py-1.5 text-[11px] font-mono"
+            />
+            <input
+              dir="ltr"
+              value={stripePlusYearly}
+              onChange={(e) => setStripePlusYearly(e.target.value)}
+              placeholder="Plus Yearly price_..."
+              className="w-full glass-input rounded-xl px-3 py-1.5 text-[11px] font-mono"
+            />
+            <input
+              dir="ltr"
+              value={stripeMonthly}
+              onChange={(e) => setStripeMonthly(e.target.value)}
+              placeholder="Pro Monthly price_..."
+              className="w-full glass-input rounded-xl px-3 py-1.5 text-[11px] font-mono"
+            />
+            <input
+              dir="ltr"
+              value={stripeYearly}
+              onChange={(e) => setStripeYearly(e.target.value)}
+              placeholder="Pro Yearly price_..."
+              className="w-full glass-input rounded-xl px-3 py-1.5 text-[11px] font-mono"
+            />
+          </div>
+          {endpoints?.stripeWebhook && (
+            <div className="rounded-lg bg-slate-900/70 border border-slate-800 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10px] font-mono" dir="ltr">
+              <span className="text-slate-400 truncate">Webhook: {endpoints.stripeWebhook}</span>
+              <button type="button" onClick={() => copyValue("stripe-wh", endpoints.stripeWebhook)} className="text-indigo-300 cursor-pointer shrink-0">
+                {copiedId === "stripe-wh" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              </button>
+            </div>
+          )}
           <button
             disabled={savingKey === "stripe"}
             onClick={() =>
@@ -466,6 +554,10 @@ export function PaymentProvidersTab({
                 publishableKey: stripePub,
                 secretKey: stripeSec || undefined,
                 webhookSecret: stripeWh || undefined,
+                plusMonthlyPriceId: stripePlusMonthly,
+                plusYearlyPriceId: stripePlusYearly,
+                monthlyPriceId: stripeMonthly,
+                yearlyPriceId: stripeYearly,
               })
             }
             className="w-full rounded-xl bg-slate-800 hover:bg-slate-700 text-white py-2 text-xs font-bold cursor-pointer"
@@ -513,6 +605,44 @@ export function PaymentProvidersTab({
             placeholder={`Webhook Secret (${providers.lemonSqueezy.webhookSecret.configured ? providers.lemonSqueezy.webhookSecret.preview : "أدخل سر Webhook"})`}
             className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
           />
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              dir="ltr"
+              value={lsPlusMonthly}
+              onChange={(e) => setLsPlusMonthly(e.target.value)}
+              placeholder="Plus Monthly Variant ID"
+              className="w-full glass-input rounded-xl px-3 py-1.5 text-[11px] font-mono"
+            />
+            <input
+              dir="ltr"
+              value={lsPlusYearly}
+              onChange={(e) => setLsPlusYearly(e.target.value)}
+              placeholder="Plus Yearly Variant ID"
+              className="w-full glass-input rounded-xl px-3 py-1.5 text-[11px] font-mono"
+            />
+            <input
+              dir="ltr"
+              value={lsMonthly}
+              onChange={(e) => setLsMonthly(e.target.value)}
+              placeholder="Pro Monthly Variant ID"
+              className="w-full glass-input rounded-xl px-3 py-1.5 text-[11px] font-mono"
+            />
+            <input
+              dir="ltr"
+              value={lsYearly}
+              onChange={(e) => setLsYearly(e.target.value)}
+              placeholder="Pro Yearly Variant ID"
+              className="w-full glass-input rounded-xl px-3 py-1.5 text-[11px] font-mono"
+            />
+          </div>
+          {endpoints?.lemonSqueezyWebhook && (
+            <div className="rounded-lg bg-slate-900/70 border border-slate-800 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10px] font-mono" dir="ltr">
+              <span className="text-slate-400 truncate">Webhook: {endpoints.lemonSqueezyWebhook}</span>
+              <button type="button" onClick={() => copyValue("ls-wh", endpoints.lemonSqueezyWebhook || "")} className="text-indigo-300 cursor-pointer shrink-0">
+                {copiedId === "ls-wh" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              </button>
+            </div>
+          )}
           <button
             disabled={savingKey === "lemonSqueezy"}
             onClick={() =>
@@ -520,11 +650,158 @@ export function PaymentProvidersTab({
                 storeId: lsStore,
                 apiKey: lsKey || undefined,
                 webhookSecret: lsWh || undefined,
+                plusMonthlyVariantId: lsPlusMonthly,
+                plusYearlyVariantId: lsPlusYearly,
+                monthlyVariantId: lsMonthly,
+                yearlyVariantId: lsYearly,
               })
             }
             className="w-full rounded-xl bg-slate-800 hover:bg-slate-700 text-white py-2 text-xs font-bold cursor-pointer"
           >
             حفظ إعدادات Lemon Squeezy
+          </button>
+        </div>
+
+        {/* Paddle Billing Card */}
+        <div className="glass-card rounded-2xl p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-white">Paddle Billing (الدفع الفوري العالمي)</h3>
+              <p className="text-[11px] text-slate-400">معالجة البطاقات وPayPal وApple Pay مع إشعارات Webhook</p>
+            </div>
+            <button
+              onClick={() => void saveProvider("paddle", { enabled: !providers.paddle.enabled })}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                providers.paddle.enabled
+                  ? "bg-emerald-500/20 border-emerald-400/35 text-emerald-200"
+                  : "bg-slate-800 border-slate-700 text-slate-400"
+              }`}
+            >
+              {providers.paddle.enabled ? "مفعّل" : "مغلق"}
+            </button>
+          </div>
+          <input
+            value={paddleVendor}
+            onChange={(e) => setPaddleVendor(e.target.value)}
+            placeholder="Vendor / Seller ID"
+            className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+          />
+          <input
+            type="password"
+            value={paddleKey}
+            onChange={(e) => setPaddleKey(e.target.value)}
+            placeholder={`API Key (${providers.paddle.apiKey.configured ? providers.paddle.apiKey.preview : "pdl_..."})`}
+            className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+          />
+          <input
+            type="password"
+            value={paddleWh}
+            onChange={(e) => setPaddleWh(e.target.value)}
+            placeholder={`Webhook Secret (${providers.paddle.webhookSecret.configured ? providers.paddle.webhookSecret.preview : "pdl_ntfset_..."})`}
+            className="w-full glass-input rounded-xl px-3 py-2 text-xs font-mono"
+          />
+          <input
+            dir="ltr"
+            value={paddleCheckoutBase}
+            onChange={(e) => setPaddleCheckoutBase(e.target.value)}
+            placeholder="Checkout Link Base URL (اختياري https://...)"
+            className="w-full glass-input rounded-xl px-3 py-1.5 text-[11px] font-mono"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              dir="ltr"
+              value={paddleMonthly}
+              onChange={(e) => setPaddleMonthly(e.target.value)}
+              placeholder="Monthly Price ID (pri_...)"
+              className="w-full glass-input rounded-xl px-3 py-1.5 text-[11px] font-mono"
+            />
+            <input
+              dir="ltr"
+              value={paddleYearly}
+              onChange={(e) => setPaddleYearly(e.target.value)}
+              placeholder="Yearly Price ID (pri_...)"
+              className="w-full glass-input rounded-xl px-3 py-1.5 text-[11px] font-mono"
+            />
+          </div>
+          {endpoints?.paddleWebhook && (
+            <div className="rounded-lg bg-slate-900/70 border border-slate-800 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10px] font-mono" dir="ltr">
+              <span className="text-slate-400 truncate">Webhook: {endpoints.paddleWebhook}</span>
+              <button type="button" onClick={() => copyValue("paddle-wh", endpoints.paddleWebhook || "")} className="text-indigo-300 cursor-pointer shrink-0">
+                {copiedId === "paddle-wh" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              </button>
+            </div>
+          )}
+          <button
+            disabled={savingKey === "paddle"}
+            onClick={() =>
+              void saveProvider("paddle", {
+                vendorId: paddleVendor,
+                apiKey: paddleKey || undefined,
+                webhookSecret: paddleWh || undefined,
+                checkoutBaseUrl: paddleCheckoutBase,
+                monthlyPriceId: paddleMonthly,
+                yearlyPriceId: paddleYearly,
+              })
+            }
+            className="w-full rounded-xl bg-slate-800 hover:bg-slate-700 text-white py-2 text-xs font-bold cursor-pointer"
+          >
+            حفظ إعدادات Paddle
+          </button>
+        </div>
+
+        {/* Manual / Local Transfer Config Card */}
+        <div className="glass-card rounded-2xl p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-white">إعدادات الدفع المحلي المباشر داخل التطبيق</h3>
+              <p className="text-[11px] text-slate-400">تظهر في نسخ GitHub فقط لإرسال رقم المرجع وتفعيل الحساب</p>
+            </div>
+            <button
+              onClick={() =>
+                void saveProvider("manualLocal", { enabled: !providers.manualLocal.enabled })
+              }
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                providers.manualLocal.enabled
+                  ? "bg-emerald-500/20 border-emerald-400/35 text-emerald-200"
+                  : "bg-slate-800 border-slate-700 text-slate-400"
+              }`}
+            >
+              {providers.manualLocal.enabled ? "مفعّل" : "مغلق"}
+            </button>
+          </div>
+          <input
+            value={manualMethodsLabel}
+            onChange={(e) => setManualMethodsLabel(e.target.value)}
+            placeholder="الوسائل المتاحة (مثال: Vodafone Cash · InstaPay · STC Pay)"
+            className="w-full glass-input rounded-xl px-3 py-2 text-xs"
+          />
+          <textarea
+            rows={2}
+            value={manualInstAr}
+            onChange={(e) => setManualInstAr(e.target.value)}
+            placeholder="تعليمات التحويل بالعربية (رقم المحفظة / الحساب وكيفية إرسال المرجع)..."
+            className="w-full glass-input rounded-xl px-3 py-2 text-xs"
+          />
+          <textarea
+            dir="ltr"
+            rows={2}
+            value={manualInstEn}
+            onChange={(e) => setManualInstEn(e.target.value)}
+            placeholder="Transfer instructions in English..."
+            className="w-full glass-input rounded-xl px-3 py-2 text-xs"
+          />
+          <button
+            disabled={savingKey === "manualLocal"}
+            onClick={() =>
+              void saveProvider("manualLocal", {
+                methodsLabel: manualMethodsLabel,
+                instructionsAr: manualInstAr,
+                instructionsEn: manualInstEn,
+              })
+            }
+            className="w-full rounded-xl bg-slate-800 hover:bg-slate-700 text-white py-2 text-xs font-bold cursor-pointer"
+          >
+            حفظ إعدادات التحويل المحلي
           </button>
         </div>
       </div>

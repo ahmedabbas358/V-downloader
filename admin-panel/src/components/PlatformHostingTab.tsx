@@ -15,6 +15,9 @@ import {
   Database,
   ArrowLeftRight,
   Activity,
+  Download,
+  Upload,
+  Shield,
 } from "lucide-react";
 import type { HostingProviderId } from "@/lib/types";
 import type {
@@ -69,6 +72,17 @@ export function PlatformHostingTab({
   const [healthProbe, setHealthProbe] = useState<{ ok: boolean; text: string } | null>(null);
   const [copiedId, setCopiedId] = useState("");
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [backupPassphrase, setBackupPassphrase] = useState("");
+  const [exportingBackup, setExportingBackup] = useState(false);
+  const [migrationEnvText, setMigrationEnvText] = useState("");
+  const [restoreBundle, setRestoreBundle] = useState("");
+  const [restorePassphrase, setRestorePassphrase] = useState("");
+  const [restoreMode, setRestoreMode] = useState<"merge" | "replace">("merge");
+  const [restoringBackup, setRestoringBackup] = useState(false);
+  const [probingFailover, setProbingFailover] = useState(false);
+  const [failoverResults, setFailoverResults] = useState<
+    Array<{ url: string; ok: boolean; latencyMs: number; policyVersion: number | null; statusText: string }>
+  >([]);
 
   useEffect(() => {
     if (!cfg) return;
@@ -169,6 +183,119 @@ export function PlatformHostingTab({
     void navigator.clipboard.writeText(value);
     setCopiedId(id);
     setTimeout(() => setCopiedId(""), 1800);
+  }
+
+  async function handleExportBackup() {
+    setExportingBackup(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/admin/backup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "export",
+          passphrase: backupPassphrase.trim() || undefined,
+        }),
+      });
+      const data = (await res.json()) as {
+        bundle?: string;
+        migrationEnvChecklist?: string;
+        counts?: { subscriptions: number; policyVersion: number };
+        error?: string;
+      };
+      if (!res.ok || !data.bundle) {
+        setStatusMsg({ ok: false, text: data.error || "تعذر تصدير النسخة الاحتياطية" });
+        return;
+      }
+      if (data.migrationEnvChecklist) {
+        setMigrationEnvText(data.migrationEnvChecklist);
+      }
+      const blob = new Blob([data.bundle], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `v-media-pro-vault-${new Date().toISOString().slice(0, 10)}.vdlbackup`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setStatusMsg({
+        ok: true,
+        text: `تم تصدير النسخة المشفرة (${data.counts?.subscriptions ?? 0} اشتراك · السياسة v${data.counts?.policyVersion ?? 1}) بنجاح.`,
+      });
+      onRefresh();
+    } catch {
+      setStatusMsg({ ok: false, text: "خطأ اتصال بالخادم أثناء إنشاء النسخة الاحتياطية." });
+    } finally {
+      setExportingBackup(false);
+    }
+  }
+
+  async function handleRestoreBackup() {
+    if (!restoreBundle.trim()) return;
+    setRestoringBackup(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/admin/backup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "import",
+          bundle: restoreBundle.trim(),
+          passphrase: restorePassphrase.trim() || undefined,
+          mode: restoreMode,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        counts?: { subscriptions: number; policyVersion: number };
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setStatusMsg({ ok: false, text: data.error || "تعذرت استعادة النسخة الاحتياطية" });
+        return;
+      }
+      setRestoreBundle("");
+      setRestorePassphrase("");
+      setStatusMsg({
+        ok: true,
+        text: `تمت استعادة البيانات المشفرة بنجاح (${data.counts?.subscriptions ?? 0} اشتراك · السياسة v${data.counts?.policyVersion ?? 1}).`,
+      });
+      onRefresh();
+    } catch {
+      setStatusMsg({ ok: false, text: "خطأ اتصال بالخادم أثناء استعادة النسخة الاحتياطية." });
+    } finally {
+      setRestoringBackup(false);
+    }
+  }
+
+  async function handleProbeFailover() {
+    const urls = [productionBaseUrl, standbyApiBaseUrl]
+      .map((u) => u.trim())
+      .filter(Boolean);
+    if (urls.length === 0) {
+      setStatusMsg({
+        ok: false,
+        text: "أدخل رابط الإنتاج الأساسي أو رابط المنصة الاحتياطية أولاً لاختبار التبديل التلقائي.",
+      });
+      return;
+    }
+    setProbingFailover(true);
+    try {
+      const res = await fetch("/api/admin/backup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "probe_failover", urls }),
+      });
+      const data = (await res.json()) as {
+        results?: Array<{ url: string; ok: boolean; latencyMs: number; policyVersion: number | null; statusText: string }>;
+      };
+      setFailoverResults(data.results ?? []);
+    } catch {
+      setStatusMsg({ ok: false, text: "تعذر فحص نقاط التبديل السحابية." });
+    } finally {
+      setProbingFailover(false);
+    }
   }
 
   const cliBootstrapSnippet = `cd admin-panel
@@ -447,14 +574,158 @@ docker run -d -p 3100:3100 --env-file .env.production v-media-pro-admin`;
             توثيق كل عملية نشر في سجل التدقيق الأمني
           </label>
 
-          <button
-            onClick={() => void savePlatformSettings()}
-            disabled={saving}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white py-2.5 text-xs font-bold cursor-pointer"
-          >
-            <Save className="w-4 h-4" />
-            {saving ? "جاري التشفير والحفظ..." : "حفظ إعدادات الربط السحابي"}
-          </button>
+          <div className="flex flex-wrap gap-3">
+            <button
+              onClick={() => void savePlatformSettings()}
+              disabled={saving}
+              className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white py-2.5 px-4 text-xs font-bold cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              {saving ? "جاري التشفير والحفظ..." : "حفظ إعدادات الربط والتوجيه السحابي"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleProbeFailover()}
+              disabled={probingFailover}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-sky-600/25 hover:bg-sky-600/40 border border-sky-400/35 text-sky-100 py-2.5 px-4 text-xs font-bold cursor-pointer"
+            >
+              <Activity className="w-4 h-4" />
+              {probingFailover ? "جارٍ فحص المسارات..." : "اختبار التبديل الصامت للمواقع"}
+            </button>
+          </div>
+          {failoverResults.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              {failoverResults.map((r) => (
+                <div
+                  key={r.url}
+                  dir="ltr"
+                  className={`rounded-xl px-3 py-2 text-[11px] font-mono border flex items-center justify-between gap-2 ${
+                    r.ok
+                      ? "bg-emerald-500/10 border-emerald-400/30 text-emerald-200"
+                      : "bg-rose-500/10 border-rose-400/30 text-rose-200"
+                  }`}
+                >
+                  <span className="truncate">{r.url}</span>
+                  <span className="shrink-0">
+                    {r.statusText} · {r.latencyMs}ms
+                    {r.policyVersion != null ? ` · v${r.policyVersion}` : ""}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Encrypted Backup Export & Cross-Host Restore */}
+      <div className="glass-panel rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-bold text-white text-sm flex items-center gap-2">
+              <Shield className="w-4 h-4 text-indigo-400" />
+              النسخ الاحتياطي المشفّر والترحيل السلس بين المواقع والخوادم (AES-256-GCM VDLB1)
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              صدّر كل الاشتراكات والمفاتيح وإعدادات البوابات في ملف مشفر بالكامل للانتقال إلى خادم أعلى (Railway / Fly / Render / VPS) دون فقدان أي بيانات أو شعور المستخدمين بأي فرق.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+          <div className="rounded-xl bg-slate-900/60 border border-slate-800 p-4 space-y-3">
+            <div className="font-bold text-emerald-300 flex items-center gap-2">
+              <Download className="w-4 h-4" />
+              تصدير نسخة احتياطية مشفرة محمولة
+            </div>
+            <input
+              type="password"
+              value={backupPassphrase}
+              onChange={(e) => setBackupPassphrase(e.target.value)}
+              placeholder="كلمة مرور فك التشفير عند الترحيل (8 أحرف على الأقل - ينصح بها عند تغيير السيرفر)"
+              className="w-full glass-input rounded-xl px-3 py-2 text-xs"
+            />
+            <button
+              type="button"
+              disabled={exportingBackup}
+              onClick={() => void handleExportBackup()}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white py-2.5 text-xs font-bold cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              {exportingBackup ? "جاري التشفير والتصدير..." : "تصدير وتحميل ملف .vdlbackup"}
+            </button>
+            {migrationEnvText && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-slate-300">
+                  <span>قائمة متغيرات البيئة للسيرفر الجديد:</span>
+                  <button
+                    type="button"
+                    onClick={() => copyText("env-checklist", migrationEnvText)}
+                    className="text-indigo-300 hover:text-indigo-200 cursor-pointer"
+                  >
+                    {copiedId === "env-checklist" ? "تم النسخ ✓" : "نسخ الكل"}
+                  </button>
+                </div>
+                <pre dir="ltr" className="rounded-xl bg-slate-950/90 border border-slate-800 p-2.5 text-[10px] font-mono text-slate-300 overflow-x-auto text-left max-h-36">
+                  {migrationEnvText}
+                </pre>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl bg-slate-900/60 border border-slate-800 p-4 space-y-3">
+            <div className="font-bold text-amber-300 flex items-center gap-2">
+              <Upload className="w-4 h-4" />
+              استعادة أو دمج نسخة احتياطية مشفرة
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1.5 text-[11px] text-slate-200 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                اختيار ملف .vdlbackup
+                <input
+                  type="file"
+                  accept=".vdlbackup,.txt"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    void file.text().then((txt) => setRestoreBundle(txt.trim()));
+                  }}
+                />
+              </label>
+              <select
+                value={restoreMode}
+                onChange={(e) => setRestoreMode(e.target.value as "merge" | "replace")}
+                className="rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-[11px] text-white"
+              >
+                <option value="merge">دمج آمن مع البيانات الحالية (Merge)</option>
+                <option value="replace">استبدال كامل للخزينة (Replace)</option>
+              </select>
+            </div>
+            <textarea
+              dir="ltr"
+              rows={2}
+              value={restoreBundle}
+              onChange={(e) => setRestoreBundle(e.target.value)}
+              placeholder="VDLB1...."
+              className="w-full glass-input rounded-xl px-3 py-2 text-[11px] font-mono"
+            />
+            <input
+              type="password"
+              value={restorePassphrase}
+              onChange={(e) => setRestorePassphrase(e.target.value)}
+              placeholder="كلمة مرور النسخة الاحتياطية (إن وُجدت)"
+              className="w-full glass-input rounded-xl px-3 py-2 text-xs"
+            />
+            <button
+              type="button"
+              disabled={restoringBackup || !restoreBundle.trim()}
+              onClick={() => void handleRestoreBackup()}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white py-2.5 text-xs font-bold cursor-pointer"
+            >
+              <Upload className="w-4 h-4" />
+              {restoringBackup ? "جاري التحقق والاستعادة..." : "استعادة الخزينة المشفرة الآن"}
+            </button>
+          </div>
         </div>
       </div>
 
