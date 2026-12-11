@@ -880,7 +880,7 @@ fun DownloadPageImplV2(
             }
             val headerBgColor by androidx.compose.animation.animateColorAsState(
                 targetValue =
-                    if (isHeaderElevated) MaterialTheme.colorScheme.surfaceContainer
+                    if (isHeaderElevated) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f)
                     else Color.Transparent,
                 animationSpec = tween(durationMillis = 200),
                 label = "queueHeaderBg",
@@ -920,7 +920,7 @@ fun DownloadPageImplV2(
                         SelectionGroupRow(
                             modifier =
                                 Modifier.horizontalScroll(rememberScrollState())
-                                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                                    .padding(horizontal = 14.dp, vertical = 2.dp)
                         ) {
                             listOf(Filter.All, Filter.Downloading, Filter.Finished, Filter.Canceled).forEach { filter ->
                                 SelectionGroupItem(
@@ -931,7 +931,7 @@ fun DownloadPageImplV2(
                                             activeContentColor =
                                                 LocalFixedColorRoles.current.onTertiaryFixed,
                                         ),
-                                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     selected = activeFilter == filter,
                                     onClick = {
                                         if (activeFilter == filter) {

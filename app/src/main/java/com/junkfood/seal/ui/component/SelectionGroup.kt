@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.junkfood.seal.ui.common.LocalFixedColorRoles
 import com.junkfood.seal.ui.theme.SealTheme
 
@@ -77,11 +78,11 @@ fun SelectionGroupScope.SelectionGroupItem(
         interactionSource = interactionSource,
     ) {
         Row(
-            modifier = Modifier.heightIn(min = 30.dp).widthIn(min = 48.dp).padding(contentPadding),
+            modifier = Modifier.heightIn(min = 30.dp).widthIn(min = 36.dp).padding(contentPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            ProvideTextStyle(MaterialTheme.typography.labelLarge) { content.invoke(this) }
+            ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp)) { content.invoke(this) }
         }
     }
 }

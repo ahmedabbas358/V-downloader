@@ -372,7 +372,17 @@ class EntitlementRepository(
         }
 
         if (synced.revoked?.isRevoked == true) {
-            handleRevoked(BillingErrorSanitizer.sanitizeRevokedReason(synced.revoked.reason))
+            val prevState = mutableEntitlementState.value
+            val lastRevokedNotified = runCatching { mmkv.decodeLong(KEY_LAST_REVOKED_NOTIFIED, 0L) }.getOrDefault(0L)
+            val revokedAtMs = synced.revoked.revokedAtMs.takeIf { it > 0L } ?: synced.serverTimeMs
+            val shouldNotify = prevState is EntitlementState.Pro || revokedAtMs > lastRevokedNotified
+            if (shouldNotify) {
+                runCatching { mmkv.encode(KEY_LAST_REVOKED_NOTIFIED, revokedAtMs) }
+            }
+            handleRevoked(
+                reason = BillingErrorSanitizer.sanitizeRevokedReason(synced.revoked.reason),
+                emitNotice = shouldNotify,
+            )
             return
         }
 
@@ -690,10 +700,13 @@ class EntitlementRepository(
         }
     }
 
-    private fun handleRevoked(reason: String) {
+    private fun handleRevoked(reason: String, emitNotice: Boolean = true) {
+        val safeReason = BillingErrorSanitizer.sanitizeRevokedReason(reason)
         vault.clear()
-        mutableEntitlementState.value = EntitlementState.Revoked(reason)
-        mutableBillingNotice.value = BillingNoticeEvent.EntitlementRevoked(reason)
+        mutableEntitlementState.value = EntitlementState.Revoked(safeReason)
+        if (emitNotice) {
+            mutableBillingNotice.value = BillingNoticeEvent.EntitlementRevoked(safeReason)
+        }
     }
 
     private fun createChannelGateway(): BillingGateway {
@@ -756,6 +769,7 @@ class EntitlementRepository(
         private const val TAG = "EntitlementRepository"
         private const val KEY_INSTALL_SALT = "entitlement_install_salt_v1"
         private const val KEY_STICKY_ENDPOINT = "entitlement_sticky_base_v1"
+        private const val KEY_LAST_REVOKED_NOTIFIED = "entitlement_last_revoked_at_ms"
         private const val VAULT_FILE_NAME = "vdl_entitlement_v1.bin"
         private const val POLICY_FILE_NAME = "vdl_remote_policy_v1.bin"
         private const val QUOTA_FILE_NAME = "vdl_daily_quota_v1.bin"

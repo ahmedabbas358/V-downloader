@@ -80,8 +80,11 @@ export function AdminShell({
       verifyReceipt: string;
       remotePolicy: string;
       deviceSync: string;
+      directCheckout?: string;
       googlePlayRtdn: string;
       stripeWebhook: string;
+      lemonSqueezyWebhook?: string;
+      paddleWebhook?: string;
     };
     gradleSnippet: string;
   }>(null);

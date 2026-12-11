@@ -155,7 +155,7 @@ fun GlassBottomNavigationBar(
                 Modifier
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
-                    .height(64.dp)
+                    .height(66.dp)
                     .shadow(
                         elevation = if (glassEnabled) 18.dp else 8.dp,
                         shape = pillShape,
