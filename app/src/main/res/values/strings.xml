@@ -1038,4 +1038,22 @@
     <string name="pro_synced_toast">Subscription status synced cleanly.</string>
     <string name="pro_verification_failed_safe">Could not confirm your purchase at the moment. Please try again shortly.</string>
     <string name="pro_subscription_inactive_safe">Your subscription is no longer active.</string>
+    <string name="pro_direct_wizard_step1_title">1. Choose Transfer Method</string>
+    <string name="pro_direct_wizard_step2_title">2. Complete Transfer &amp; Confirm</string>
+    <string name="pro_direct_create_order">Create Secure Order</string>
+    <string name="pro_direct_order_code">Order Code</string>
+    <string name="pro_direct_receiver_account">Account / Wallet</string>
+    <string name="pro_direct_receiver_name">Receiver Name</string>
+    <string name="pro_direct_amount_locked">Locked Amount</string>
+    <string name="pro_direct_copied">Copied to clipboard</string>
+    <string name="pro_direct_copy">Copy</string>
+    <string name="pro_local_duplicate_ref">This transfer reference was already submitted or expired. Please check your reference code.</string>
+    <string name="pro_direct_orders_title">My Transfer Orders</string>
+    <string name="pro_order_status_awaiting">Awaiting Transfer</string>
+    <string name="pro_order_status_pending">Under Review</string>
+    <string name="pro_order_status_approved">Approved</string>
+    <string name="pro_order_status_rejected">Rejected</string>
+    <string name="pro_order_status_expired">Expired</string>
+    <string name="pro_direct_back_to_rails">Change Method</string>
+    <string name="pro_direct_no_cards_badge">No credit card required · Encrypted direct transfer</string>
 </resources>

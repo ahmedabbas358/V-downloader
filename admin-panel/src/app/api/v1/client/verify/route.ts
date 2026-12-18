@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 import { clientOpaqueJsonError, sanitizeClientErrorText } from "@/lib/clientErrors";
 import { sha256Hex } from "@/lib/crypto";
@@ -7,8 +6,10 @@ import { checkRateLimit, extractClientIp } from "@/lib/rateLimit";
 import {
   createOrUpsertSubscription,
   getClientVerifyBundle,
+  getRemoteControlPolicy,
   recordAuditEvent,
 } from "@/lib/store";
+import { decodeIncomingClientRequest } from "@/lib/transportCrypto";
 import type { ProProductId } from "@/lib/types";
 
 const VerifySchema = z.object({
@@ -40,9 +41,19 @@ export async function POST(request: Request) {
     return clientOpaqueJsonError(429, "RATE_LIMITED", { verified: false });
   }
 
-  const parsed = VerifySchema.safeParse(await request.json().catch(() => null));
+  const currentPolicy = await getRemoteControlPolicy();
+  const decoded = await decodeIncomingClientRequest<unknown>(
+    request,
+    "/api/v1/client/verify",
+    currentPolicy.requireEncryptedTransport
+  );
+  if (!decoded.ok) {
+    return clientOpaqueJsonError(403, "CLIENT_REJECTED", { verified: false });
+  }
+
+  const parsed = VerifySchema.safeParse(decoded.data);
   if (!parsed.success) {
-    return clientOpaqueJsonError(400, "BAD_REQUEST", { verified: false });
+    return decoded.toResponse({ verified: false, code: "BAD_REQUEST", error: "Invalid request parameters" }, 400);
   }
 
   const data = parsed.data;
@@ -56,7 +67,7 @@ export async function POST(request: Request) {
       targetId: data.installIdHash?.slice(0, 12) || "unknown",
       summary: `رفض تحقق بسبب اختلاف الحزمة (${data.packageName})`,
     });
-    return clientOpaqueJsonError(403, "CLIENT_REJECTED", { verified: false });
+    return decoded.toResponse({ verified: false, code: "CLIENT_REJECTED", error: "Client verification failed" }, 403);
   }
   const allowedCerts = (process.env.VDL_ALLOWED_SIGNING_CERTS || "")
     .split(",")
@@ -74,7 +85,7 @@ export async function POST(request: Request) {
       targetId: data.installIdHash?.slice(0, 12) || "unknown",
       summary: "رفض تحقق بسبب عدم تطابق شهادة التوقيع",
     });
-    return clientOpaqueJsonError(403, "CLIENT_REJECTED", { verified: false });
+    return decoded.toResponse({ verified: false, code: "CLIENT_REJECTED", error: "Client verification failed" }, 403);
   }
 
   const tokenHash = sha256Hex(data.purchaseToken);
@@ -88,7 +99,7 @@ export async function POST(request: Request) {
       existingSub.status === "REFUNDED" ||
       existingSub.status === "EXPIRED")
   ) {
-    return NextResponse.json({
+    return decoded.toResponse({
       verified: false,
       code: "SUBSCRIPTION_INACTIVE",
       productId: data.productId,
@@ -104,7 +115,7 @@ export async function POST(request: Request) {
   // 2. Check VIP Free Comp grant bound to this device
   if (data.installIdHash) {
     if (deviceEntitlement.vipGrant) {
-      return NextResponse.json({
+      return decoded.toResponse({
         verified: true,
         productId: "vdownloader_pro_yearly",
         isLifetime: deviceEntitlement.vipGrant.expiresAtMs == null,
@@ -112,7 +123,7 @@ export async function POST(request: Request) {
       });
     }
     if (deviceEntitlement.revokedRecord) {
-      return NextResponse.json({
+      return decoded.toResponse({
         verified: false,
         code: "SUBSCRIPTION_INACTIVE",
         productId: data.productId,
@@ -126,7 +137,7 @@ export async function POST(request: Request) {
   }
 
   if (!policy.googlePlayBillingEnabled || !vault.googlePlay.enabled) {
-    return NextResponse.json({
+    return decoded.toResponse({
       verified: false,
       code: "BILLING_UNAVAILABLE",
       productId: data.productId,
@@ -153,13 +164,23 @@ export async function POST(request: Request) {
         targetId: tokenHash.slice(0, 12),
         summary: `رفض إيصال Play: ${playRes.revokedReason || "invalid"}`,
       });
-      return NextResponse.json({
+      return decoded.toResponse({
         verified: false,
         code: "PURCHASE_REJECTED",
         productId: data.productId,
         isLifetime: false,
         expiresAtMs: playRes.expiresAtMs,
         revokedReason: "Purchase could not be confirmed",
+      });
+    }
+    if (playRes.expiresAtMs != null && playRes.expiresAtMs <= Date.now()) {
+      return decoded.toResponse({
+        verified: false,
+        code: "SUBSCRIPTION_INACTIVE",
+        productId: data.productId,
+        isLifetime: false,
+        expiresAtMs: playRes.expiresAtMs,
+        revokedReason: "Subscription has expired",
       });
     }
     await createOrUpsertSubscription(
@@ -180,7 +201,7 @@ export async function POST(request: Request) {
       "google-play-verifier",
       ip
     );
-    return NextResponse.json({
+    return decoded.toResponse({
       verified: true,
       productId: data.productId,
       isLifetime: playRes.isLifetime,
@@ -198,7 +219,7 @@ export async function POST(request: Request) {
       targetId: "googlePlay",
       summary: "محاولة تحقق Play بدون ملف Service Account JSON وفي وضع غير تجريبي",
     });
-    return NextResponse.json(
+    return decoded.toResponse(
       {
         verified: false,
         code: "BILLING_UNAVAILABLE",
@@ -206,7 +227,7 @@ export async function POST(request: Request) {
         isLifetime: false,
         revokedReason: "Billing verification is temporarily unavailable",
       },
-      { status: 503 }
+      503
     );
   }
 
@@ -237,7 +258,7 @@ export async function POST(request: Request) {
     ip
   );
 
-  return NextResponse.json({
+  return decoded.toResponse({
     verified: true,
     productId: data.productId,
     isLifetime: !data.isSubscription,

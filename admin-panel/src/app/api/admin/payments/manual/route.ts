@@ -27,6 +27,7 @@ const CreateManualSchema = z.object({
 const ReviewManualSchema = z.object({
   id: z.string().min(1),
   decision: z.enum(["APPROVE", "REJECT"]),
+  rejectionReason: z.string().max(140).optional(),
 });
 
 export async function POST(request: Request) {
@@ -37,12 +38,19 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "بيانات التحويل اليدوي غير صالحة" }, { status: 400 });
   }
-  const created = await createManualPaymentRequest(
-    parsed.data,
-    guard.session.username,
-    guard.ip
-  );
-  return NextResponse.json({ request: created }, { status: 201 });
+  try {
+    const created = await createManualPaymentRequest(
+      parsed.data,
+      guard.session.username,
+      guard.ip
+    );
+    return NextResponse.json({ request: created }, { status: 201 });
+  } catch (err) {
+    if (err instanceof ManualPaymentConflictError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
+    throw err;
+  }
 }
 
 export async function PATCH(request: Request) {
@@ -58,7 +66,8 @@ export async function PATCH(request: Request) {
       parsed.data.id,
       parsed.data.decision,
       guard.session.username,
-      guard.ip
+      guard.ip,
+      parsed.data.rejectionReason ?? ""
     );
     if (!reviewed) {
       return NextResponse.json({ error: "الطلب غير موجود" }, { status: 404 });

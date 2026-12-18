@@ -231,7 +231,7 @@ class PlayBillingGateway(
     override suspend fun launchPurchase(activity: Activity, productId: String): PurchaseOutcome {
         if (!billingClient.isReady) {
             startConnection()
-            return PurchaseOutcome.Unavailable("Google Play Billing is connecting. Please try again.")
+            return PurchaseOutcome.Unavailable("Store billing is connecting. Please try again.")
         }
         val details =
             productDetailsCache[productId]
@@ -240,7 +240,7 @@ class PlayBillingGateway(
                     productDetailsCache[productId]
                 }
                 ?: return PurchaseOutcome.Unavailable(
-                    "Product '$productId' is not yet published in Google Play Console."
+                    "Selected plan is temporarily unavailable. Please try again later."
                 )
 
         val productDetailsParamsBuilder =

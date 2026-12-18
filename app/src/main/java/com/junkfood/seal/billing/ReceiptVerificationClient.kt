@@ -54,6 +54,7 @@ class ReceiptVerificationClient(
     private val httpClient: OkHttpClient = defaultHttpClient,
     private val endpointsProvider: () -> List<String> = { listOf(endpointUrl) },
     private val onHealthyBaseUrlSelected: (String) -> Unit = {},
+    private val publicKeySpkiBase64: String = "",
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -81,8 +82,26 @@ class ReceiptVerificationClient(
             for (targetUrl in candidates) {
                 val outcome =
                     runCatching {
+                        val sealed =
+                            if (publicKeySpkiBase64.isNotBlank()) {
+                                runCatching {
+                                    TransportCryptoBox.sealRequest(
+                                        payloadJson = encodedBody,
+                                        serverPublicKeySpkiBase64 = publicKeySpkiBase64,
+                                        routePath = VERIFY_ROUTE_PATH,
+                                    )
+                                }.getOrNull()
+                            } else {
+                                null
+                            }
+                        if (publicKeySpkiBase64.isNotBlank() && sealed == null) {
+                            return@runCatching ReceiptVerificationOutcome.NetworkUnavailable(
+                                "Unable to secure verification request"
+                            )
+                        }
+
                         val body =
-                            encodedBody.toRequestBody(
+                            (sealed?.bodyJson ?: encodedBody).toRequestBody(
                                 "application/json; charset=utf-8".toMediaType()
                             )
                         val request =
@@ -90,6 +109,15 @@ class ReceiptVerificationClient(
                                 .url(targetUrl)
                                 .post(body)
                                 .header("Accept", "application/json")
+                                .header(
+                                    TransportCryptoBox.HEADER_CLIENT_ID,
+                                    TransportCryptoBox.CLIENT_HEADER_VALUE,
+                                )
+                                .apply {
+                                    if (sealed != null) {
+                                        header(TransportCryptoBox.HEADER_ENC_VERSION, "VDLE1")
+                                    }
+                                }
                                 .build()
 
                         httpClient.newCall(request).execute().use { response ->
@@ -104,7 +132,14 @@ class ReceiptVerificationClient(
                                     "Verification service is temporarily unavailable"
                                 )
                             }
-                            val parsed = json.decodeFromString<ReceiptVerificationResponse>(raw)
+                            val decodedJson =
+                                TransportCryptoBox.openResponseStrict(
+                                    responseBodyRaw = raw,
+                                    responseKey = sealed?.responseKey,
+                                    routePath = VERIFY_ROUTE_PATH,
+                                )
+                            val parsed =
+                                json.decodeFromString<ReceiptVerificationResponse>(decodedJson)
                             val healthyBase = EndpointFailoverResolver.toBaseOrigin(targetUrl)
                             if (healthyBase.isNotBlank()) onHealthyBaseUrlSelected(healthyBase)
                             if (parsed.verified) {
@@ -139,6 +174,8 @@ class ReceiptVerificationClient(
         }
 
     companion object {
+        private const val VERIFY_ROUTE_PATH = "/api/v1/client/verify"
+
         private val defaultHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .connectTimeout(8, TimeUnit.SECONDS)

@@ -8,6 +8,8 @@ const PolicyPatchSchema = z.object({
   googlePlayBillingEnabled: z.boolean().optional(),
   showProUpgradeUi: z.boolean().optional(),
   directPaymentsEnabled: z.boolean().optional(),
+  paymentPhase: z.enum(["DIRECT_LOCAL_ONLY", "DUAL_CHANNEL", "GOOGLE_PLAY_PRIMARY"]).optional(),
+  requireEncryptedTransport: z.boolean().optional(),
   globalFreeMode: z.boolean().optional(),
   offlineGraceHours: z.number().int().min(1).max(720).optional(),
   maintenanceMode: z.boolean().optional(),

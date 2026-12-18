@@ -12,8 +12,15 @@ import {
   AlertTriangle,
   Copy,
   Check,
+  Trash2,
+  ChevronDown,
+  Wallet,
 } from "lucide-react";
-import type { ManualPaymentRequest, ProProductId } from "@/lib/types";
+import type {
+  DirectTransferMethodConfig,
+  ManualPaymentRequest,
+  ProProductId,
+} from "@/lib/types";
 
 interface MaskedSecret {
   configured: boolean;
@@ -71,6 +78,7 @@ export interface MaskedProvidersPayload {
     methodsLabel: string;
     instructionsAr: string;
     instructionsEn: string;
+    transferMethods?: DirectTransferMethodConfig[];
   };
 }
 
@@ -133,10 +141,14 @@ export function PaymentProvidersTab({
   const [paddleMonthly, setPaddleMonthly] = useState(providers?.paddle.monthlyPriceId || "");
   const [paddleYearly, setPaddleYearly] = useState(providers?.paddle.yearlyPriceId || "");
 
-  // Manual Local Instructions fields
+  // Manual Local Instructions & Cardless Direct Transfer Rails fields
   const [manualMethodsLabel, setManualMethodsLabel] = useState(providers?.manualLocal.methodsLabel || "");
   const [manualInstAr, setManualInstAr] = useState(providers?.manualLocal.instructionsAr || "");
   const [manualInstEn, setManualInstEn] = useState(providers?.manualLocal.instructionsEn || "");
+  const [transferMethods, setTransferMethods] = useState<DirectTransferMethodConfig[]>(
+    providers?.manualLocal.transferMethods ?? []
+  );
+  const [rejectionReasons, setRejectionReasons] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!providers) return;
@@ -162,7 +174,34 @@ export function PaymentProvidersTab({
     setManualMethodsLabel(providers.manualLocal.methodsLabel || "");
     setManualInstAr(providers.manualLocal.instructionsAr || "");
     setManualInstEn(providers.manualLocal.instructionsEn || "");
+    setTransferMethods(providers.manualLocal.transferMethods ?? []);
   }, [providers]);
+
+  function addTransferRail() {
+    const idx = transferMethods.length + 1;
+    setTransferMethods((prev) => [
+      ...prev,
+      {
+        id: `rail_${Date.now().toString(36)}_${idx}`,
+        nameAr: "",
+        nameEn: "",
+        accountIdentifier: "",
+        accountHolderName: "",
+        currency: "EGP",
+        instructionsAr: "",
+        instructionsEn: "",
+        enabled: true,
+      },
+    ]);
+  }
+
+  function updateRail(id: string, patch: Partial<DirectTransferMethodConfig>) {
+    setTransferMethods((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  }
+
+  function removeRail(id: string) {
+    setTransferMethods((prev) => prev.filter((r) => r.id !== id));
+  }
 
   function copyValue(id: string, value: string) {
     void navigator.clipboard.writeText(value);
@@ -264,10 +303,15 @@ export function PaymentProvidersTab({
     setSavingKey(id);
     setNotice(null);
     try {
+      const rejectionReason = decision === "REJECT" ? (rejectionReasons[id] || "").trim() : "";
       const res = await fetch("/api/admin/payments/manual", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, decision }),
+        body: JSON.stringify({
+          id,
+          decision,
+          rejectionReason: rejectionReason || undefined,
+        }),
       });
       const data = (await res.json()) as { error?: string };
       if (res.ok) {
@@ -470,8 +514,182 @@ export function PaymentProvidersTab({
         </div>
       </div>
 
-      {/* 2. Direct-Channel Gateways (Stripe + Lemon Squeezy) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {/* 2. PRIMARY: Cardless Direct Transfer Rails Manager (Direct/GitHub Channel ONLY) */}
+      <div className="glass-card rounded-2xl p-6 border-emerald-400/25 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-emerald-500/20 text-emerald-300">
+              <Wallet className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-white">
+                نظام الدفع المباشر بلا بطاقات (المحافظ / التحويل البنكي / InstaPay / USDT)
+              </h3>
+              <p className="text-xs text-slate-400">
+                ينشئ طلباً برمز VMP-XXXX-XXXX وسعر مقفل من الخادم مع منع تكرار أرقام المراجع · معزول عن Google Play تماماً
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() =>
+              void saveProvider("manualLocal", { enabled: !providers.manualLocal.enabled })
+            }
+            className={`px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+              providers.manualLocal.enabled
+                ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-200"
+                : "bg-slate-800 border-slate-700 text-slate-300"
+            }`}
+          >
+            {providers.manualLocal.enabled ? "مفعّل (اضغط للإغلاق)" : "مغلق (اضغط للتفعيل)"}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <input
+            value={manualMethodsLabel}
+            onChange={(e) => setManualMethodsLabel(e.target.value)}
+            placeholder="ملخص الوسائل (Vodafone Cash · InstaPay · STC Pay)"
+            className="w-full glass-input rounded-xl px-3 py-2 text-xs"
+          />
+          <textarea
+            rows={2}
+            value={manualInstAr}
+            onChange={(e) => setManualInstAr(e.target.value)}
+            placeholder="تعليمات عامة بالعربية..."
+            className="w-full glass-input rounded-xl px-3 py-2 text-xs"
+          />
+          <textarea
+            dir="ltr"
+            rows={2}
+            value={manualInstEn}
+            onChange={(e) => setManualInstEn(e.target.value)}
+            placeholder="General transfer instructions in English..."
+            className="w-full glass-input rounded-xl px-3 py-2 text-xs"
+          />
+        </div>
+
+        <div className="space-y-3 pt-1">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-xs font-bold text-slate-200">
+              قنوات الاستلام المباشرة ({transferMethods.length})
+            </h4>
+            <button
+              type="button"
+              onClick={addTransferRail}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-400/30 text-emerald-200 px-3 py-1.5 text-[11px] font-bold cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              إضافة قناة تحويل (محفظة / حساب)
+            </button>
+          </div>
+
+          {transferMethods.length === 0 ? (
+            <div className="rounded-xl bg-slate-900/50 border border-dashed border-slate-700 p-4 text-center text-xs text-slate-400">
+              أضف قنوات التحويل مثل Vodafone Cash أو InstaPay أو STC Pay أو تحويل بنكي أو USDT TRC20 لتظهر مشفّرة داخل التطبيق.
+            </div>
+          ) : (
+            transferMethods.map((rail) => (
+              <div
+                key={rail.id}
+                className="rounded-xl bg-slate-900/70 border border-slate-800 p-4 space-y-2.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={rail.enabled}
+                      onChange={(e) => updateRail(rail.id, { enabled: e.target.checked })}
+                      className="rounded border-slate-600"
+                    />
+                    {rail.enabled ? "مفعّلة للعملاء" : "موقفة مؤقتاً"}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => removeRail(rail.id)}
+                    className="inline-flex items-center gap-1 text-[11px] text-rose-300 hover:text-rose-200 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    حذف
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-5 gap-2 text-xs">
+                  <input
+                    value={rail.nameAr}
+                    onChange={(e) => updateRail(rail.id, { nameAr: e.target.value })}
+                    placeholder="الاسم بالعربية (فودافون كاش)"
+                    className="glass-input rounded-lg px-2.5 py-1.5"
+                  />
+                  <input
+                    dir="ltr"
+                    value={rail.nameEn}
+                    onChange={(e) => updateRail(rail.id, { nameEn: e.target.value })}
+                    placeholder="Name EN (Vodafone Cash)"
+                    className="glass-input rounded-lg px-2.5 py-1.5"
+                  />
+                  <input
+                    dir="ltr"
+                    value={rail.accountIdentifier}
+                    onChange={(e) => updateRail(rail.id, { accountIdentifier: e.target.value })}
+                    placeholder="رقم المحفظة / IBAN / العنوان"
+                    className="glass-input rounded-lg px-2.5 py-1.5 font-mono"
+                  />
+                  <input
+                    value={rail.accountHolderName}
+                    onChange={(e) => updateRail(rail.id, { accountHolderName: e.target.value })}
+                    placeholder="اسم المستلم"
+                    className="glass-input rounded-lg px-2.5 py-1.5"
+                  />
+                  <input
+                    dir="ltr"
+                    value={rail.currency}
+                    onChange={(e) => updateRail(rail.id, { currency: e.target.value.toUpperCase() })}
+                    placeholder="EGP / SAR / USD"
+                    className="glass-input rounded-lg px-2.5 py-1.5 font-mono"
+                  />
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                  <input
+                    value={rail.instructionsAr}
+                    onChange={(e) => updateRail(rail.id, { instructionsAr: e.target.value })}
+                    placeholder="تعليمات خاصة بهذه القناة (عربي)"
+                    className="glass-input rounded-lg px-2.5 py-1.5"
+                  />
+                  <input
+                    dir="ltr"
+                    value={rail.instructionsEn}
+                    onChange={(e) => updateRail(rail.id, { instructionsEn: e.target.value })}
+                    placeholder="Rail-specific instructions (English)"
+                    className="glass-input rounded-lg px-2.5 py-1.5"
+                  />
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        <button
+          disabled={savingKey === "manualLocal"}
+          onClick={() =>
+            void saveProvider("manualLocal", {
+              methodsLabel: manualMethodsLabel,
+              instructionsAr: manualInstAr,
+              instructionsEn: manualInstEn,
+              transferMethods,
+            })
+          }
+          className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 text-xs font-bold cursor-pointer"
+        >
+          حفظ وتشفير قنوات الدفع المباشر بلا بطاقات
+        </button>
+      </div>
+
+      {/* Optional Collapsed Card Gateways (Disabled by Default) */}
+      <details className="glass-card rounded-2xl p-5 group">
+        <summary className="list-none flex items-center justify-between gap-2 cursor-pointer text-sm font-bold text-slate-300 hover:text-white">
+          <span>بوابات البطاقات الاختيارية (معطّلة افتراضياً — Stripe / Lemon Squeezy / Paddle)</span>
+          <ChevronDown className="w-4 h-4 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
         <div className="glass-card rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div>
@@ -748,63 +966,8 @@ export function PaymentProvidersTab({
             حفظ إعدادات Paddle
           </button>
         </div>
-
-        {/* Manual / Local Transfer Config Card */}
-        <div className="glass-card rounded-2xl p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-bold text-white">إعدادات الدفع المحلي المباشر داخل التطبيق</h3>
-              <p className="text-[11px] text-slate-400">تظهر في نسخ GitHub فقط لإرسال رقم المرجع وتفعيل الحساب</p>
-            </div>
-            <button
-              onClick={() =>
-                void saveProvider("manualLocal", { enabled: !providers.manualLocal.enabled })
-              }
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
-                providers.manualLocal.enabled
-                  ? "bg-emerald-500/20 border-emerald-400/35 text-emerald-200"
-                  : "bg-slate-800 border-slate-700 text-slate-400"
-              }`}
-            >
-              {providers.manualLocal.enabled ? "مفعّل" : "مغلق"}
-            </button>
-          </div>
-          <input
-            value={manualMethodsLabel}
-            onChange={(e) => setManualMethodsLabel(e.target.value)}
-            placeholder="الوسائل المتاحة (مثال: Vodafone Cash · InstaPay · STC Pay)"
-            className="w-full glass-input rounded-xl px-3 py-2 text-xs"
-          />
-          <textarea
-            rows={2}
-            value={manualInstAr}
-            onChange={(e) => setManualInstAr(e.target.value)}
-            placeholder="تعليمات التحويل بالعربية (رقم المحفظة / الحساب وكيفية إرسال المرجع)..."
-            className="w-full glass-input rounded-xl px-3 py-2 text-xs"
-          />
-          <textarea
-            dir="ltr"
-            rows={2}
-            value={manualInstEn}
-            onChange={(e) => setManualInstEn(e.target.value)}
-            placeholder="Transfer instructions in English..."
-            className="w-full glass-input rounded-xl px-3 py-2 text-xs"
-          />
-          <button
-            disabled={savingKey === "manualLocal"}
-            onClick={() =>
-              void saveProvider("manualLocal", {
-                methodsLabel: manualMethodsLabel,
-                instructionsAr: manualInstAr,
-                instructionsEn: manualInstEn,
-              })
-            }
-            className="w-full rounded-xl bg-slate-800 hover:bg-slate-700 text-white py-2 text-xs font-bold cursor-pointer"
-          >
-            حفظ إعدادات التحويل المحلي
-          </button>
         </div>
-      </div>
+      </details>
 
       {/* 3. Manual / Local Payments Approval Queue */}
       <div className="glass-card rounded-2xl p-6 space-y-4">
@@ -858,12 +1021,42 @@ export function PaymentProvidersTab({
                 className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-900/60 border border-slate-800 px-4 py-3 text-xs"
               >
                 <div>
-                  <div className="font-bold text-white">
-                    {m.payerName} · <span className="text-indigo-300 font-mono">{m.referenceCode}</span>
+                  <div className="flex flex-wrap items-center gap-2 font-bold text-white">
+                    {m.orderCode && (
+                      <span className="rounded bg-indigo-500/20 border border-indigo-400/30 px-2 py-0.5 text-[10px] font-mono text-indigo-200">
+                        {m.orderCode}
+                      </span>
+                    )}
+                    <span>{m.payerName || "بانتظار إثبات التحويل"}</span>
+                    <span className="text-indigo-300 font-mono">{m.referenceCode}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        m.status === "APPROVED"
+                          ? "bg-emerald-500/20 text-emerald-300"
+                          : m.status === "PENDING"
+                          ? "bg-amber-500/20 text-amber-300"
+                          : m.status === "AWAITING_TRANSFER"
+                          ? "bg-sky-500/20 text-sky-300"
+                          : "bg-rose-500/20 text-rose-300"
+                      }`}
+                    >
+                      {m.status === "AWAITING_TRANSFER"
+                        ? "بانتظار التحويل"
+                        : m.status === "PENDING"
+                        ? "قيد المراجعة"
+                        : m.status === "APPROVED"
+                        ? "معتمد"
+                        : m.status === "REJECTED"
+                        ? "مرفوض"
+                        : "منتهي"}
+                    </span>
                   </div>
-                  <div className="text-[11px] text-slate-400 tabular-nums">
+                  <div className="text-[11px] text-slate-400 tabular-nums mt-0.5">
                     {m.methodLabel} · {(m.amountUsdCents / 100).toFixed(2)} {m.currency} · {m.productId}
                   </div>
+                  {m.rejectionReason && (
+                    <div className="text-[11px] text-rose-300 mt-1">سبب الرفض: {m.rejectionReason}</div>
+                  )}
                   {m.issuedLicenseKey && (
                     <div className="flex items-center gap-2 mt-1">
                       <span className="text-[10px] font-mono text-emerald-300 break-all">
@@ -880,17 +1073,28 @@ export function PaymentProvidersTab({
                     </div>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
-                  {m.status === "PENDING" ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {m.status === "PENDING" || m.status === "AWAITING_TRANSFER" ? (
                     <>
-                      <button
-                        disabled={savingKey === m.id}
-                        onClick={() => void reviewManual(m.id, "APPROVE")}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-400/35 px-3 py-1.5 text-[11px] font-bold cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        اعتماد وإصدار مفتاح
-                      </button>
+                      <input
+                        value={rejectionReasons[m.id] || ""}
+                        onChange={(e) =>
+                          setRejectionReasons((prev) => ({ ...prev, [m.id]: e.target.value }))
+                        }
+                        placeholder="سبب الرفض (اختياري)"
+                        maxLength={140}
+                        className="glass-input rounded-lg px-2 py-1 text-[11px] w-40"
+                      />
+                      {m.status === "PENDING" && (
+                        <button
+                          disabled={savingKey === m.id}
+                          onClick={() => void reviewManual(m.id, "APPROVE")}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-400/35 px-3 py-1.5 text-[11px] font-bold cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          اعتماد وإصدار مفتاح
+                        </button>
+                      )}
                       <button
                         disabled={savingKey === m.id}
                         onClick={() => void reviewManual(m.id, "REJECT")}

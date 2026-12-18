@@ -1051,4 +1051,22 @@
     <string name="pro_synced_toast">تمت مزامنة حالة الاشتراك بأمان.</string>
     <string name="pro_verification_failed_safe">تعذر تأكيد عملية الدفع حالياً، يرجى المحاولة بعد قليل.</string>
     <string name="pro_subscription_inactive_safe">انتهت صلاحية الاشتراك أو لم يعد نشطاً.</string>
+    <string name="pro_direct_wizard_step1_title">1. اختر وسيلة التحويل المباشر</string>
+    <string name="pro_direct_wizard_step2_title">2. أتمم التحويل وأرسل رقم المرجع</string>
+    <string name="pro_direct_create_order">إنشاء طلب دفع مؤمّن</string>
+    <string name="pro_direct_order_code">رمز الطلب</string>
+    <string name="pro_direct_receiver_account">رقم المحفظة / الحساب</string>
+    <string name="pro_direct_receiver_name">اسم المستلم</string>
+    <string name="pro_direct_amount_locked">المبلغ المثبّت</string>
+    <string name="pro_direct_copied">تم النسخ</string>
+    <string name="pro_direct_copy">نسخ</string>
+    <string name="pro_local_duplicate_ref">رقم المرجع مسجل مسبقاً أو منتهي الصلاحية، يرجى التأكد من رقم الإيصال.</string>
+    <string name="pro_direct_orders_title">طلبات التحويل الخاصة بي</string>
+    <string name="pro_order_status_awaiting">بانتظار التحويل</string>
+    <string name="pro_order_status_pending">قيد المراجعة</string>
+    <string name="pro_order_status_approved">تم الاعتماد</string>
+    <string name="pro_order_status_rejected">مرفوض</string>
+    <string name="pro_order_status_expired">منتهي</string>
+    <string name="pro_direct_back_to_rails">تغيير الوسيلة</string>
+    <string name="pro_direct_no_cards_badge">دون بطاقات بنكية · تحويل مباشر مشفّر</string>
 </resources>

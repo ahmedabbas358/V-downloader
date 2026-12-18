@@ -1,9 +1,9 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 import { clientOpaqueJsonError, sanitizeClientErrorText } from "@/lib/clientErrors";
 import { signRemoteEnvelope } from "@/lib/crypto";
 import { checkRateLimit, extractClientIp } from "@/lib/rateLimit";
-import { getClientSyncBundle, recordAuditEvent } from "@/lib/store";
+import { getClientSyncBundle, getRemoteControlPolicy, recordAuditEvent } from "@/lib/store";
+import { decodeIncomingClientRequest } from "@/lib/transportCrypto";
 import type { ClientSyncResponsePayload } from "@/lib/types";
 
 const ClientSyncSchema = z.object({
@@ -32,9 +32,19 @@ export async function POST(request: Request) {
     return clientOpaqueJsonError(429, "RATE_LIMITED");
   }
 
-  const parsed = ClientSyncSchema.safeParse(await request.json().catch(() => null));
+  const currentPolicy = await getRemoteControlPolicy();
+  const decoded = await decodeIncomingClientRequest<unknown>(
+    request,
+    "/api/v1/client/sync",
+    currentPolicy.requireEncryptedTransport
+  );
+  if (!decoded.ok) {
+    return clientOpaqueJsonError(403, "CLIENT_REJECTED");
+  }
+
+  const parsed = ClientSyncSchema.safeParse(decoded.data);
   if (!parsed.success) {
-    return clientOpaqueJsonError(400, "BAD_REQUEST");
+    return decoded.toResponse({ ok: false, code: "BAD_REQUEST", error: "Invalid request parameters" }, 400);
   }
 
   const expectedPkg = process.env.VDL_PACKAGE_NAME || "com.vdownloader.app";
@@ -47,7 +57,7 @@ export async function POST(request: Request) {
       targetId: parsed.data.installIdHash?.slice(0, 12) || "unknown",
       summary: `رفض مزامنة بسبب اختلاف الحزمة (${parsed.data.packageName})`,
     });
-    return clientOpaqueJsonError(403, "CLIENT_REJECTED");
+    return decoded.toResponse({ ok: false, code: "CLIENT_REJECTED", error: "Client verification failed" }, 403);
   }
   if (!isAllowedSigningCert(parsed.data.signingCertSha256)) {
     await recordAuditEvent({
@@ -58,7 +68,7 @@ export async function POST(request: Request) {
       targetId: parsed.data.installIdHash?.slice(0, 12) || "unknown",
       summary: "رفض مزامنة بسبب عدم تطابق شهادة التوقيع",
     });
-    return clientOpaqueJsonError(403, "CLIENT_REJECTED");
+    return decoded.toResponse({ ok: false, code: "CLIENT_REJECTED", error: "Client verification failed" }, 403);
   }
 
   const { policy: rawPolicy, entitlement } = await getClientSyncBundle(
@@ -100,16 +110,14 @@ export async function POST(request: Request) {
   };
 
   const signed = signRemoteEnvelope(payload);
-  return NextResponse.json(
+  return decoded.toResponse(
     {
       ...payload,
       signedEnvelope: signed.envelope,
     },
+    200,
     {
-      headers: {
-        "Cache-Control": "no-store",
-        "X-VDL-Signature": signed.signatureB64,
-      },
+      "X-VDL-Signature": signed.signatureB64,
     }
   );
 }

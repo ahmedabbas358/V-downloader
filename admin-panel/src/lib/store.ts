@@ -20,6 +20,7 @@ import {
   deviceIdentifiersMatch,
   encryptSecret,
   maskSecret,
+  sha256Hex,
   signVdl1License,
 } from "./crypto.ts";
 import { validatePublicMigrationUrl } from "./platform.ts";
@@ -389,7 +390,13 @@ function mergeDefaults(raw: Partial<VaultSnapshot>): VaultSnapshot {
       stripe: { ...base.providers.stripe, ...(raw.providers?.stripe ?? {}) },
       lemonSqueezy: { ...base.providers.lemonSqueezy, ...(raw.providers?.lemonSqueezy ?? {}) },
       paddle: { ...base.providers.paddle, ...(raw.providers?.paddle ?? {}) },
-      manualLocal: { ...base.providers.manualLocal, ...(raw.providers?.manualLocal ?? {}) },
+      manualLocal: {
+        ...base.providers.manualLocal,
+        ...(raw.providers?.manualLocal ?? {}),
+        transferMethods: Array.isArray(raw.providers?.manualLocal?.transferMethods)
+          ? raw.providers.manualLocal.transferMethods
+          : [],
+      },
     },
     platformHosting: {
       ...base.platformHosting,
@@ -1161,6 +1168,9 @@ export async function getMaskedPaymentProviders() {
       methodsLabel: v.manualLocal.methodsLabel,
       instructionsAr: v.manualLocal.instructionsAr,
       instructionsEn: v.manualLocal.instructionsEn,
+      transferMethods: Array.isArray(v.manualLocal.transferMethods)
+        ? v.manualLocal.transferMethods
+        : [],
       updatedAtMs: v.manualLocal.updatedAtMs,
     },
   };
@@ -1313,6 +1323,38 @@ export async function updatePaymentProviderConfig(
       };
     } else if (provider === "manualLocal") {
       const cur = snap.providers.manualLocal;
+      const incomingMethods = Array.isArray(patch.transferMethods)
+        ? patch.transferMethods
+            .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === "object"))
+            .slice(0, 20)
+            .map((m, idx) => ({
+              id:
+                typeof m.id === "string" && m.id.trim()
+                  ? m.id.trim().slice(0, 48).replace(/[^a-zA-Z0-9_-]/g, "")
+                  : `rail_${idx + 1}`,
+              nameAr: typeof m.nameAr === "string" ? m.nameAr.trim().slice(0, 80) : "",
+              nameEn: typeof m.nameEn === "string" ? m.nameEn.trim().slice(0, 80) : "",
+              accountIdentifier:
+                typeof m.accountIdentifier === "string"
+                  ? m.accountIdentifier.trim().slice(0, 140)
+                  : "",
+              accountHolderName:
+                typeof m.accountHolderName === "string"
+                  ? m.accountHolderName.trim().slice(0, 100)
+                  : "",
+              currency:
+                typeof m.currency === "string" && m.currency.trim()
+                  ? m.currency.trim().toUpperCase().slice(0, 8)
+                  : "USD",
+              instructionsAr:
+                typeof m.instructionsAr === "string" ? m.instructionsAr.trim().slice(0, 400) : "",
+              instructionsEn:
+                typeof m.instructionsEn === "string" ? m.instructionsEn.trim().slice(0, 400) : "",
+              enabled: Boolean(m.enabled),
+            }))
+            .filter((m) => m.nameAr || m.nameEn)
+        : cur.transferMethods ?? [];
+
       snap.providers.manualLocal = {
         ...cur,
         enabled: typeof patch.enabled === "boolean" ? patch.enabled : cur.enabled,
@@ -1322,6 +1364,7 @@ export async function updatePaymentProviderConfig(
           typeof patch.instructionsAr === "string" ? patch.instructionsAr.trim() : cur.instructionsAr,
         instructionsEn:
           typeof patch.instructionsEn === "string" ? patch.instructionsEn.trim() : cur.instructionsEn,
+        transferMethods: incomingMethods,
         updatedAtMs: now,
       };
     }
@@ -1348,32 +1391,237 @@ export async function listManualPayments(): Promise<ManualPaymentRequest[]> {
   return snap.manualPayments.sort((a, b) => b.createdAtMs - a.createdAtMs);
 }
 
-export async function createManualPaymentRequest(
+const ORDER_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function generateOrderCode(): string {
+  const bytes = crypto.randomBytes(8);
+  let chars = "";
+  for (let i = 0; i < 8; i++) {
+    chars += ORDER_CODE_ALPHABET[bytes[i] % ORDER_CODE_ALPHABET.length];
+  }
+  return `VMP-${chars.slice(0, 4)}-${chars.slice(4, 8)}`;
+}
+
+function normalizeTransferRef(raw: string): string {
+  return raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function parsePriceToCents(priceLabel: string | undefined, fallbackCents: number): number {
+  if (!priceLabel) return fallbackCents;
+  const cleaned = priceLabel.replace(/[^0-9.]/g, "");
+  const num = Number(cleaned);
+  if (!Number.isFinite(num) || num <= 0) return fallbackCents;
+  return Math.round(num * 100);
+}
+
+export function resolveServerAuthoritativePriceCents(
+  policy: RemoteControlPolicy,
+  productId: ProProductId
+): number {
+  const fallbacks: Record<ProProductId, number> = {
+    vdownloader_plus_monthly: 149,
+    vdownloader_plus_yearly: 999,
+    vdownloader_pro_monthly: 299,
+    vdownloader_pro_yearly: 1999,
+  };
+  switch (productId) {
+    case "vdownloader_plus_monthly":
+      return parsePriceToCents(policy.pricingDisplay.plusMonthlyUsd, fallbacks[productId]);
+    case "vdownloader_plus_yearly":
+      return parsePriceToCents(policy.pricingDisplay.plusYearlyUsd, fallbacks[productId]);
+    case "vdownloader_pro_monthly":
+      return parsePriceToCents(policy.pricingDisplay.proMonthlyUsd, fallbacks[productId]);
+    case "vdownloader_pro_yearly":
+      return parsePriceToCents(policy.pricingDisplay.proYearlyUsd, fallbacks[productId]);
+  }
+}
+
+export async function createLockedTransferOrder(
   input: {
-    payerName: string;
-    payerContact: string;
-    installIdHash?: string;
-    methodLabel: string;
-    referenceCode: string;
+    installIdHash: string;
     productId: ProProductId;
-    amountUsdCents: number;
-    currency?: string;
-    notes?: string;
+    methodId: string;
   },
   actor: string,
   ipAddress: string
 ): Promise<ManualPaymentRequest> {
   return enqueueExclusive(async () => {
     const snap = await readSnapshot();
+    const rails = snap.providers.manualLocal.transferMethods ?? [];
+    const rail = rails.find((r) => r.enabled && r.id === input.methodId);
+    const amountUsdCents = resolveServerAuthoritativePriceCents(snap.policy, input.productId);
+    const orderCode = generateOrderCode();
+    const now = Date.now();
     const req: ManualPaymentRequest = {
       id: newId("mpr"),
+      orderCode,
+      payerName: "",
+      payerContact: "",
+      installIdHash: input.installIdHash.trim(),
+      methodId: rail?.id || input.methodId || "manual",
+      methodLabel: rail ? rail.nameAr || rail.nameEn : snap.providers.manualLocal.methodsLabel || "تحويل مباشر",
+      referenceCode: orderCode,
+      productId: input.productId,
+      amountUsdCents,
+      currency: rail?.currency || "USD",
+      status: "AWAITING_TRANSFER",
+      notes: "",
+      expiresAtMs: now + 24 * 60 * 60 * 1000,
+      issuedLicenseKey: "",
+      reviewedBy: "",
+      createdAtMs: now,
+      reviewedAtMs: null,
+    };
+    snap.manualPayments.unshift(req);
+    appendAuditInPlace(snap, {
+      actor,
+      ipAddress,
+      action: "TRANSFER_ORDER_CREATED",
+      targetType: "manual_payment",
+      targetId: orderCode,
+      summary: `إنشاء طلب دفع مباشر بلا بطاقة ${orderCode} (${req.productId} · ${(amountUsdCents / 100).toFixed(2)} USD)`,
+    });
+    await writeSnapshot(snap);
+    return req;
+  });
+}
+
+export async function listClientTransferOrders(installIdHash: string): Promise<
+  Array<{
+    id: string;
+    orderCode: string;
+    productId: ProProductId;
+    methodLabel: string;
+    amountUsdCents: number;
+    currency: string;
+    status: ManualPaymentRequest["status"];
+    referenceCode: string;
+    rejectionReason: string;
+    createdAtMs: number;
+    reviewedAtMs: number | null;
+    expiresAtMs: number | null;
+  }>
+> {
+  if (!installIdHash) return [];
+  const snap = await readSnapshot();
+  const now = Date.now();
+  return snap.manualPayments
+    .filter((p) => deviceIdentifiersMatch(p.installIdHash, installIdHash))
+    .sort((a, b) => b.createdAtMs - a.createdAtMs)
+    .slice(0, 15)
+    .map((p) => ({
+      id: p.id,
+      orderCode: p.orderCode || p.id.toUpperCase(),
+      productId: p.productId,
+      methodLabel: p.methodLabel,
+      amountUsdCents: p.amountUsdCents,
+      currency: p.currency,
+      status:
+        p.status === "AWAITING_TRANSFER" && p.expiresAtMs && now > p.expiresAtMs
+          ? "EXPIRED"
+          : p.status,
+      referenceCode: p.referenceCode,
+      rejectionReason: p.rejectionReason || "",
+      createdAtMs: p.createdAtMs,
+      reviewedAtMs: p.reviewedAtMs,
+      expiresAtMs: p.expiresAtMs ?? null,
+    }));
+}
+
+export async function createManualPaymentRequest(
+  input: {
+    orderCode?: string;
+    payerName: string;
+    payerContact: string;
+    installIdHash?: string;
+    methodId?: string;
+    methodLabel: string;
+    referenceCode: string;
+    productId: ProProductId;
+    amountUsdCents?: number;
+    currency?: string;
+    notes?: string;
+    authoritativePriceFromServer?: boolean;
+  },
+  actor: string,
+  ipAddress: string
+): Promise<ManualPaymentRequest> {
+  return enqueueExclusive(async () => {
+    const snap = await readSnapshot();
+    const normMethod = (input.methodId || input.methodLabel || "manual").trim().toLowerCase();
+    const normRef = normalizeTransferRef(input.referenceCode);
+    const refHash = normRef ? sha256Hex(`${normMethod}:${normRef}`) : "";
+
+    // Anti-double-spend check: never allow reusing an active or approved transfer reference
+    if (refHash) {
+      const duplicate = snap.manualPayments.find(
+        (p) =>
+          p.referenceHash === refHash &&
+          (p.status === "PENDING" || p.status === "APPROVED") &&
+          (!input.orderCode || p.orderCode !== input.orderCode)
+      );
+      if (duplicate) {
+        throw new ManualPaymentConflictError("رقم المرجع مسجل مسبقاً ولا يمكن إعادة استخدامه.");
+      }
+    }
+
+    // Attach proof to an existing locked AWAITING_TRANSFER order when orderCode matches this device
+    if (input.orderCode?.trim()) {
+      const existingIdx = snap.manualPayments.findIndex(
+        (p) =>
+          p.orderCode === input.orderCode!.trim().toUpperCase() &&
+          p.status === "AWAITING_TRANSFER" &&
+          (!input.installIdHash || deviceIdentifiersMatch(p.installIdHash, input.installIdHash))
+      );
+      if (existingIdx >= 0) {
+        const cur = snap.manualPayments[existingIdx];
+        if (cur.expiresAtMs && Date.now() > cur.expiresAtMs) {
+          snap.manualPayments[existingIdx] = { ...cur, status: "EXPIRED" };
+          await writeSnapshot(snap);
+          throw new ManualPaymentConflictError("انتهت صلاحية طلب الدفع، يرجى إنشاء طلب جديد.");
+        }
+        const updated: ManualPaymentRequest = {
+          ...cur,
+          payerName: input.payerName.trim(),
+          payerContact: input.payerContact.trim(),
+          methodId: input.methodId?.trim() || cur.methodId,
+          methodLabel: input.methodLabel.trim() || cur.methodLabel,
+          referenceCode: input.referenceCode.trim(),
+          referenceHash: refHash,
+          notes: (input.notes ?? "").trim(),
+          status: "PENDING",
+        };
+        snap.manualPayments[existingIdx] = updated;
+        appendAuditInPlace(snap, {
+          actor,
+          ipAddress,
+          action: "TRANSFER_PROOF_SUBMITTED",
+          targetType: "manual_payment",
+          targetId: updated.orderCode || updated.id,
+          summary: `إرسال إثبات تحويل للطلب ${updated.orderCode} (${updated.methodLabel} · المرجع ${updated.referenceCode})`,
+        });
+        await writeSnapshot(snap);
+        return updated;
+      }
+    }
+
+    const amountUsdCents =
+      input.authoritativePriceFromServer || input.amountUsdCents == null
+        ? resolveServerAuthoritativePriceCents(snap.policy, input.productId)
+        : Math.max(0, Math.round(input.amountUsdCents));
+
+    const req: ManualPaymentRequest = {
+      id: newId("mpr"),
+      orderCode: input.orderCode?.trim().toUpperCase() || generateOrderCode(),
       payerName: input.payerName.trim(),
       payerContact: input.payerContact.trim(),
       installIdHash: (input.installIdHash ?? "").trim(),
+      methodId: input.methodId?.trim() || "",
       methodLabel: input.methodLabel.trim(),
       referenceCode: input.referenceCode.trim(),
+      referenceHash: refHash,
       productId: input.productId,
-      amountUsdCents: Math.max(0, Math.round(input.amountUsdCents)),
+      amountUsdCents,
       currency: (input.currency || "USD").toUpperCase(),
       status: "PENDING",
       notes: (input.notes ?? "").trim(),
@@ -1389,7 +1637,7 @@ export async function createManualPaymentRequest(
       action: "MANUAL_PAYMENT_RECORDED",
       targetType: "manual_payment",
       targetId: req.id,
-      summary: `تسجيل طلب دفع محلي (${req.methodLabel}) بقيمة ${(req.amountUsdCents / 100).toFixed(2)} ${req.currency} من ${req.payerName}`,
+      summary: `تسجيل طلب دفع مباشر (${req.methodLabel}) بقيمة ${(req.amountUsdCents / 100).toFixed(2)} ${req.currency} من ${req.payerName}`,
     });
     await writeSnapshot(snap);
     return req;
@@ -1400,14 +1648,18 @@ export async function reviewManualPaymentRequest(
   id: string,
   decision: "APPROVE" | "REJECT",
   actor: string,
-  ipAddress: string
+  ipAddress: string,
+  rejectionReason = ""
 ): Promise<ManualPaymentRequest | null> {
   return enqueueExclusive(async () => {
     const snap = await readSnapshot();
     const idx = snap.manualPayments.findIndex((p) => p.id === id);
     if (idx < 0) return null;
     const req = snap.manualPayments[idx];
-    if (req.status !== "PENDING") {
+    if (
+      (decision === "APPROVE" && req.status !== "PENDING") ||
+      (decision === "REJECT" && req.status !== "PENDING" && req.status !== "AWAITING_TRANSFER")
+    ) {
       throw new ManualPaymentConflictError("تمت مراجعة طلب الدفع هذا مسبقاً ولا يمكن تكرار الإجراء.");
     }
     const now = Date.now();
@@ -1416,6 +1668,7 @@ export async function reviewManualPaymentRequest(
       const rejected: ManualPaymentRequest = {
         ...req,
         status: "REJECTED",
+        rejectionReason: rejectionReason.trim().slice(0, 140) || "Transfer could not be verified",
         reviewedBy: actor,
         reviewedAtMs: now,
       };
@@ -1426,7 +1679,7 @@ export async function reviewManualPaymentRequest(
         action: "MANUAL_PAYMENT_REJECTED",
         targetType: "manual_payment",
         targetId: req.id,
-        summary: `رفض وإلغاء طلب الدفع اليدوي ${req.referenceCode} من ${req.payerName}`,
+        summary: `رفض وإلغاء طلب الدفع المباشر ${req.orderCode || req.referenceCode} من ${req.payerName || "user"}`,
       });
       await writeSnapshot(snap);
       return rejected;

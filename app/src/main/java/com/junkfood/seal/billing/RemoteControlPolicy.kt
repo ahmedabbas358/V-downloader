@@ -102,6 +102,8 @@ data class RemoteControlPolicy(
     val googlePlayBillingEnabled: Boolean = false,
     val showProUpgradeUi: Boolean = false,
     val directPaymentsEnabled: Boolean = false,
+    val paymentPhase: String = "DIRECT_LOCAL_ONLY",
+    val requireEncryptedTransport: Boolean = false,
     val globalFreeMode: Boolean = true,
     val offlineGraceHours: Int = 72,
     val maintenanceMode: Boolean = false,
@@ -364,20 +366,53 @@ class RemoteControlClient(
             if (syncUrl.isBlank()) continue
             val result =
                 runCatching {
+                    val sealed =
+                        if (publicKeySpkiBase64.isNotBlank()) {
+                            runCatching {
+                                TransportCryptoBox.sealRequest(
+                                    payloadJson = encodedBody,
+                                    serverPublicKeySpkiBase64 = publicKeySpkiBase64,
+                                    routePath = SYNC_ROUTE_PATH,
+                                )
+                            }.getOrNull()
+                        } else {
+                            null
+                        }
+                    if (publicKeySpkiBase64.isNotBlank() && sealed == null) {
+                        return@runCatching null
+                    }
+
                     val body =
-                        encodedBody.toRequestBody("application/json; charset=utf-8".toMediaType())
+                        (sealed?.bodyJson ?: encodedBody).toRequestBody(
+                            "application/json; charset=utf-8".toMediaType()
+                        )
                     val request =
                         Request.Builder()
                             .url(syncUrl)
                             .post(body)
                             .header("Accept", "application/json")
+                            .header(
+                                TransportCryptoBox.HEADER_CLIENT_ID,
+                                TransportCryptoBox.CLIENT_HEADER_VALUE,
+                            )
+                            .apply {
+                                if (sealed != null) {
+                                    header(TransportCryptoBox.HEADER_ENC_VERSION, "VDLE1")
+                                }
+                            }
                             .build()
 
                     httpClient.newCall(request).execute().use { response ->
                         if (!response.isSuccessful) return@use null
                         val raw = response.body?.string().orEmpty()
                         if (raw.isBlank()) return@use null
-                        val wire = json.decodeFromString<ClientSyncWireResponse>(raw)
+                        val decodedJson =
+                            TransportCryptoBox.openResponseStrict(
+                                responseBodyRaw = raw,
+                                responseKey = sealed?.responseKey,
+                                routePath = SYNC_ROUTE_PATH,
+                            )
+                        val wire = json.decodeFromString<ClientSyncWireResponse>(decodedJson)
 
                         if (publicKeySpkiBase64.isNotBlank()) {
                             val verified =
@@ -410,6 +445,8 @@ class RemoteControlClient(
     }
 
     companion object {
+        internal const val SYNC_ROUTE_PATH = "/api/v1/client/sync"
+
         internal fun deriveSyncEndpoint(verifyEndpointUrl: String): String =
             EndpointFailoverResolver.toSyncEndpoint(verifyEndpointUrl)
 

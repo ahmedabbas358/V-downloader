@@ -6,7 +6,11 @@ import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
+import javax.crypto.Cipher
+import javax.crypto.KeyAgreement
 import javax.crypto.KeyGenerator
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertArrayEquals
@@ -679,5 +683,90 @@ class BillingSecurityAndEntitlementTest {
 
         val tampered = envelope.replaceRange(10, 12, if (envelope.substring(10, 12) == "AA") "BB" else "AA")
         assertNull("Tampered VDLP1 envelope must be rejected", RemotePolicyEnvelopeVerifier.verifyEnvelope(tampered, spkiB64))
+    }
+
+    @Test
+    fun transportCryptoBox_hkdfMatchesRfc5869AndRoundTripsEcdhAesGcm() {
+        // RFC 5869 Test Case 1 (identical vector to admin-panel/tests/security-and-billing.test.ts)
+        val ikm = ByteArray(22) { 0x0b.toByte() }
+        val salt = byteArrayOf(0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c)
+        val info = byteArrayOf(
+            0xf0.toByte(), 0xf1.toByte(), 0xf2.toByte(), 0xf3.toByte(), 0xf4.toByte(),
+            0xf5.toByte(), 0xf6.toByte(), 0xf7.toByte(), 0xf8.toByte(), 0xf9.toByte(),
+        )
+        val okmHex = TransportCryptoBox.hkdfSha256(ikm, salt, info, 42)
+            .joinToString("") { "%02x".format(it) }
+        assertEquals(
+            "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865",
+            okmHex,
+        )
+
+        val serverKp = generateEcP256KeyPair()
+        val serverSpkiB64 = OfflineLicenseVerifier.encodeBase64Url(serverKp.public.encoded)
+        val route = "/api/v1/client/checkout"
+        val sealed = TransportCryptoBox.sealRequest(
+            payloadJson = """{"action":"create_transfer_order","productId":"vdownloader_pro_yearly"}""",
+            serverPublicKeySpkiBase64 = serverSpkiB64,
+            routePath = route,
+            tsMs = 1_797_000_000_000L,
+            nonceOverride = "nonce_test_123456",
+        )
+        assertTrue(sealed.envelope.startsWith("VDLE1."))
+
+        // Simulate server ECDH decrypt
+        val parts = sealed.envelope.split('.')
+        assertEquals(5, parts.size)
+        val ephPub = OfflineLicenseVerifier.decodeSpkiPublicKey(parts[1])
+        val iv = OfflineLicenseVerifier.decodeBase64Url(parts[2])
+        val tag = OfflineLicenseVerifier.decodeBase64Url(parts[3])
+        val ct = OfflineLicenseVerifier.decodeBase64Url(parts[4])
+
+        val ka = KeyAgreement.getInstance("ECDH")
+        ka.init(serverKp.private)
+        ka.doPhase(ephPub, true)
+        val rawSecret = ka.generateSecret()
+        val shared = if (rawSecret.size < 32) ByteArray(32 - rawSecret.size) + rawSecret else rawSecret
+        val reqKey = TransportCryptoBox.hkdfSha256(shared, iv, "VDLE1-REQ|$route".toByteArray(Charsets.UTF_8), 32)
+        val respKey = TransportCryptoBox.hkdfSha256(shared, iv, "VDLR1-RESP|$route|nonce_test_123456".toByteArray(Charsets.UTF_8), 32)
+
+        val decCipher = Cipher.getInstance("AES/GCM/NoPadding")
+        decCipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(reqKey, "AES"), GCMParameterSpec(128, iv))
+        decCipher.updateAAD("VDLE1|$route".toByteArray(Charsets.UTF_8))
+        val plaintext = decCipher.doFinal(ct + tag).toString(Charsets.UTF_8)
+        assertTrue(plaintext.contains("vdownloader_pro_yearly"))
+        assertTrue(plaintext.contains("nonce_test_123456"))
+
+        // Simulate server VDLR1 response encrypt
+        val respIv = ByteArray(12) { (it + 7).toByte() }
+        val encRespCipher = Cipher.getInstance("AES/GCM/NoPadding")
+        encRespCipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(respKey, "AES"), GCMParameterSpec(128, respIv))
+        encRespCipher.updateAAD("VDLR1|$route".toByteArray(Charsets.UTF_8))
+        val respSealed = encRespCipher.doFinal("""{"ok":true,"orderCode":"VMP-ABCD-2345"}""".toByteArray(Charsets.UTF_8))
+        val respCt = respSealed.copyOfRange(0, respSealed.size - 16)
+        val respTag = respSealed.copyOfRange(respSealed.size - 16, respSealed.size)
+        val respEnvelope = listOf(
+            "VDLR1",
+            OfflineLicenseVerifier.encodeBase64Url(respIv),
+            OfflineLicenseVerifier.encodeBase64Url(respTag),
+            OfflineLicenseVerifier.encodeBase64Url(respCt),
+        ).joinToString(".")
+        val decResp = TransportCryptoBox.openResponseStrict(
+            responseBodyRaw = """{"r":"$respEnvelope"}""",
+            responseKey = sealed.responseKey,
+            routePath = route,
+        )
+        assertTrue(decResp.contains("VMP-ABCD-2345"))
+
+        // Wrong route AAD must throw
+        val wrongRouteFailed = runCatching {
+            TransportCryptoBox.openResponseStrict("""{"r":"$respEnvelope"}""", sealed.responseKey, "/api/v1/client/sync")
+        }.isFailure
+        assertTrue("Wrong route AAD must fail decryption", wrongRouteFailed)
+
+        // Plaintext downgrade must throw when responseKey != null
+        val downgradeFailed = runCatching {
+            TransportCryptoBox.openResponseStrict("""{"ok":true}""", sealed.responseKey, route)
+        }.isFailure
+        assertTrue("Plaintext downgrade must be refused", downgradeFailed)
     }
 }

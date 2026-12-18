@@ -18,6 +18,7 @@ import {
 import {
   ALL_PRO_FEATURES,
   PRO_FEATURE_LABELS_AR,
+  type PaymentPhaseMode,
   type ProFeature,
   type RemoteControlPolicy,
 } from "@/lib/types";
@@ -321,12 +322,51 @@ export function ControlSwitchTab({
         />
 
         <ToggleRow
-          title="5. الدفع المباشر لنسخ GitHub/الموقع فقط"
+          title="5. الدفع المباشر بلا بطاقات (لنسخ GitHub/الموقع فقط)"
           desc="معزول برمجياً بالكامل عن نسخة Google Play (لا يظهر أبداً في نسخة المتجر التزاماً بسياسة Google Payments)."
           checked={policy.directPaymentsEnabled}
           disabled={saving}
           onToggle={(next) => void applyPatch({ directPaymentsEnabled: next })}
         />
+
+        <ToggleRow
+          title="6. فرض التشفير الكامل للطلبات (VDLE1 ECDH + AES-256-GCM)"
+          desc="عند التفعيل، يرفض الخادم أي طلب غير مشفّر من التطبيق. فعّله فقط بعد تحديث المستخدمين إلى الإصدار v3.6.81 أو أحدث."
+          checked={Boolean(policy.requireEncryptedTransport)}
+          disabled={saving}
+          dangerWhenOn
+          onToggle={(next) =>
+            requestSafeToggle(
+              next,
+              "تأكيد إغلاق الطلبات غير المشفّرة",
+              "سيتم رفض أي طلبات JSON غير مشفّرة فوراً، بما في ذلك النسخ الأقدم من v3.6.81. هل جميع المستخدمين على الإصدار المشفّر الجديد؟",
+              { requireEncryptedTransport: next }
+            )
+          }
+        />
+
+        <div className="glass-card rounded-2xl p-5 flex flex-col justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-white">مرحلة إطلاق الدفع (Payment Rollout Phase)</h3>
+            <p className="text-xs text-slate-400 mt-1">
+              اختر المرحلة الحالية: التحويل المباشر بلا بطاقات أولاً، ثم التشغيل المزدوج، ثم Google Play أساسياً.
+            </p>
+          </div>
+          <div className="mt-3">
+            <select
+              disabled={saving}
+              value={policy.paymentPhase ?? "DIRECT_LOCAL_ONLY"}
+              onChange={(e) =>
+                void applyPatch({ paymentPhase: e.target.value as PaymentPhaseMode })
+              }
+              className="w-full glass-input rounded-xl px-3 py-2 text-xs font-bold"
+            >
+              <option value="DIRECT_LOCAL_ONLY">المرحلة 1: التحويل المباشر بلا بطاقات (حالياً)</option>
+              <option value="DUAL_CHANNEL">المرحلة 2: تشغيل مزدوج (مباشر + Google Play)</option>
+              <option value="GOOGLE_PLAY_PRIMARY">المرحلة 3: Google Play Billing أساسياً</option>
+            </select>
+          </div>
+        </div>
 
         <div className="glass-card rounded-2xl p-5 flex flex-col justify-between">
           <div>

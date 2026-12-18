@@ -19,13 +19,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
-import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.HighQuality
 import androidx.compose.material.icons.outlined.HourglassTop
@@ -83,7 +85,9 @@ import com.junkfood.seal.R
 import com.junkfood.seal.billing.BillingChannel
 import com.junkfood.seal.billing.BillingErrorSanitizer
 import com.junkfood.seal.billing.BillingProduct
+import com.junkfood.seal.billing.ClientTransferOrderStatus
 import com.junkfood.seal.billing.DirectCheckoutOutcome
+import com.junkfood.seal.billing.DirectTransferMethodInfo
 import com.junkfood.seal.billing.EntitlementRepository
 import com.junkfood.seal.billing.EntitlementSource
 import com.junkfood.seal.billing.EntitlementState
@@ -125,6 +129,7 @@ fun ProUpgradePage(
     val currentTier by entitlementRepository.currentTierFlow.collectAsStateWithLifecycle()
     val rawProducts by entitlementRepository.productsFlow.collectAsStateWithLifecycle()
     val directMethods by entitlementRepository.directPaymentMethodsFlow.collectAsStateWithLifecycle()
+    val directOrders by entitlementRepository.directOrdersFlow.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { entitlementRepository.refreshQuotaSnapshot() }
 
@@ -197,6 +202,8 @@ fun ProUpgradePage(
     var showLicenseDialog by remember { mutableStateOf(false) }
     var licenseInput by remember { mutableStateOf("") }
     var showManualDialog by remember { mutableStateOf(false) }
+    var activeTransferOrder by remember { mutableStateOf<DirectCheckoutOutcome.TransferOrderCreated?>(null) }
+    var selectedRailId by remember { mutableStateOf("") }
     var payerName by remember { mutableStateOf("") }
     var payerContact by remember { mutableStateOf("") }
     var transferMethod by remember { mutableStateOf("") }
@@ -509,38 +516,15 @@ fun ProUpgradePage(
                                 if (isBusy || isPlayCheckoutClosed) return@Button
                                 val targetId = selectedProduct?.productId ?: ProProductId.PRO_YEARLY
                                 if (!isPlayChannel) {
-                                    if (isDirectCheckoutOpen && directMethods?.hasInstantGateway == true) {
-                                        isBusy = true
-                                        scope.launch {
-                                            when (
-                                                val res =
-                                                    entitlementRepository.startDirectInstantCheckout(
-                                                        productId = targetId
-                                                    )
-                                            ) {
-                                                is DirectCheckoutOutcome.RedirectReady -> {
-                                                    runCatching { uriHandler.openUri(res.checkoutUrl) }
-                                                        .onFailure {
-                                                            ToastUtil.makeToast(R.string.pro_checkout_unavailable_toast)
-                                                        }
-                                                }
-                                                is DirectCheckoutOutcome.Unavailable -> {
-                                                    ToastUtil.makeToast(
-                                                        BillingErrorSanitizer.sanitizeUserMessage(
-                                                            res.reason,
-                                                            context.getString(R.string.pro_checkout_unavailable_toast),
-                                                        )
-                                                    )
-                                                }
-                                                is DirectCheckoutOutcome.ManualSubmitted -> Unit
-                                            }
-                                            isBusy = false
-                                        }
-                                    } else if (isDirectCheckoutOpen && directMethods?.manualEnabled == true) {
-                                        if (transferMethod.isBlank()) {
+                                    if (isDirectCheckoutOpen && directMethods?.manualEnabled == true) {
+                                        val firstRail = directMethods?.transferMethods?.firstOrNull { it.enabled }
+                                        if (selectedRailId.isBlank() && firstRail != null) {
+                                            selectedRailId = firstRail.id
+                                            transferMethod = firstRail.nameEn.ifBlank { firstRail.nameAr }
+                                        } else if (transferMethod.isBlank()) {
                                             transferMethod =
                                                 directMethods?.manualMethodsLabel?.takeIf { it.isNotBlank() }
-                                                    ?: "Bank / Wallet"
+                                                    ?: "Direct Transfer"
                                         }
                                         showManualDialog = true
                                     } else {
@@ -565,8 +549,8 @@ fun ProUpgradePage(
                         ) {
                             Icon(
                                 imageVector =
-                                    if (!isPlayChannel && isDirectCheckoutOpen && directMethods?.hasInstantGateway == true)
-                                        Icons.Outlined.CreditCard
+                                    if (!isPlayChannel && isDirectCheckoutOpen && directMethods?.manualEnabled == true)
+                                        Icons.Outlined.Payment
                                     else Icons.Rounded.WorkspacePremium,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp),
@@ -574,33 +558,21 @@ fun ProUpgradePage(
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text =
-                                    if (!isPlayChannel && isDirectCheckoutOpen && directMethods?.hasInstantGateway == true)
-                                        stringResource(
-                                            R.string.pro_cta_instant_pay,
-                                            "${selectedProduct?.formattedPrice.orEmpty()}${selectedProduct?.billingPeriodLabel.orEmpty()}",
-                                        )
+                                    if (!isPlayChannel && isDirectCheckoutOpen && directMethods?.manualEnabled == true)
+                                        stringResource(R.string.pro_pay_local_transfer)
                                     else ctaLabel,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             )
                         }
 
                         if (!isPlayChannel && isDirectCheckoutOpen && directMethods?.manualEnabled == true) {
-                            OutlinedButton(
-                                onClick = {
-                                    if (transferMethod.isBlank()) {
-                                        transferMethod =
-                                            directMethods?.manualMethodsLabel?.takeIf { it.isNotBlank() }
-                                                ?: "Bank / Wallet"
-                                    }
-                                    showManualDialog = true
-                                },
+                            Text(
+                                text = stringResource(R.string.pro_direct_no_cards_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp),
-                            ) {
-                                Icon(Icons.Outlined.Payment, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.pro_pay_local_transfer), maxLines = 1)
-                            }
+                            )
                         }
 
                         Row(
@@ -642,6 +614,25 @@ fun ProUpgradePage(
                                 }
                             }
                         }
+                    }
+                }
+
+                // Direct Transfer Orders Tracker (non-Play ONLY)
+                if (!isPlayChannel && isDirectCheckoutOpen && directOrders.isNotEmpty()) {
+                    item {
+                        DirectOrdersHistoryCard(
+                            orders = directOrders,
+                            isSyncing = isSyncing,
+                            onRefresh = {
+                                if (isSyncing) return@DirectOrdersHistoryCard
+                                isSyncing = true
+                                scope.launch {
+                                    entitlementRepository.refreshDirectOrders()
+                                    entitlementRepository.syncRemoteControl()
+                                    isSyncing = false
+                                }
+                            },
+                        )
                     }
                 }
 
@@ -783,99 +774,414 @@ fun ProUpgradePage(
     }
 
     if (showManualDialog && !isPlayChannel) {
-        val isAr = java.util.Locale.getDefault().language.startsWith("ar", ignoreCase = true)
-        val instructions =
+        val isAr = Locale.getDefault().language.startsWith("ar", ignoreCase = true)
+        val enabledRails = remember(directMethods) {
+            directMethods?.transferMethods?.filter { it.enabled }.orEmpty()
+        }
+        val lockedOrder = activeTransferOrder
+        val selectedRail: DirectTransferMethodInfo? =
+            lockedOrder?.rail
+                ?: enabledRails.firstOrNull { it.id == selectedRailId }
+                ?: enabledRails.firstOrNull()
+        val generalInstructions =
             if (isAr) directMethods?.manualInstructionsAr?.ifBlank { directMethods?.manualInstructionsEn.orEmpty() }
             else directMethods?.manualInstructionsEn?.ifBlank { directMethods?.manualInstructionsAr.orEmpty() }
+        val railInstructions =
+            selectedRail?.displayInstructions(isAr)?.takeIf { it.isNotBlank() } ?: generalInstructions
+
         AlertDialog(
-            onDismissRequest = { showManualDialog = false },
+            onDismissRequest = { if (!isBusy) showManualDialog = false },
             icon = { Icon(Icons.Outlined.Payment, null) },
-            title = { Text(stringResource(R.string.pro_pay_local_transfer)) },
+            title = {
+                Text(
+                    stringResource(
+                        if (lockedOrder == null && enabledRails.isNotEmpty())
+                            R.string.pro_direct_wizard_step1_title
+                        else R.string.pro_direct_wizard_step2_title
+                    )
+                )
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!instructions.isNullOrBlank()) {
-                        Text(
-                            text = instructions,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (lockedOrder == null && enabledRails.isNotEmpty()) {
+                        enabledRails.forEach { rail ->
+                            val isSelected = rail.id == (selectedRail?.id ?: "")
+                            Surface(
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            selectedRailId = rail.id
+                                            transferMethod = rail.displayName(isAr)
+                                        },
+                                shape = RoundedCornerShape(14.dp),
+                                color =
+                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+                                border =
+                                    BorderStroke(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color =
+                                            if (isSelected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                    ),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = rail.displayName(isAr),
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        if (rail.currency.isNotBlank()) {
+                                            Text(
+                                                text = rail.currency,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.CheckCircle,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        if (lockedOrder != null) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "${stringResource(R.string.pro_direct_order_code)}: ${lockedOrder.orderCode}",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                clipboardManager.setText(AnnotatedString(lockedOrder.orderCode))
+                                                ToastUtil.makeToast(R.string.pro_direct_copied)
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                        ) {
+                                            Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(14.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(stringResource(R.string.pro_direct_copy), style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    Text(
+                                        text = "${stringResource(R.string.pro_direct_amount_locked)}: $${"%.2f".format(Locale.US, lockedOrder.amountUsdCents / 100.0)} USD",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    val acct = selectedRail?.accountIdentifier.orEmpty()
+                                    if (acct.isNotBlank()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = stringResource(R.string.pro_direct_receiver_account),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                Text(
+                                                    text = acct,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                )
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    clipboardManager.setText(AnnotatedString(acct))
+                                                    ToastUtil.makeToast(R.string.pro_direct_copied)
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                            ) {
+                                                Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(14.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(stringResource(R.string.pro_direct_copy), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+                                    val holder = selectedRail?.accountHolderName.orEmpty()
+                                    if (holder.isNotBlank()) {
+                                        Text(
+                                            text = "${stringResource(R.string.pro_direct_receiver_name)}: $holder",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!railInstructions.isNullOrBlank()) {
+                            Text(
+                                text = railInstructions,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        OutlinedTextField(
+                            value = payerName,
+                            onValueChange = { payerName = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(stringResource(R.string.pro_local_payer_name)) },
+                            singleLine = true,
+                        )
+                        OutlinedTextField(
+                            value = payerContact,
+                            onValueChange = { payerContact = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(stringResource(R.string.pro_local_payer_contact)) },
+                            singleLine = true,
+                        )
+                        if (enabledRails.isEmpty()) {
+                            OutlinedTextField(
+                                value = transferMethod,
+                                onValueChange = { transferMethod = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text(stringResource(R.string.pro_local_method)) },
+                                singleLine = true,
+                            )
+                        }
+                        OutlinedTextField(
+                            value = transferRef,
+                            onValueChange = { transferRef = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(stringResource(R.string.pro_local_ref_code)) },
+                            singleLine = true,
                         )
                     }
-                    OutlinedTextField(
-                        value = payerName,
-                        onValueChange = { payerName = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(R.string.pro_local_payer_name)) },
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = payerContact,
-                        onValueChange = { payerContact = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(R.string.pro_local_payer_contact)) },
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = transferMethod,
-                        onValueChange = { transferMethod = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(R.string.pro_local_method)) },
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = transferRef,
-                        onValueChange = { transferRef = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(R.string.pro_local_ref_code)) },
-                        singleLine = true,
-                    )
                 }
             },
             confirmButton = {
-                Button(
-                    enabled =
-                        !isBusy &&
-                            payerName.trim().length >= 2 &&
-                            payerContact.trim().length >= 3 &&
-                            transferRef.trim().length >= 2,
-                    onClick = {
-                        val targetId = selectedProduct?.productId ?: ProProductId.PRO_YEARLY
-                        isBusy = true
-                        scope.launch {
-                            when (
-                                val res =
-                                    entitlementRepository.submitDirectManualTransfer(
-                                        productId = targetId,
-                                        payerName = payerName,
-                                        payerContact = payerContact,
-                                        methodLabel = transferMethod.ifBlank { "Transfer" },
-                                        referenceCode = transferRef,
-                                    )
-                            ) {
-                                is DirectCheckoutOutcome.ManualSubmitted -> {
-                                    showManualDialog = false
-                                    payerName = ""
-                                    payerContact = ""
-                                    transferRef = ""
-                                    ToastUtil.makeToast(R.string.pro_local_submitted)
+                if (lockedOrder == null && enabledRails.isNotEmpty()) {
+                    Button(
+                        enabled = !isBusy && selectedRail != null,
+                        onClick = {
+                            val targetId = selectedProduct?.productId ?: ProProductId.PRO_YEARLY
+                            val railId = selectedRail?.id ?: return@Button
+                            isBusy = true
+                            scope.launch {
+                                when (
+                                    val res =
+                                        entitlementRepository.createDirectTransferOrder(
+                                            productId = targetId,
+                                            methodId = railId,
+                                        )
+                                ) {
+                                    is DirectCheckoutOutcome.TransferOrderCreated -> {
+                                        activeTransferOrder = res
+                                        transferMethod =
+                                            res.rail?.displayName(isAr)
+                                                ?: selectedRail?.displayName(isAr).orEmpty()
+                                    }
+                                    is DirectCheckoutOutcome.Unavailable -> {
+                                        ToastUtil.makeToast(
+                                            BillingErrorSanitizer.sanitizeUserMessage(
+                                                res.reason,
+                                                context.getString(R.string.pro_checkout_unavailable_toast),
+                                            )
+                                        )
+                                    }
+                                    else -> Unit
                                 }
-                                is DirectCheckoutOutcome.Unavailable -> {
-                                    ToastUtil.makeToast(res.reason)
-                                }
-                                is DirectCheckoutOutcome.RedirectReady -> Unit
+                                isBusy = false
                             }
-                            isBusy = false
-                        }
-                    },
-                ) {
-                    Text(stringResource(R.string.confirm))
+                        },
+                    ) {
+                        Text(stringResource(R.string.pro_direct_create_order))
+                    }
+                } else {
+                    Button(
+                        enabled =
+                            !isBusy &&
+                                payerName.trim().length >= 2 &&
+                                payerContact.trim().length >= 3 &&
+                                transferRef.trim().length >= 3,
+                        onClick = {
+                            val targetId = lockedOrder?.productId ?: selectedProduct?.productId ?: ProProductId.PRO_YEARLY
+                            isBusy = true
+                            scope.launch {
+                                when (
+                                    val res =
+                                        entitlementRepository.submitDirectManualTransfer(
+                                            productId = targetId,
+                                            payerName = payerName,
+                                            payerContact = payerContact,
+                                            methodLabel = transferMethod.ifBlank { selectedRail?.displayName(isAr) ?: "Transfer" },
+                                            referenceCode = transferRef,
+                                            orderCode = lockedOrder?.orderCode.orEmpty(),
+                                            methodId = selectedRail?.id.orEmpty(),
+                                        )
+                                ) {
+                                    is DirectCheckoutOutcome.ManualSubmitted -> {
+                                        showManualDialog = false
+                                        activeTransferOrder = null
+                                        payerName = ""
+                                        payerContact = ""
+                                        transferRef = ""
+                                        ToastUtil.makeToast(R.string.pro_local_submitted)
+                                    }
+                                    is DirectCheckoutOutcome.DuplicateReference -> {
+                                        ToastUtil.makeToast(R.string.pro_local_duplicate_ref)
+                                    }
+                                    is DirectCheckoutOutcome.Unavailable -> {
+                                        ToastUtil.makeToast(
+                                            BillingErrorSanitizer.sanitizeUserMessage(
+                                                res.reason,
+                                                context.getString(R.string.pro_checkout_unavailable_toast),
+                                            )
+                                        )
+                                    }
+                                    else -> Unit
+                                }
+                                isBusy = false
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.confirm))
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showManualDialog = false }) {
-                    Text(stringResource(R.string.cancel))
+                if (lockedOrder != null) {
+                    TextButton(enabled = !isBusy, onClick = { activeTransferOrder = null }) {
+                        Text(stringResource(R.string.pro_direct_back_to_rails))
+                    }
+                } else {
+                    TextButton(enabled = !isBusy, onClick = { showManualDialog = false }) {
+                        Text(stringResource(R.string.cancel))
+                    }
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun DirectOrdersHistoryCard(
+    orders: List<ClientTransferOrderStatus>,
+    isSyncing: Boolean,
+    onRefresh: () -> Unit,
+) {
+    Column(
+        modifier =
+            Modifier.fillMaxWidth()
+                .cinematicGlass(cornerRadius = 20.dp, accentGlowAlpha = 0.08f)
+                .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.pro_direct_orders_title),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            TextButton(
+                enabled = !isSyncing,
+                onClick = onRefresh,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.pro_sync_refresh), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        orders.take(5).forEach { order ->
+            val statusLabelRes =
+                when (order.status.uppercase(Locale.US)) {
+                    "AWAITING_TRANSFER" -> R.string.pro_order_status_awaiting
+                    "APPROVED" -> R.string.pro_order_status_approved
+                    "REJECTED" -> R.string.pro_order_status_rejected
+                    "EXPIRED" -> R.string.pro_order_status_expired
+                    else -> R.string.pro_order_status_pending
+                }
+            val badgeTint =
+                when (order.status.uppercase(Locale.US)) {
+                    "APPROVED" -> Color(0xFF10B981)
+                    "REJECTED", "EXPIRED" -> MaterialTheme.colorScheme.error
+                    "AWAITING_TRANSFER" -> MaterialTheme.colorScheme.primary
+                    else -> Color(0xFFF59E0B)
+                }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = order.orderCode.ifBlank { order.referenceCode },
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = badgeTint.copy(alpha = 0.16f),
+                        ) {
+                            Text(
+                                text = stringResource(statusLabelRes),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = badgeTint,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = "${order.methodLabel} · $${"%.2f".format(Locale.US, order.amountUsdCents / 100.0)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (order.rejectionReason.isNotBlank()) {
+                        Text(
+                            text = order.rejectionReason,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

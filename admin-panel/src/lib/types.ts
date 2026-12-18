@@ -124,6 +124,11 @@ export interface RemoteSubscriptionGrantPayload {
   updatedAtMs: number;
 }
 
+export type PaymentPhaseMode =
+  | "DIRECT_LOCAL_ONLY"
+  | "DUAL_CHANNEL"
+  | "GOOGLE_PLAY_PRIMARY";
+
 /**
  * Master remote control policy synchronized to V-Downloader Android clients.
  * DEFAULT = CLOSED & FREE to guarantee smooth, zero-friction Google Play review & publishing!
@@ -140,6 +145,10 @@ export interface RemoteControlPolicy {
   showProUpgradeUi: boolean;
   /** Direct payment methods for non-Play channels ONLY (hard-blocked inside Android `play` flavor) */
   directPaymentsEnabled: boolean;
+  /** Controls rollout phase: direct cardless transfers first -> dual -> Google Play primary */
+  paymentPhase: PaymentPhaseMode;
+  /** When true, client API rejects unencrypted plaintext JSON and requires VDLE1 ECDH+AES-GCM transport */
+  requireEncryptedTransport: boolean;
   /** When true, every user enjoys all features free of charge */
   globalFreeMode: boolean;
   /** Offline verification grace window in hours (default 72h) */
@@ -189,6 +198,8 @@ export const DEFAULT_REMOTE_CONTROL_POLICY: RemoteControlPolicy = {
   googlePlayBillingEnabled: false,
   showProUpgradeUi: false,
   directPaymentsEnabled: false,
+  paymentPhase: "DIRECT_LOCAL_ONLY",
+  requireEncryptedTransport: false,
   globalFreeMode: true,
   offlineGraceHours: 72,
   maintenanceMode: false,
@@ -320,12 +331,25 @@ export interface PaddleProviderConfig {
   updatedAtMs: number;
 }
 
+export interface DirectTransferMethodConfig {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  accountIdentifier: string;
+  accountHolderName: string;
+  currency: string;
+  instructionsAr: string;
+  instructionsEn: string;
+  enabled: boolean;
+}
+
 export interface ManualLocalProviderConfig {
   enabled: boolean;
   directChannelOnly: true;
   methodsLabel: string;
   instructionsAr: string;
   instructionsEn: string;
+  transferMethods?: DirectTransferMethodConfig[];
   updatedAtMs: number;
 }
 
@@ -395,16 +419,21 @@ export const DEFAULT_PAYMENT_PROVIDERS_VAULT: PaymentProvidersVault = {
 
 export interface ManualPaymentRequest {
   id: string;
+  orderCode?: string;
   payerName: string;
   payerContact: string;
   installIdHash: string;
+  methodId?: string;
   methodLabel: string;
   referenceCode: string;
+  referenceHash?: string;
   productId: ProProductId;
   amountUsdCents: number;
   currency: string;
-  status: "PENDING" | "APPROVED" | "REJECTED";
+  status: "AWAITING_TRANSFER" | "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED";
   notes: string;
+  rejectionReason?: string;
+  expiresAtMs?: number | null;
   issuedLicenseKey: string;
   reviewedBy: string;
   createdAtMs: number;

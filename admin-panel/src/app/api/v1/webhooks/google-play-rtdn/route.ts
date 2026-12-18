@@ -9,6 +9,27 @@ import {
   recordAuditEvent,
 } from "@/lib/store";
 
+const MAX_SEEN_RTDN_IDS = 5_000;
+const RTDN_DEDUP_TTL_MS = 24 * 60 * 60 * 1000;
+const seenRtdnMessageIds = new Map<string, number>();
+
+function isDuplicateRtdnMessage(messageId: string): boolean {
+  const now = Date.now();
+  if (seenRtdnMessageIds.size > MAX_SEEN_RTDN_IDS) {
+    for (const [k, exp] of seenRtdnMessageIds.entries()) {
+      if (exp <= now) seenRtdnMessageIds.delete(k);
+    }
+    if (seenRtdnMessageIds.size > MAX_SEEN_RTDN_IDS) {
+      const oldest = seenRtdnMessageIds.keys().next().value;
+      if (oldest) seenRtdnMessageIds.delete(oldest);
+    }
+  }
+  const prevExp = seenRtdnMessageIds.get(messageId);
+  if (prevExp && prevExp > now) return true;
+  seenRtdnMessageIds.set(messageId, now + RTDN_DEDUP_TTL_MS);
+  return false;
+}
+
 /**
  * Google Play Real-Time Developer Notifications (RTDN) Cloud Pub/Sub Push Endpoint.
  * Automatically updates subscription cancellations, revocations, expirations, and renewals.
@@ -39,11 +60,15 @@ export async function POST(request: Request) {
   }
 
   const envelope = (await request.json().catch(() => null)) as {
-    message?: { data?: string };
+    message?: { data?: string; messageId?: string };
   } | null;
   const rawB64 = envelope?.message?.data;
   if (!rawB64) {
     return NextResponse.json({ error: "Missing Pub/Sub message.data" }, { status: 400 });
+  }
+  const msgId = typeof envelope?.message?.messageId === "string" ? envelope.message.messageId.trim() : "";
+  if (msgId && isDuplicateRtdnMessage(msgId)) {
+    return NextResponse.json({ received: true, deduplicated: true });
   }
 
   let decoded: {

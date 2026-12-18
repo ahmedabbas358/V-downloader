@@ -62,6 +62,7 @@ export async function POST(request: Request) {
         targetId: "session",
         summary: `محاولة دخول فاشلة للحساب (${parsed.data.username})`,
       });
+      await new Promise((r) => setTimeout(r, 200 + Math.floor(Math.random() * 120)));
       return NextResponse.json(
         { error: "بيانات الدخول غير صحيحة" },
         { status: 401 }
@@ -71,8 +72,6 @@ export async function POST(request: Request) {
     if (security.totpEnabled && security.totpSecretEnc) {
       const code = parsed.data.totpCode?.trim() || "";
       if (!code) {
-        // Valid primary credentials; do not penalize rate-limit while asking for 2FA step
-        resetRateLimit(rlKey);
         return NextResponse.json(
           { error: "أدخل رمز التحقق الثنائي (2FA) لإتمام الدخول", requiresTotp: true },
           { status: 401 }
@@ -83,7 +82,7 @@ export async function POST(request: Request) {
         secret = decryptSecret(security.totpSecretEnc);
       } catch {
         return NextResponse.json(
-          { error: "تعذر فك تشفير مفتاح 2FA؛ يرجى التحقق من ADMIN_MASTER_ENCRYPTION_KEY" },
+          { error: "تعذر التحقق من رمز الأمان حالياً" },
           { status: 500 }
         );
       }

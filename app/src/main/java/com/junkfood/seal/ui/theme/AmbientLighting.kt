@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -429,8 +430,15 @@ fun CinematicAmbientBackdrop(
     val roomDeepeningAlpha = if (isDark && !isHighContrast) 0.36f else 0f
 
     Box(
-        modifier = modifier.drawWithCache {
+        modifier = modifier.clipToBounds().drawWithCache {
             val maxDim = size.maxDimension.coerceAtLeast(1f)
+            val topCenter = Offset(size.width * 0.16f, size.height * 0.05f)
+            val topRadius = maxDim * 0.62f
+            val orbitCenter = Offset(size.width * 0.92f, size.height * 0.30f)
+            val orbitRadius = maxDim * 0.48f
+            val bottomCenter = Offset(size.width * 0.80f, size.height * 0.93f)
+            val bottomRadius = maxDim * 0.58f
+
             val zenithBrush =
                 Brush.verticalGradient(
                     colors = listOf(primaryGlow.copy(alpha = zenithWashAlpha), Color.Transparent),
@@ -443,8 +451,8 @@ fun CinematicAmbientBackdrop(
                         primaryGlow.copy(alpha = topAuraAlpha * 0.34f),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.16f, size.height * 0.05f),
-                    radius = maxDim * 0.62f,
+                    center = topCenter,
+                    radius = topRadius,
                 )
             val orbitAuraBrush =
                 Brush.radialGradient(
@@ -453,8 +461,8 @@ fun CinematicAmbientBackdrop(
                         secondaryGlow.copy(alpha = orbitAuraAlpha * 0.30f),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.92f, size.height * 0.30f),
-                    radius = maxDim * 0.48f,
+                    center = orbitCenter,
+                    radius = orbitRadius,
                 )
             val bottomAuraBrush =
                 Brush.radialGradient(
@@ -463,8 +471,8 @@ fun CinematicAmbientBackdrop(
                         primaryGlow.copy(alpha = bottomAuraAlpha * 0.28f),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.80f, size.height * 0.93f),
-                    radius = maxDim * 0.58f,
+                    center = bottomCenter,
+                    radius = bottomRadius,
                 )
             val studioRoomVignette =
                 if (roomDeepeningAlpha > 0f) {
@@ -475,7 +483,7 @@ fun CinematicAmbientBackdrop(
                             Color.Transparent,
                         ),
                         center = Offset(size.width * 0.50f, size.height * 0.48f),
-                        radius = maxDim * 0.68f,
+                        radius = maxDim * 0.85f,
                     )
                 } else {
                     null
@@ -495,23 +503,24 @@ fun CinematicAmbientBackdrop(
                     drawRect(brush = studioRoomVignette)
                 }
                 drawRect(brush = zenithBrush)
+                // Draw radial circles instead of translated rects to guarantee zero edge seams on any side
                 withTransform({
                     translate(left = driftPxX, top = driftPxY)
-                    scale(scaleX = breathScale, scaleY = breathScale, pivot = Offset(size.width * 0.16f, size.height * 0.05f))
+                    scale(scaleX = breathScale, scaleY = breathScale, pivot = topCenter)
                 }) {
-                    drawRect(brush = topAuraBrush)
+                    drawCircle(brush = topAuraBrush, radius = topRadius, center = topCenter)
                 }
                 withTransform({
                     translate(left = -driftPxY * 0.65f, top = driftPxX * 0.55f)
-                    scale(scaleX = counterScale, scaleY = counterScale, pivot = Offset(size.width * 0.92f, size.height * 0.30f))
+                    scale(scaleX = counterScale, scaleY = counterScale, pivot = orbitCenter)
                 }) {
-                    drawRect(brush = orbitAuraBrush)
+                    drawCircle(brush = orbitAuraBrush, radius = orbitRadius, center = orbitCenter)
                 }
                 withTransform({
                     translate(left = -driftPxX * 0.9f, top = -driftPxY * 0.8f)
-                    scale(scaleX = breathScale, scaleY = breathScale, pivot = Offset(size.width * 0.80f, size.height * 0.93f))
+                    scale(scaleX = breathScale, scaleY = breathScale, pivot = bottomCenter)
                 }) {
-                    drawRect(brush = bottomAuraBrush)
+                    drawCircle(brush = bottomAuraBrush, radius = bottomRadius, center = bottomCenter)
                 }
             }
         },

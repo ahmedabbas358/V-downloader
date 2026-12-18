@@ -190,6 +190,7 @@ class EntitlementRepository(
             endpointUrl = BuildConfig.ENTITLEMENT_VERIFY_ENDPOINT,
             endpointsProvider = ::orderedVerifyEndpoints,
             onHealthyBaseUrlSelected = ::rememberHealthyBaseUrl,
+            publicKeySpkiBase64 = BuildConfig.LICENSE_PUBLIC_KEY_SPKI_B64,
         )
     }
 
@@ -207,12 +208,17 @@ class EntitlementRepository(
             defaultVerifyEndpointUrl = BuildConfig.ENTITLEMENT_VERIFY_ENDPOINT,
             endpointsProvider = ::orderedVerifyEndpoints,
             onHealthyBaseUrlSelected = ::rememberHealthyBaseUrl,
+            publicKeySpkiBase64 = BuildConfig.LICENSE_PUBLIC_KEY_SPKI_B64,
         )
     }
 
     private val mutableDirectMethods = MutableStateFlow<DirectPaymentMethodsInfo?>(null)
     val directPaymentMethodsFlow: StateFlow<DirectPaymentMethodsInfo?> =
         mutableDirectMethods.asStateFlow()
+
+    private val mutableDirectOrders = MutableStateFlow<List<ClientTransferOrderStatus>>(emptyList())
+    val directOrdersFlow: StateFlow<List<ClientTransferOrderStatus>> =
+        mutableDirectOrders.asStateFlow()
 
     private val gateway: BillingGateway by lazy { createChannelGateway() }
 
@@ -367,8 +373,15 @@ class EntitlementRepository(
                     packageName = integrityBinding.packageName,
                     installIdHash = installIdHash,
                 )
+            mutableDirectOrders.value =
+                directCheckoutClient.fetchOrderStatuses(
+                    channel = channel,
+                    packageName = integrityBinding.packageName,
+                    installIdHash = installIdHash,
+                )
         } else {
             mutableDirectMethods.value = null
+            mutableDirectOrders.value = emptyList()
         }
 
         if (synced.revoked?.isRevoked == true) {
@@ -488,24 +501,41 @@ class EntitlementRepository(
         }
     }
 
-    suspend fun startDirectInstantCheckout(
+    suspend fun createDirectTransferOrder(
         productId: String,
-        preferredProvider: String = "AUTO",
+        methodId: String,
     ): DirectCheckoutOutcome {
         if (channel == BillingChannel.PLAY) {
-            return DirectCheckoutOutcome.Unavailable("Direct checkout is unavailable on Play builds")
+            return DirectCheckoutOutcome.Unavailable("Direct checkout is unavailable on this channel")
         }
-        val policy = mutableRemotePolicy.value
-        if (!policy.directPaymentsEnabled) {
-            return DirectCheckoutOutcome.Unavailable("Online checkout is currently unavailable")
+        if (!mutableRemotePolicy.value.directPaymentsEnabled) {
+            return DirectCheckoutOutcome.Unavailable("Direct transfers are currently unavailable")
         }
-        return directCheckoutClient.createInstantSession(
-            channel = channel,
-            packageName = integrityBinding.packageName,
-            installIdHash = installIdHash,
-            productId = productId,
-            preferredProvider = preferredProvider,
-        )
+        val outcome =
+            directCheckoutClient.createTransferOrder(
+                channel = channel,
+                packageName = integrityBinding.packageName,
+                installIdHash = installIdHash,
+                productId = productId,
+                methodId = methodId,
+            )
+        if (outcome is DirectCheckoutOutcome.TransferOrderCreated) {
+            refreshDirectOrders()
+        }
+        return outcome
+    }
+
+    suspend fun refreshDirectOrders() {
+        if (channel == BillingChannel.PLAY) {
+            mutableDirectOrders.value = emptyList()
+            return
+        }
+        mutableDirectOrders.value =
+            directCheckoutClient.fetchOrderStatuses(
+                channel = channel,
+                packageName = integrityBinding.packageName,
+                installIdHash = installIdHash,
+            )
     }
 
     suspend fun submitDirectManualTransfer(
@@ -514,23 +544,32 @@ class EntitlementRepository(
         payerContact: String,
         methodLabel: String,
         referenceCode: String,
+        orderCode: String = "",
+        methodId: String = "",
     ): DirectCheckoutOutcome {
         if (channel == BillingChannel.PLAY) {
-            return DirectCheckoutOutcome.Unavailable("Manual checkout is unavailable on Play builds")
+            return DirectCheckoutOutcome.Unavailable("Manual checkout is unavailable on this channel")
         }
         if (!mutableRemotePolicy.value.directPaymentsEnabled) {
             return DirectCheckoutOutcome.Unavailable("Local transfers are currently unavailable")
         }
-        return directCheckoutClient.submitManualTransfer(
-            channel = channel,
-            packageName = integrityBinding.packageName,
-            installIdHash = installIdHash,
-            productId = productId,
-            payerName = payerName,
-            payerContact = payerContact,
-            methodLabel = methodLabel,
-            referenceCode = referenceCode,
-        )
+        val outcome =
+            directCheckoutClient.submitManualTransfer(
+                channel = channel,
+                packageName = integrityBinding.packageName,
+                installIdHash = installIdHash,
+                productId = productId,
+                payerName = payerName,
+                payerContact = payerContact,
+                methodLabel = methodLabel,
+                referenceCode = referenceCode,
+                orderCode = orderCode,
+                methodId = methodId,
+            )
+        if (outcome is DirectCheckoutOutcome.ManualSubmitted) {
+            refreshDirectOrders()
+        }
+        return outcome
     }
 
     fun hasAccess(feature: ProFeature): Boolean =

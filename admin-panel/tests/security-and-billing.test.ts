@@ -37,7 +37,17 @@ import {
   exportEncryptedVaultBackup,
 } from "../src/lib/backup.ts";
 import { sanitizeClientErrorText } from "../src/lib/clientErrors.ts";
-import { resolveDeviceEntitlementFromSnapshot } from "../src/lib/store.ts";
+import {
+  resolveDeviceEntitlementFromSnapshot,
+  resolveServerAuthoritativePriceCents,
+} from "../src/lib/store.ts";
+import {
+  hkdfSha256,
+  openClientTransportRequest,
+  openTransportResponse,
+  sealClientTransportRequest,
+  sealTransportResponse,
+} from "../src/lib/transportCrypto.ts";
 import {
   verifyLemonSqueezySignature,
   verifyPaddleWebhookSignature,
@@ -296,6 +306,100 @@ test("resolveDeviceEntitlementFromSnapshot syncs paid Stripe/Play subscriptions 
   assert.equal(revokedRes.vipGrant, null);
   assert.ok(revokedRes.revokedRecord);
   assert.equal(revokedRes.revokedRecord?.reason, "Chargeback");
+});
+
+test("VDLE1/VDLR1 E2E hybrid transport encryption verifies RFC 5869 HKDF, round-trips, and blocks replay/tamper/route-swap", () => {
+  // RFC 5869 Test Case 1 vector (must match Kotlin TransportCryptoBox bit-for-bit)
+  const ikm = Buffer.alloc(22, 0x0b);
+  const salt = Buffer.from("000102030405060708090a0b0c", "hex");
+  const info = Buffer.from("f0f1f2f3f4f5f6f7f8f9", "hex");
+  const okm = hkdfSha256(ikm, salt, info, 42);
+  assert.equal(
+    okm.toString("hex"),
+    "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+  );
+
+  // Ephemeral server P-256 keypair
+  const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", {
+    namedCurve: "prime256v1",
+  });
+  const privPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  const spkiB64 = (publicKey.export({ type: "spki", format: "der" }) as Buffer).toString("base64");
+
+  const now = Date.now();
+  const sealed = sealClientTransportRequest(
+    { action: "create_transfer_order", productId: "vdownloader_pro_yearly", methodId: "vodafone_cash" },
+    spkiB64,
+    "/api/v1/client/checkout",
+    { tsMs: now, nonce: "uniqueNonce_Test_0001" }
+  );
+  assert.ok(sealed.envelope.startsWith("VDLE1."));
+
+  // Wrong route AAD must reject decryption
+  const wrongRoute = openClientTransportRequest(sealed.envelope, "/api/v1/client/sync", {
+    overridePrivateKeyPem: privPem,
+    nowMs: now,
+    skipReplayCache: true,
+  });
+  assert.equal(wrongRoute.ok, false);
+
+  // Valid request opens cleanly
+  const opened = openClientTransportRequest<{ action: string; productId: string }>(
+    sealed.envelope,
+    "/api/v1/client/checkout",
+    { overridePrivateKeyPem: privPem, nowMs: now }
+  );
+  assert.equal(opened.ok, true);
+  if (opened.ok && opened.encrypted) {
+    assert.equal(opened.data.productId, "vdownloader_pro_yearly");
+    const respEnv = sealTransportResponse(
+      { ok: true, orderCode: "VMP-ABCD-2345" },
+      opened.ctx.responseKey,
+      "/api/v1/client/checkout"
+    );
+    assert.ok(respEnv.startsWith("VDLR1."));
+    const decResp = openTransportResponse<{ ok: boolean; orderCode: string }>(
+      respEnv,
+      sealed.responseKey,
+      "/api/v1/client/checkout"
+    );
+    assert.equal(decResp.orderCode, "VMP-ABCD-2345");
+    assert.throws(() =>
+      openTransportResponse(respEnv, sealed.responseKey, "/api/v1/client/sync")
+    );
+  }
+
+  // Exact replay with same nonce MUST be rejected
+  const replayed = openClientTransportRequest(sealed.envelope, "/api/v1/client/checkout", {
+    overridePrivateKeyPem: privPem,
+    nowMs: now,
+  });
+  assert.equal(replayed.ok, false);
+
+  // Expired timestamp (>5 min) MUST be rejected
+  const expiredSealed = sealClientTransportRequest(
+    { ping: true },
+    spkiB64,
+    "/api/v1/client/sync",
+    { tsMs: now - 10 * 60 * 1000, nonce: "uniqueNonce_Expired_0002" }
+  );
+  const expiredOpened = openClientTransportRequest(expiredSealed.envelope, "/api/v1/client/sync", {
+    overridePrivateKeyPem: privPem,
+    nowMs: now,
+  });
+  assert.equal(expiredOpened.ok, false);
+
+  // Defaults & authoritative server price lock
+  assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.paymentPhase, "DIRECT_LOCAL_ONLY");
+  assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.requireEncryptedTransport, false);
+  assert.equal(
+    resolveServerAuthoritativePriceCents(DEFAULT_REMOTE_CONTROL_POLICY, "vdownloader_pro_yearly"),
+    1999
+  );
+  assert.equal(
+    resolveServerAuthoritativePriceCents(DEFAULT_REMOTE_CONTROL_POLICY, "vdownloader_plus_monthly"),
+    149
+  );
 });
 
 test("Lemon Squeezy & Paddle HMAC webhook signature verification accepts authentic events and blocks tampering", () => {
