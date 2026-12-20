@@ -8,7 +8,7 @@ import type { ClientSyncResponsePayload } from "@/lib/types";
 
 const ClientSyncSchema = z.object({
   installIdHash: z.string().max(128).default(""),
-  channel: z.enum(["PLAY", "DIRECT", "FOSS"]).default("DIRECT"),
+  channel: z.enum(["PLAY", "APPLE_STORE", "DIRECT", "FOSS"]).default("DIRECT"),
   packageName: z.string().min(1).max(128),
   signingCertSha256: z.string().max(128).default(""),
   appVersionCode: z.number().int().min(0).default(0),
@@ -75,9 +75,9 @@ export async function POST(request: Request) {
     parsed.data.installIdHash
   );
 
-  // Hard Play Store compliance invariant
+  // Hard Store Compliance Invariant (Google Play & Apple App Store NEVER expose direct payments)
   const effectivePolicy =
-    parsed.data.channel === "PLAY"
+    parsed.data.channel === "PLAY" || parsed.data.channel === "APPLE_STORE"
       ? { ...rawPolicy, directPaymentsEnabled: false }
       : rawPolicy;
 

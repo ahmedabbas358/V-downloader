@@ -6,6 +6,7 @@ import { getRemoteControlPolicy, updateRemoteControlPolicy } from "@/lib/store";
 const PolicyPatchSchema = z.object({
   monetizationEnabled: z.boolean().optional(),
   googlePlayBillingEnabled: z.boolean().optional(),
+  appleStoreBillingEnabled: z.boolean().optional(),
   showProUpgradeUi: z.boolean().optional(),
   directPaymentsEnabled: z.boolean().optional(),
   paymentPhase: z.enum(["DIRECT_LOCAL_ONLY", "DUAL_CHANNEL", "GOOGLE_PLAY_PRIMARY"]).optional(),

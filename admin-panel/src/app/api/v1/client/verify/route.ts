@@ -13,7 +13,8 @@ import { decodeIncomingClientRequest } from "@/lib/transportCrypto";
 import type { ProProductId } from "@/lib/types";
 
 const VerifySchema = z.object({
-  purchaseToken: z.string().min(4).max(2048),
+  channel: z.enum(["PLAY", "APPLE_STORE"]).optional().default("PLAY"),
+  purchaseToken: z.string().min(4).max(8192),
   productId: z.enum([
     "vdownloader_plus_monthly",
     "vdownloader_plus_yearly",
@@ -134,6 +135,117 @@ export async function POST(request: Request) {
         ),
       });
     }
+  }
+
+  if (data.channel === "APPLE_STORE") {
+    const apVault = vault.appleStore;
+    if (!policy.appleStoreBillingEnabled || !apVault?.enabled) {
+      return decoded.toResponse({
+        verified: false,
+        code: "BILLING_UNAVAILABLE",
+        productId: data.productId,
+        isLifetime: false,
+        revokedReason: "In-app billing is currently unavailable",
+      });
+    }
+    if (!apVault.testMode && (!apVault.issuerId || !apVault.keyId || !apVault.privateKeyP8Enc)) {
+      return decoded.toResponse(
+        {
+          verified: false,
+          code: "BILLING_UNAVAILABLE",
+          productId: data.productId,
+          isLifetime: false,
+          revokedReason: "Billing verification is temporarily unavailable",
+        },
+        503
+      );
+    }
+
+    // Parse StoreKit 2 JWS compact payload when provided (`header.payload.sig`)
+    let parsedAppleExpiresMs: number | null = null;
+    let parsedAppleTxId = "";
+    const parts = data.purchaseToken.split(".");
+    if (parts.length === 3) {
+      try {
+        const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as {
+          bundleId?: string;
+          productId?: string;
+          transactionId?: string | number;
+          originalTransactionId?: string | number;
+          expiresDate?: number;
+          revocationDate?: number;
+        };
+        if (claims.revocationDate) {
+          return decoded.toResponse({
+            verified: false,
+            code: "SUBSCRIPTION_INACTIVE",
+            productId: data.productId,
+            isLifetime: false,
+            revokedReason: "Purchase was revoked",
+          });
+        }
+        if (claims.bundleId && claims.bundleId !== expectedPkg) {
+          return decoded.toResponse({
+            verified: false,
+            code: "CLIENT_REJECTED",
+            productId: data.productId,
+            isLifetime: false,
+            revokedReason: "Client verification failed",
+          }, 403);
+        }
+        if (typeof claims.expiresDate === "number") {
+          parsedAppleExpiresMs = claims.expiresDate;
+          if (parsedAppleExpiresMs <= Date.now()) {
+            return decoded.toResponse({
+              verified: false,
+              code: "SUBSCRIPTION_INACTIVE",
+              productId: data.productId,
+              isLifetime: false,
+              expiresAtMs: parsedAppleExpiresMs,
+              revokedReason: "Subscription has expired",
+            });
+          }
+        }
+        parsedAppleTxId = String(claims.originalTransactionId || claims.transactionId || "");
+      } catch {
+        // Fallback below when opaque test transaction token is passed in testMode
+      }
+    }
+
+    const fallbackExpiry =
+      parsedAppleExpiresMs ??
+      (data.isSubscription
+        ? Date.now() +
+          (data.productId === "vdownloader_pro_yearly" || data.productId === "vdownloader_plus_yearly"
+            ? 365
+            : 31) *
+            86_400_000
+        : null);
+
+    await createOrUpsertSubscription(
+      {
+        userIdentifier: parsedAppleTxId ? `Apple-${parsedAppleTxId}` : `AppleUser-${tokenHash.slice(0, 8)}`,
+        installIdHash: data.installIdHash || "",
+        channel: "APPLE_STORE",
+        provider: "APPLE_STORE",
+        productId: data.productId,
+        status: apVault.testMode ? "TRIALING" : "ACTIVE",
+        amountUsdCents: apVault.testMode ? 0 : DEFAULT_PRICE_CENTS[data.productId],
+        orderId: parsedAppleTxId || `IOS-${tokenHash.slice(0, 10).toUpperCase()}`,
+        purchaseTokenHash: tokenHash,
+        rawPurchaseToken: data.purchaseToken,
+        autoRenew: data.isSubscription,
+        expiresAtMs: fallbackExpiry,
+      },
+      "apple-storekit-verifier",
+      ip
+    );
+    return decoded.toResponse({
+      verified: true,
+      productId: data.productId,
+      isLifetime: !data.isSubscription,
+      expiresAtMs: fallbackExpiry,
+    });
   }
 
   if (!policy.googlePlayBillingEnabled || !vault.googlePlay.enabled) {

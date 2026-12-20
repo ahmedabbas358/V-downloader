@@ -63,6 +63,7 @@ export function ReportsTab({ overview, onRefresh, onOpenPayments }: ReportsTabPr
 
   const providerLabels: Record<string, string> = {
     GOOGLE_PLAY: "Google Play Billing",
+    APPLE_STORE: "Apple App Store (StoreKit 2)",
     STRIPE: "Stripe (مباشر)",
     LEMON_SQUEEZY: "Lemon Squeezy",
     PADDLE: "Paddle",
@@ -171,13 +172,19 @@ export function ReportsTab({ overview, onRefresh, onOpenPayments }: ReportsTabPr
             توزيع القنوات وبوابات الدفع
           </h3>
           <div className="space-y-3">
-            {(["PLAY", "DIRECT", "FOSS"] as const).map((ch) => (
+            {(["PLAY", "APPLE_STORE", "DIRECT", "FOSS"] as const).map((ch) => (
               <div
                 key={ch}
                 className="flex items-center justify-between text-xs bg-slate-900/60 rounded-xl px-3.5 py-2.5 border border-slate-800"
               >
                 <span className="font-semibold text-slate-200">
-                  {ch === "PLAY" ? "Google Play" : ch === "DIRECT" ? "مباشر (GitHub/الموقع)" : "F-Droid (FOSS)"}
+                  {ch === "PLAY"
+                    ? "Google Play"
+                    : ch === "APPLE_STORE"
+                      ? "Apple App Store (iOS)"
+                      : ch === "DIRECT"
+                        ? "مباشر (GitHub/الموقع)"
+                        : "F-Droid (FOSS)"}
                 </span>
                 <span className="text-slate-400 font-mono">
                   {byChannel[ch].count} · ${byChannel[ch].revenueUsd.toFixed(2)}

@@ -53,9 +53,10 @@ import {
   verifyPaddleWebhookSignature,
 } from "../src/lib/webhookVerify.ts";
 
-test("Default control policy & Google Play billing MUST be closed for safe Play Store publishing & Free tier = 720p", () => {
+test("Default control policy, Google Play & Apple Store billing MUST be closed for safe store publishing & Free tier = 720p", () => {
   assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.monetizationEnabled, false);
   assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.googlePlayBillingEnabled, false);
+  assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.appleStoreBillingEnabled, false);
   assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.showProUpgradeUi, false);
   assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.directPaymentsEnabled, false);
   assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.globalFreeMode, true);
@@ -63,6 +64,7 @@ test("Default control policy & Google Play billing MUST be closed for safe Play 
   assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.tierLimits.freeDailyDownloads, 4);
   assert.equal(DEFAULT_REMOTE_CONTROL_POLICY.tierLimits.plusMaxVideoHeight, 1080);
   assert.equal(DEFAULT_PAYMENT_PROVIDERS_VAULT.googlePlay.enabled, false);
+  assert.equal(DEFAULT_PAYMENT_PROVIDERS_VAULT.appleStore?.enabled, false);
   assert.equal(DEFAULT_PAYMENT_PROVIDERS_VAULT.stripe.enabled, false);
 });
 

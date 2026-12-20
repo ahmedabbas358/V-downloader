@@ -40,6 +40,18 @@ export interface MaskedProvidersPayload {
     serviceAccount: MaskedSecret;
     rtdnBearerToken: MaskedSecret;
   };
+  appleStore?: {
+    enabled: boolean;
+    bundleId: string;
+    plusMonthlySku: string;
+    plusYearlySku: string;
+    monthlySku: string;
+    yearlySku: string;
+    issuerId: string;
+    keyId: string;
+    privateKeyP8: MaskedSecret;
+    testMode: boolean;
+  };
   stripe: {
     enabled: boolean;
     publishableKey: string;
@@ -115,6 +127,12 @@ export function PaymentProvidersTab({
   const [gpSaJson, setGpSaJson] = useState("");
   const [gpRtdnToken, setGpRtdnToken] = useState("");
 
+  // Apple App Store StoreKit 2 fields
+  const [apBundleId, setApBundleId] = useState(providers?.appleStore?.bundleId || "com.vdownloader.app");
+  const [apIssuerId, setApIssuerId] = useState(providers?.appleStore?.issuerId || "");
+  const [apKeyId, setApKeyId] = useState(providers?.appleStore?.keyId || "");
+  const [apPrivateKeyP8, setApPrivateKeyP8] = useState("");
+
   // Stripe fields
   const [stripePub, setStripePub] = useState(providers?.stripe.publishableKey || "");
   const [stripeSec, setStripeSec] = useState("");
@@ -157,6 +175,9 @@ export function PaymentProvidersTab({
     setGpPlusYearly(providers.googlePlay.plusYearlySku || "vdownloader_plus_yearly");
     setGpMonthly(providers.googlePlay.monthlySku || "vdownloader_pro_monthly");
     setGpYearly(providers.googlePlay.yearlySku || "vdownloader_pro_yearly");
+    setApBundleId(providers.appleStore?.bundleId || "com.vdownloader.app");
+    setApIssuerId(providers.appleStore?.issuerId || "");
+    setApKeyId(providers.appleStore?.keyId || "");
     setStripePub(providers.stripe.publishableKey || "");
     setStripePlusMonthly(providers.stripe.plusMonthlyPriceId || "");
     setStripePlusYearly(providers.stripe.plusYearlyPriceId || "");
@@ -228,7 +249,7 @@ export function PaymentProvidersTab({
   }
 
   async function saveProvider(
-    provider: "googlePlay" | "stripe" | "lemonSqueezy" | "paddle" | "manualLocal",
+    provider: "googlePlay" | "appleStore" | "stripe" | "lemonSqueezy" | "paddle" | "manualLocal",
     config: Record<string, unknown>
   ) {
     setSavingKey(provider);
@@ -247,6 +268,7 @@ export function PaymentProvidersTab({
         setNotice({ ok: true, text: `تم حفظ وتشفير إعدادات (${provider}) بـ AES-256-GCM بنجاح` });
         setGpSaJson("");
         setGpRtdnToken("");
+        setApPrivateKeyP8("");
         setStripeSec("");
         setStripeWh("");
         setLsKey("");
@@ -512,6 +534,88 @@ export function PaymentProvidersTab({
             </button>
           </div>
         </div>
+      </div>
+
+      {/* 1B. Apple App Store (StoreKit 2) Card */}
+      <div className="glass-card rounded-2xl p-6 border-sky-400/25 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-sky-500/20 text-sky-300">
+              <Smartphone className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-white">
+                Apple App Store (StoreKit 2 + App Store Server API)
+              </h3>
+              <p className="text-xs text-slate-400">
+                الوسيلة الرسمية والحصرية لنسخة iPhone / TestFlight · مغلقة افتراضياً لحين اعتماد Apple Review
+              </p>
+            </div>
+          </div>
+          <button
+            disabled={savingKey === "appleStore"}
+            onClick={() =>
+              void saveProvider("appleStore", {
+                enabled: !(providers.appleStore?.enabled ?? false),
+              })
+            }
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+              providers.appleStore?.enabled
+                ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-200"
+                : "bg-amber-500/15 border-amber-400/35 text-amber-200"
+            }`}
+          >
+            <Lock className="w-3.5 h-3.5" />
+            {providers.appleStore?.enabled
+              ? "مفتوح ومفعّل (اضغط للإغلاق)"
+              : "مغلق لحين النشر (اضغط للفتح)"}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <input
+            dir="ltr"
+            value={apBundleId}
+            onChange={(e) => setApBundleId(e.target.value)}
+            placeholder="Bundle ID (com.vdownloader.app)"
+            className="glass-input rounded-xl px-3 py-2 text-xs font-mono"
+          />
+          <input
+            dir="ltr"
+            value={apIssuerId}
+            onChange={(e) => setApIssuerId(e.target.value)}
+            placeholder="App Store Connect Issuer ID"
+            className="glass-input rounded-xl px-3 py-2 text-xs font-mono"
+          />
+          <input
+            dir="ltr"
+            value={apKeyId}
+            onChange={(e) => setApKeyId(e.target.value)}
+            placeholder="In-App Purchase Key ID"
+            className="glass-input rounded-xl px-3 py-2 text-xs font-mono"
+          />
+          <input
+            type="password"
+            value={apPrivateKeyP8}
+            onChange={(e) => setApPrivateKeyP8(e.target.value)}
+            placeholder={`API Key .p8 (${providers.appleStore?.privateKeyP8?.configured ? "مشفّر ✓" : "اختياري للإنتاج"})`}
+            className="glass-input rounded-xl px-3 py-2 text-xs font-mono"
+          />
+        </div>
+        <button
+          disabled={savingKey === "appleStore"}
+          onClick={() =>
+            void saveProvider("appleStore", {
+              bundleId: apBundleId,
+              issuerId: apIssuerId,
+              keyId: apKeyId,
+              privateKeyP8: apPrivateKeyP8 || undefined,
+            })
+          }
+          className="w-full rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 text-xs transition cursor-pointer"
+        >
+          حفظ وتشفير إعدادات Apple App Store
+        </button>
       </div>
 
       {/* 2. PRIMARY: Cardless Direct Transfer Rails Manager (Direct/GitHub Channel ONLY) */}

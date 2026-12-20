@@ -22,13 +22,13 @@ const ProductSchema = z.enum([
 const CheckoutRequestSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("get_options"),
-    channel: z.enum(["PLAY", "DIRECT", "GITHUB", "FOSS"]),
+    channel: z.enum(["PLAY", "APPLE_STORE", "DIRECT", "GITHUB", "FOSS"]),
     packageName: z.string().min(3).max(120),
     installIdHash: z.string().min(8).max(128).optional().default(""),
   }),
   z.object({
     action: z.literal("create_transfer_order"),
-    channel: z.enum(["PLAY", "DIRECT", "GITHUB", "FOSS"]),
+    channel: z.enum(["PLAY", "APPLE_STORE", "DIRECT", "GITHUB", "FOSS"]),
     packageName: z.string().min(3).max(120),
     installIdHash: z.string().min(8).max(128),
     productId: ProductSchema,
@@ -36,7 +36,7 @@ const CheckoutRequestSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("submit_manual_payment"),
-    channel: z.enum(["PLAY", "DIRECT", "GITHUB", "FOSS"]),
+    channel: z.enum(["PLAY", "APPLE_STORE", "DIRECT", "GITHUB", "FOSS"]),
     packageName: z.string().min(3).max(120),
     installIdHash: z.string().min(8).max(128),
     orderCode: z.string().max(40).optional(),
@@ -51,7 +51,7 @@ const CheckoutRequestSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("get_order_status"),
-    channel: z.enum(["PLAY", "DIRECT", "GITHUB", "FOSS"]),
+    channel: z.enum(["PLAY", "APPLE_STORE", "DIRECT", "GITHUB", "FOSS"]),
     packageName: z.string().min(3).max(120),
     installIdHash: z.string().min(8).max(128),
   }),
@@ -89,7 +89,11 @@ export async function POST(request: Request) {
 
   const data = parsed.data;
   const expectedPkg = process.env.VDL_PACKAGE_NAME || "com.vdownloader.app";
-  if (data.packageName !== expectedPkg || data.channel === "PLAY") {
+  if (
+    data.packageName !== expectedPkg ||
+    data.channel === "PLAY" ||
+    data.channel === "APPLE_STORE"
+  ) {
     return decoded.toResponse({ ok: false, code: "CLIENT_REJECTED", error: "Client verification failed" }, 403);
   }
 

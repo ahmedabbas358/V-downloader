@@ -1,0 +1,17 @@
+name: vdl_ios_native
+description: Native iOS StoreKit 2, Security Keychain, AVFoundation Trimmer, and Photos integration for V-Media Pro.
+version: 1.0.0
+
+environment:
+  sdk: ^3.11.0
+  flutter: '>=3.24.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: VdlIosNativePlugin

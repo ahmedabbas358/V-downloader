@@ -1,0 +1,62 @@
+name: Build V-Media Pro iOS (IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'v-media-pro-ios/**'
+      - '.github/workflows/ios.yml'
+
+concurrency:
+  group: ios-ipa-build
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter 3.47.6
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: 'stable'
+          cache: true
+
+      - name: Install pub dependencies
+        working-directory: v-media-pro-ios
+        run: flutter pub get
+
+      - name: Static analysis & Dart/Flutter unit/widget tests
+        working-directory: v-media-pro-ios
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Install iOS CocoaPods & build Release Runner.app (--no-codesign)
+        working-directory: v-media-pro-ios
+        run: |
+          flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA for AltStore / SideStore / Sideloadly / CI verification
+        working-directory: v-media-pro-ios
+        run: |
+          rm -rf build/ipa
+          mkdir -p build/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/Runner.app
+          cd build/ipa
+          zip -qry ../../V-Media-Pro-iOS-v3.6.81-unsigned.ipa Payload
+          ls -lh ../../V-Media-Pro-iOS-v3.6.81-unsigned.ipa
+
+      - name: Upload V-Media Pro iOS unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: V-Media-Pro-iOS-unsigned-ipa
+          path: v-media-pro-ios/V-Media-Pro-iOS-v3.6.81-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30

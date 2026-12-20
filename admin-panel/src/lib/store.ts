@@ -387,6 +387,10 @@ function mergeDefaults(raw: Partial<VaultSnapshot>): VaultSnapshot {
     },
     providers: {
       googlePlay: { ...base.providers.googlePlay, ...(raw.providers?.googlePlay ?? {}) },
+      appleStore: {
+        ...(base.providers.appleStore ?? DEFAULT_PAYMENT_PROVIDERS_VAULT.appleStore!),
+        ...(raw.providers?.appleStore ?? {}),
+      },
       stripe: { ...base.providers.stripe, ...(raw.providers?.stripe ?? {}) },
       lemonSqueezy: { ...base.providers.lemonSqueezy, ...(raw.providers?.lemonSqueezy ?? {}) },
       paddle: { ...base.providers.paddle, ...(raw.providers?.paddle ?? {}) },
@@ -544,10 +548,18 @@ export async function updateRemoteControlPolicy(
     };
     snap.policy = next;
 
-    // Keep Google Play provider toggle synchronized with policy googlePlayBillingEnabled
+    // Keep Google Play & Apple App Store provider toggles synchronized with policy
     if (typeof patch.googlePlayBillingEnabled === "boolean") {
       snap.providers.googlePlay.enabled = patch.googlePlayBillingEnabled;
       snap.providers.googlePlay.updatedAtMs = Date.now();
+    }
+    if (typeof patch.appleStoreBillingEnabled === "boolean") {
+      const curApple = snap.providers.appleStore ?? DEFAULT_PAYMENT_PROVIDERS_VAULT.appleStore!;
+      snap.providers.appleStore = {
+        ...curApple,
+        enabled: patch.appleStoreBillingEnabled,
+        updatedAtMs: Date.now(),
+      };
     }
 
     appendAuditInPlace(snap, {
@@ -1109,6 +1121,7 @@ export async function getRawPaymentProvidersVault(): Promise<PaymentProvidersVau
 
 export async function getMaskedPaymentProviders() {
   const v = await getRawPaymentProvidersVault();
+  const ap = v.appleStore ?? DEFAULT_PAYMENT_PROVIDERS_VAULT.appleStore!;
   return {
     googlePlay: {
       enabled: v.googlePlay.enabled,
@@ -1122,6 +1135,19 @@ export async function getMaskedPaymentProviders() {
       serviceAccount: maskSecret(v.googlePlay.serviceAccountJsonEnc),
       rtdnBearerToken: maskSecret(v.googlePlay.rtdnBearerTokenEnc),
       updatedAtMs: v.googlePlay.updatedAtMs,
+    },
+    appleStore: {
+      enabled: ap.enabled,
+      bundleId: ap.bundleId,
+      plusMonthlySku: ap.plusMonthlySku,
+      plusYearlySku: ap.plusYearlySku,
+      monthlySku: ap.monthlySku,
+      yearlySku: ap.yearlySku,
+      issuerId: ap.issuerId,
+      keyId: ap.keyId,
+      privateKeyP8: maskSecret(ap.privateKeyP8Enc),
+      testMode: ap.testMode,
+      updatedAtMs: ap.updatedAtMs,
     },
     stripe: {
       enabled: v.stripe.enabled,
@@ -1177,7 +1203,7 @@ export async function getMaskedPaymentProviders() {
 }
 
 export async function updatePaymentProviderConfig(
-  provider: "googlePlay" | "stripe" | "lemonSqueezy" | "paddle" | "manualLocal",
+  provider: "googlePlay" | "appleStore" | "stripe" | "lemonSqueezy" | "paddle" | "manualLocal",
   patch: Record<string, unknown>,
   actor: string,
   ipAddress: string
@@ -1186,7 +1212,32 @@ export async function updatePaymentProviderConfig(
     const snap = await readSnapshot();
     const now = Date.now();
 
-    if (provider === "googlePlay") {
+    if (provider === "appleStore") {
+      const cur = snap.providers.appleStore ?? DEFAULT_PAYMENT_PROVIDERS_VAULT.appleStore!;
+      const enabled = typeof patch.enabled === "boolean" ? patch.enabled : cur.enabled;
+      snap.providers.appleStore = {
+        ...cur,
+        enabled,
+        bundleId: typeof patch.bundleId === "string" ? patch.bundleId.trim() : cur.bundleId,
+        plusMonthlySku: typeof patch.plusMonthlySku === "string" ? patch.plusMonthlySku.trim() : cur.plusMonthlySku,
+        plusYearlySku: typeof patch.plusYearlySku === "string" ? patch.plusYearlySku.trim() : cur.plusYearlySku,
+        monthlySku: typeof patch.monthlySku === "string" ? patch.monthlySku.trim() : cur.monthlySku,
+        yearlySku: typeof patch.yearlySku === "string" ? patch.yearlySku.trim() : cur.yearlySku,
+        issuerId: typeof patch.issuerId === "string" ? patch.issuerId.trim() : cur.issuerId,
+        keyId: typeof patch.keyId === "string" ? patch.keyId.trim() : cur.keyId,
+        privateKeyP8Enc:
+          typeof patch.privateKeyP8 === "string" && patch.privateKeyP8.trim()
+            ? encryptSecret(patch.privateKeyP8.trim())
+            : cur.privateKeyP8Enc,
+        testMode: typeof patch.testMode === "boolean" ? patch.testMode : cur.testMode,
+        updatedAtMs: now,
+      };
+      if (snap.policy.appleStoreBillingEnabled !== enabled) {
+        snap.policy.appleStoreBillingEnabled = enabled;
+        snap.policy.policyVersion += 1;
+        snap.policy.updatedAtMs = now;
+      }
+    } else if (provider === "googlePlay") {
       const cur = snap.providers.googlePlay;
       const enabled = typeof patch.enabled === "boolean" ? patch.enabled : cur.enabled;
       snap.providers.googlePlay = {

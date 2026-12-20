@@ -188,6 +188,7 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
           >
             <option value="DIRECT">مباشر (DIRECT)</option>
             <option value="PLAY">Google Play</option>
+            <option value="APPLE_STORE">Apple App Store (iOS)</option>
             <option value="FOSS">F-Droid</option>
           </select>
           <select
@@ -197,6 +198,7 @@ export function SubscriptionsTab({ subscriptions, onChanged }: SubscriptionsTabP
           >
             <option value="MANUAL">تحويل محلي / يدوي</option>
             <option value="GOOGLE_PLAY">Google Play Billing</option>
+            <option value="APPLE_STORE">Apple StoreKit 2</option>
             <option value="STRIPE">Stripe</option>
             <option value="LEMON_SQUEEZY">Lemon Squeezy</option>
             <option value="VIP_COMP">VIP مجاني</option>

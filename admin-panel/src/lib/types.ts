@@ -1,4 +1,4 @@
-export type BillingChannel = "PLAY" | "DIRECT" | "FOSS";
+export type BillingChannel = "PLAY" | "APPLE_STORE" | "DIRECT" | "FOSS";
 
 export type PlanTier = "FREE" | "PLUS" | "PRO";
 
@@ -66,6 +66,7 @@ export const PRO_FEATURE_LABELS_AR: Record<ProFeature, { title: string; desc: st
 
 export type PaymentProviderId =
   | "GOOGLE_PLAY"
+  | "APPLE_STORE"
   | "STRIPE"
   | "LEMON_SQUEEZY"
   | "PADDLE"
@@ -141,6 +142,8 @@ export interface RemoteControlPolicy {
   monetizationEnabled: boolean;
   /** Google Play Billing checkout switch (OFF by default until Play SKUs & app are published) */
   googlePlayBillingEnabled: boolean;
+  /** Apple App Store StoreKit 2 checkout switch (OFF by default until App Store SKUs & review are published) */
+  appleStoreBillingEnabled?: boolean;
   /** Controls visibility of the Pro Upgrade banner/drawer entry inside the app (OFF by default) */
   showProUpgradeUi: boolean;
   /** Direct payment methods for non-Play channels ONLY (hard-blocked inside Android `play` flavor) */
@@ -196,6 +199,7 @@ export const DEFAULT_REMOTE_CONTROL_POLICY: RemoteControlPolicy = {
   updatedAtMs: Date.now(),
   monetizationEnabled: false,
   googlePlayBillingEnabled: false,
+  appleStoreBillingEnabled: false,
   showProUpgradeUi: false,
   directPaymentsEnabled: false,
   paymentPhase: "DIRECT_LOCAL_ONLY",
@@ -289,6 +293,20 @@ export interface GooglePlayProviderConfig {
   updatedAtMs: number;
 }
 
+export interface AppleStoreProviderConfig {
+  enabled: boolean; // Default false until published on Apple App Store!
+  bundleId: string;
+  plusMonthlySku: string;
+  plusYearlySku: string;
+  monthlySku: string;
+  yearlySku: string;
+  issuerId: string;
+  keyId: string;
+  privateKeyP8Enc: string;
+  testMode: boolean;
+  updatedAtMs: number;
+}
+
 export interface StripeProviderConfig {
   enabled: boolean;
   directChannelOnly: true;
@@ -355,6 +373,7 @@ export interface ManualLocalProviderConfig {
 
 export interface PaymentProvidersVault {
   googlePlay: GooglePlayProviderConfig;
+  appleStore?: AppleStoreProviderConfig;
   stripe: StripeProviderConfig;
   lemonSqueezy: LemonSqueezyProviderConfig;
   paddle: PaddleProviderConfig;
@@ -373,6 +392,19 @@ export const DEFAULT_PAYMENT_PROVIDERS_VAULT: PaymentProvidersVault = {
     testMode: true,
     serviceAccountJsonEnc: "",
     rtdnBearerTokenEnc: "",
+    updatedAtMs: Date.now(),
+  },
+  appleStore: {
+    enabled: false,
+    bundleId: "com.vdownloader.app",
+    plusMonthlySku: "vdownloader_plus_monthly",
+    plusYearlySku: "vdownloader_plus_yearly",
+    monthlySku: "vdownloader_pro_monthly",
+    yearlySku: "vdownloader_pro_yearly",
+    issuerId: "",
+    keyId: "",
+    privateKeyP8Enc: "",
+    testMode: true,
     updatedAtMs: Date.now(),
   },
   stripe: {

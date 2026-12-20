@@ -44,12 +44,14 @@ export function buildReportsOverview(
 
   const byChannel: Record<BillingChannel, { count: number; revenueUsd: number }> = {
     PLAY: { count: 0, revenueUsd: 0 },
+    APPLE_STORE: { count: 0, revenueUsd: 0 },
     DIRECT: { count: 0, revenueUsd: 0 },
     FOSS: { count: 0, revenueUsd: 0 },
   };
 
   const byProvider: Record<PaymentProviderId, { count: number; revenueUsd: number }> = {
     GOOGLE_PLAY: { count: 0, revenueUsd: 0 },
+    APPLE_STORE: { count: 0, revenueUsd: 0 },
     STRIPE: { count: 0, revenueUsd: 0 },
     LEMON_SQUEEZY: { count: 0, revenueUsd: 0 },
     PADDLE: { count: 0, revenueUsd: 0 },

@@ -8,7 +8,7 @@ import {
 } from "@/lib/store";
 
 const UpdateProviderSchema = z.object({
-  provider: z.enum(["googlePlay", "stripe", "lemonSqueezy", "paddle", "manualLocal"]),
+  provider: z.enum(["googlePlay", "appleStore", "stripe", "lemonSqueezy", "paddle", "manualLocal"]),
   config: z.record(z.unknown()),
 });
 

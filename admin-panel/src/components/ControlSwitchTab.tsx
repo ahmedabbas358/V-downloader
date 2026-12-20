@@ -132,6 +132,7 @@ export function ControlSwitchTab({
   const isPlayPublishLocked =
     !policy.monetizationEnabled &&
     !policy.googlePlayBillingEnabled &&
+    !policy.appleStoreBillingEnabled &&
     !policy.showProUpgradeUi &&
     !policy.directPaymentsEnabled;
 
@@ -200,6 +201,7 @@ export function ControlSwitchTab({
             void applyPatch({
               monetizationEnabled: false,
               googlePlayBillingEnabled: false,
+              appleStoreBillingEnabled: false,
               showProUpgradeUi: false,
               directPaymentsEnabled: false,
               globalFreeMode: true,
@@ -294,6 +296,22 @@ export function ControlSwitchTab({
               "تأكيد تفعيل دفع Google Play",
               "سيتم السماح لنسخة Google Play ببدء عمليات الشراء عبر Play Billing v7 والتحقق من الإيصالات.",
               { googlePlayBillingEnabled: next }
+            )
+          }
+        />
+
+        <ToggleRow
+          title="2B. مفتاح دفع Apple App Store (StoreKit 2)"
+          desc="يتحكم في إتاحة الشراء عبر StoreKit 2 لنسخة الآيفون (App Store / TestFlight). أبقِه مغلقاً لحين اجتياز مراجعة Apple."
+          checked={Boolean(policy.appleStoreBillingEnabled)}
+          disabled={saving}
+          dangerWhenOn
+          onToggle={(next) =>
+            requestSafeToggle(
+              next,
+              "تأكيد تفعيل دفع Apple App Store",
+              "سيتم السماح لنسخة iOS ببدء عمليات الشراء عبر StoreKit 2 والتحقق من معاملات App Store.",
+              { appleStoreBillingEnabled: next }
             )
           }
         />
